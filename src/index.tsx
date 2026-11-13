@@ -99,6 +99,7 @@ export type ExplorerGitActions = {
 /** The panel's side of its entries: set by the panel as it renders, used by the branch buttons and `mountGitPanel`'s result. */
 interface Controller {
     open(locale: string): void;
+    openCommit(locale: string, repository: Repository, oid: string): void;
     refresh(automatic?: boolean, whileHidden?: boolean): Promise<void>;
     /** Asks for a repository, then opens the panel on it. */
     choose(locale: string): Promise<void>;
@@ -124,7 +125,7 @@ interface Controller {
 function createController(): Controller {
     const listeners = new Set<() => void>();
     const controller: Controller = {
-        open() {}, async refresh() {}, async choose() {}, async selectRepository() {return false;},
+        open() {}, openCommit() {}, async refresh() {}, async choose() {}, async selectRepository() {return false;},
         async changeBranch() {return {done: false};},
         async changeExplorerEntry() {return {done: false};}, reload() {},
         branch: {repository: false, branch: undefined, head: null, branches: [], remoteBranches: [], writable: false, busy: false,
@@ -475,6 +476,13 @@ function GitPanel({vm, document, host, controller}: {vm: object; document: Docum
     });
     const [elements, setElements] = useState<{changes?: string; history?: string}>({});
     const projectBrowser = useRef<HTMLDetailsElement>(null);
+    const commitChangeList = useRef<HTMLDivElement>(null);
+    const revealCommit = useRef<string | null>(null);
+    useEffect(() => {
+        if (!shown || !commit || revealCommit.current !== commit.oid || !commitChangeList.current) return;
+        revealCommit.current = null;
+        commitChangeList.current.scrollIntoView({block: 'nearest'});
+    }, [shown, commit]);
     const view = commitView ? 'history' : 'changes';
     const element = elements[view] ?? null;
     const [fileListOpen, setFileListOpen] = useState(false);
@@ -493,11 +501,35 @@ function GitPanel({vm, document, host, controller}: {vm: object; document: Docum
         setState(previous => commitView ? {...previous, commit: previous.commit &&
             {...previous.commit, selected: null, diff: null}} : {...previous, selected: null, diff: null});
     };
-    const selectCommit = (oid: string) => run(async () => {
-        const changes = await state.repository!.historyChanges(state.snapshot!, oid);
+    const selectCommit = (oid: string, request?: {repository: Repository; refresh: boolean}) => run(async () => {
+        const {repository, snapshot, project} = current.current;
+        if (!repository || (request && repository !== request.repository)) throw new GitPanelError('changed');
+        if (request) setState(previous => ({...previous, commit: null}));
+        const readSnapshot = () => repository.read(project ?? '');
+        let baseline = request?.refresh || !snapshot ? await readSnapshot() : snapshot;
+        const changes = await repository.historyChanges(baseline, oid).catch(async error => {
+            // The drawer follows Git refs even while the panel's snapshot is out of date.
+            if (!request || !(error instanceof GitPanelError) || error.code !== 'changed') throw error;
+            baseline = await readSnapshot();
+            return repository.historyChanges(baseline, oid);
+        });
         setElements(previous => ({...previous, history: undefined}));
-        return {commit: {oid, changes, selected: null, diff: null}};
+        if (request) revealCommit.current = oid;
+        return {
+            ...(baseline !== snapshot ? {snapshot: baseline, changes: baseline.changes, selected: null, diff: null} : {}),
+            commit: {oid, changes, selected: null, diff: null}
+        };
     });
+    controller.openCommit = (language, repository, oid) => {
+        if (current.current.repository !== repository) return;
+        // Read a deferred refresh together with the commit so reopening cannot clear the new selection.
+        const refresh = deferred.current;
+        deferred.current = false;
+        setActiveView('history');
+        setReview(false);
+        controller.open(language);
+        void selectCommit(oid, {repository, refresh});
+    };
     const remoteOperation = async (operation: RemoteOperation) => {
         const repository = current.current.repository;
         const getSession = host.connectionSettings?.getSession;
@@ -809,7 +841,7 @@ function GitPanel({vm, document, host, controller}: {vm: object; document: Docum
                     {history.failed && <p>{labels.historyFailed}</p>}
                     {state.snapshot && !history.loading && !history.failed && !history.commits.length && <p>{labels.unborn}</p>}
                 </>}
-                {(!commitView || commit) && <>
+                {(!commitView || commit) && <div ref={commitView ? commitChangeList : undefined}>
                     {projectChanges === 'loading' && <p role="status">{projectChangeLabels(locale).loading}</p>}
                     {projectChanges === 'unreadable' && <p>{projectChangeLabels(locale).unreadable}</p>}
                     {(() => {
@@ -836,7 +868,7 @@ function GitPanel({vm, document, host, controller}: {vm: object; document: Docum
                             fileListOpen={fileListOpen} setFileListOpen={setFileListOpen}/> : fileList;
                     })()}
                     {!changes.length && <p>{labels.clean}</p>}
-                </>}
+                </div>}
                     {writable && <section className="twgit-commit" aria-label={labels.commitButton}>
                         <h3>{labels.nextRecord}</h3>
                         <p role="status">{labels.selectedFiles.replace('{count}', String(staged))}</p>
@@ -1046,7 +1078,10 @@ function HistoryEntry({vm, locale}: {vm: object; locale: string}) {
         return result;
     };
     return <div className="twgit-history-view" ref={root}>
-        <HistoryGraph commits={history.commits} selected={selected} locale={locale} busy={state.busy} onSelect={setSelected}
+        <HistoryGraph commits={history.commits} selected={selected} locale={locale} busy={state.busy} onSelect={oid => {
+            setSelected(oid);
+            controller.openCommit(locale, repository, oid);
+        }}
             hasMore={!!history.cursor} loadingMore={history.loading} onShowMore={showMore} localBranches={state.branches}
             {...state.writable ? {
                 // A refused create stays in the graph's form with its reason; only a done one is told in the snackbar.
@@ -1066,9 +1101,9 @@ function HistoryEntry({vm, locale}: {vm: object; locale: string}) {
 
 /**
  * Renders the history graph of the repository chosen in the panel mounted for `vm`, for a side panel of the host. It
- * follows branch changes made anywhere, offers the graph's branch actions when the panel allows writes and tells their
- * results in the branch button's snackbar. Before a repository is chosen it offers to choose one; it renders nothing
- * while no panel is mounted for `vm`.
+ * opens the commit's changes in the panel on selection. It follows branch changes made anywhere, offers the graph's
+ * branch actions when the panel allows writes and tells their results in the branch button's snackbar. Before a
+ * repository is chosen it offers to choose one; it renders nothing while no panel is mounted for `vm`.
  */
 export function renderHistoryView(createElement: (component: any, props: any, ...children: any[]) => any,
     {vm, locale = 'en'}: {vm: object; locale?: string}) {
