@@ -86,6 +86,33 @@ test('browser folder details return null for an ordinary folder and handle unbor
     assert.equal(await readBrowserRepositoryInfo(handle), null);
 });
 
+test('browser folder check times belong to the retrieved origin ref and never come from file timestamps', async t => {
+    const {root, git, write, handle} = await fixture(t);
+    git('remote', 'add', 'origin', 'https://github.com/fixture/project.git');
+    const oid = git('rev-parse', 'HEAD');
+    git('update-ref', 'refs/remotes/origin/main', oid);
+    assert.equal((await readBrowserRepositoryInfo(handle)).checkedAt, undefined);
+    const checkedAt = Date.parse('2026-11-29T08:00:00Z');
+    const record = {version: 1, repository: 'fixture/project', ref: 'refs/remotes/origin/main', oid, checkedAt};
+    const filename = path.join(root, '.git/tw-plus-remote-check.json');
+    await fs.writeFile(filename, JSON.stringify(record));
+    await write('notes.txt', 'new local edit');
+    const before = await gitBytes(root);
+    assert.equal((await readBrowserRepositoryInfo(handle)).checkedAt, checkedAt);
+    assert.deepEqual(await gitBytes(root), before);
+    git('remote', 'set-url', 'origin', 'https://github.com/fixture/other.git');
+    assert.equal((await readBrowserRepositoryInfo(handle)).checkedAt, undefined);
+    git('remote', 'set-url', 'origin', 'https://github.com/fixture/project.git');
+    const next = git('commit-tree', 'HEAD^{tree}', '-p', oid, '-m', 'new remote ref');
+    git('update-ref', 'refs/remotes/origin/main', next);
+    assert.equal((await readBrowserRepositoryInfo(handle)).checkedAt, undefined);
+    git('update-ref', 'refs/remotes/origin/main', oid);
+    await fs.writeFile(filename, '{invalid');
+    assert.equal((await readBrowserRepositoryInfo(handle)).checkedAt, undefined);
+    await fs.writeFile(filename, 'x'.repeat(5000));
+    assert.equal((await readBrowserRepositoryInfo(handle)).checkedAt, undefined);
+});
+
 test('opens a project at its exact repository root without resolving the handle', async t => {
     const {handle, write} = await fixture(t);
     await write('project.source.json', '{"targets":[]}\n');

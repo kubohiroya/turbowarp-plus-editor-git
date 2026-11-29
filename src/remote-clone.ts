@@ -1,5 +1,6 @@
 import * as git from 'isomorphic-git';
 import type {GitProgressEvent} from 'isomorphic-git';
+import {recordRemoteCheck} from './remote-check.js';
 import {createReadOnlyFs, GitPanelError} from './filesystem.js';
 import {lockInitialRepository, writeSnapshotToEmptyDirectory} from './initial-commit-directory.js';
 import {createInitialCommitFs} from './initial-commit-fs.js';
@@ -131,6 +132,7 @@ Promise<CloneRemoteProjectResult> {
         return {ok: false, reason: failureOf(error)};
     }
     signal?.throwIfAborted();
+    const checkedAt = Date.now();
     let head: string;
     let branch: string | void;
     try {
@@ -150,6 +152,7 @@ Promise<CloneRemoteProjectResult> {
     signal?.throwIfAborted();
     await git.checkout({...options, ref: branch, force: true, onProgress: progress});
     signal?.throwIfAborted();
+    await recordRemoteCheck(options, url, 'refs/remotes/origin/' + branch, checkedAt);
     return {ok: true, snapshot: {remote: url, branch, head, entries: memory.entries()}};
 }
 

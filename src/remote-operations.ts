@@ -3,6 +3,7 @@ import {GitPanelError} from './filesystem.js';
 import {createMutationFs} from './mutation-fs.js';
 import {createGitSmartHttp, GitSmartHttpError} from './smart-http.js';
 import type {GitSmartHttpOptions} from './smart-http.js';
+import {recordRemoteCheck} from './remote-check.js';
 
 export type RemoteOperation = 'fetch' | 'pull' | 'push';
 export type RemoteSession = NonNullable<Awaited<ReturnType<GitSmartHttpOptions['getSession']>>>;
@@ -91,6 +92,14 @@ export async function runPullRequestFetch(root: FileSystemDirectoryHandle, numbe
         await git.writeRef({...options, ref, value: head, force: true});
         const branches = (await git.listBranches({...options, remote: 'origin'})).filter(name => name !== 'HEAD').sort();
         const advertised = result.defaultBranch?.startsWith('refs/heads/') ? result.defaultBranch.slice(11) : null;
+        const current = await git.currentBranch(options);
+        if (current) {
+            const trackingRemote = await git.getConfig({...options, path: `branch.${current}.remote`});
+            const merge = await git.getConfig({...options, path: `branch.${current}.merge`});
+            const name = merge?.startsWith('refs/heads/') ? merge.slice(11) : !merge ? current : null;
+            if ((!trackingRemote || trackingRemote === 'origin') && name && branches.includes(name))
+                await recordRemoteCheck(options, remote, 'refs/remotes/origin/' + name);
+        }
         await transaction.commit(guard);
         return {number, head, ref, defaultBranch: advertised && branches.includes(advertised) ? advertised : null, branches};
     };
@@ -191,6 +200,7 @@ export async function runRemoteOperation(root: FileSystemDirectoryHandle, operat
             const code = (error as {code?: string})?.code;
             if (code === 'FastForwardError' && operation === 'pull' && offerMergePlan) {
                 // Fetch completed, but the fast-forward did not change the local branch or checkout.
+                await recordRemoteCheck(options, remote, 'refs/remotes/origin/' + args.remoteRef.slice('refs/heads/'.length));
                 await transaction.commit(guard);
                 return {mergeFrom: 'refs/remotes/origin/' + args.remoteRef.slice('refs/heads/'.length)};
             }
@@ -199,6 +209,7 @@ export async function runRemoteOperation(root: FileSystemDirectoryHandle, operat
             throw new GitPanelError('remoteFailed');
         }
         try {
+            await recordRemoteCheck(options, remote, 'refs/remotes/origin/' + args.remoteRef.slice('refs/heads/'.length));
             await transaction.commit(guard);
         } catch (error) {
             if (write) throw new GitPanelError('pushRefresh');

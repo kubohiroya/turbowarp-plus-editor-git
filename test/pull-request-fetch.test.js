@@ -76,7 +76,9 @@ test('a fork pull request is fetched from refs/pull/<n>/head over the connection
 
     const before = await localState(client);
     const repository = await openRepository(directoryHandle(client));
+    const beforeCheck = Date.now();
     const fetched = await repository.fetchPullRequest(7, sessionFor(fixture), () => {});
+    assert.ok((await repository.readSummary()).checkedAt >= beforeCheck);
     assert.deepEqual(fetched, {number: 7, head, ref: 'refs/pull/origin/7/head', defaultBranch: 'main', branches: ['main']});
     assert.equal(pullRequestRef(7), fetched.ref);
     assert.equal(git(client, 'rev-parse', 'refs/pull/origin/7/head'), head);

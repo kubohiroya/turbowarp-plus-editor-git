@@ -5,7 +5,7 @@ import {gitHubRepositoryFromOrigin} from './github-pull-requests.js';
 export async function readBrowserRepositoryInfo(root: FileSystemDirectoryHandle) {
     try {
         const repository = await openRepository(root);
-        const {origin, branch, trackingBranch, upstream} = await repository.readSummary();
+        const {origin, branch, trackingBranch, upstream, checkedAt} = await repository.readSummary();
         let safeOrigin = origin;
         const parsed = origin && URL.parse(origin);
         if (parsed && parsed.protocol === 'https:' && parsed.hostname === 'github.com') {
@@ -19,7 +19,8 @@ export async function readBrowserRepositoryInfo(root: FileSystemDirectoryHandle)
             branch, upstream: trackingBranch,
             ahead: upstream.state === 'unknown' ? undefined : upstream.ahead,
             behind: upstream.state === 'unknown' ? undefined : upstream.behind,
-            countsLimited: upstream.ahead >= upstreamWalkLimit || upstream.behind >= upstreamWalkLimit
+            countsLimited: upstream.ahead >= upstreamWalkLimit || upstream.behind >= upstreamWalkLimit,
+            ...(checkedAt === undefined ? {} : {checkedAt})
         };
     } catch (error) {
         if (error instanceof GitPanelError && error.code === 'invalid') return null;

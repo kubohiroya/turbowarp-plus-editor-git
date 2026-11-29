@@ -2,6 +2,7 @@ import * as git from 'isomorphic-git';
 import {createTwoFilesPatch} from 'diff';
 import {createReadOnlyFs, errorCode, GitPanelError, pathParts, readOptional, sameBytes} from './filesystem.js';
 import {runPullRequestFetch, runRemoteOperation} from './remote-operations.js';
+import {readRemoteCheck} from './remote-check.js';
 import {createProjectSourceDiff} from './project-source-patch.js';
 import type {ProjectSourceReviewFile} from './project-source-review.js';
 import {runLocalOperation} from './local-operations.js';
@@ -982,8 +983,10 @@ export async function openRepository(root: FileSystemDirectoryHandle) {
             const ref = branch ? await statusTrackingRef(branch) : undefined;
             const upstream = await upstreamRelation(branch, head, ref ?? null);
             const origin = await git.getConfig({...options, path: 'remote.origin.url'});
+            const remoteHead = ref && upstream.state !== 'unknown' ? await git.resolveRef({...options, ref}) : undefined;
+            const checkedAt = remoteHead ? await readRemoteCheck(fs, origin, ref!, remoteHead) : undefined;
             if (!sameMetadata(before, await metadata(true))) throw new GitPanelError('changed');
-            return {origin, branch, trackingBranch: ref?.replace(/^refs\/remotes\//, ''), upstream};
+            return {origin, branch, trackingBranch: ref?.replace(/^refs\/remotes\//, ''), upstream, checkedAt};
         }),
         remoteOperation: (operation: RemoteOperation, getSession: GetRemoteSession, guard: () => void, signal?: AbortSignal,
             offerMergePlan = false) =>
