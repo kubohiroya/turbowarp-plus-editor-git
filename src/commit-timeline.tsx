@@ -5,12 +5,12 @@ const labelsFor = (locale: string) => locale.startsWith('ja') ? {
     title: 'コミット履歴', all: '全ブランチ', timeline: 'コミット履歴のタイムライン', current: '現在のコミット',
     zoom: 'タイムラインの拡大率', in: '拡大', out: '縮小', changes: '作業中の変更へ戻る',
     more: '以前のコミットを表示', loading: '履歴を読み込み中…', empty: 'コミットはまだありません。',
-    failed: '履歴を読み込めませんでした。', added: 'コミット「{message}」を履歴に追加しました。', fresh: '新規'
+    failed: '履歴を読み込めませんでした。', fresh: '新規'
 } : {
     title: 'Commit history', all: 'All branches', timeline: 'Commit timeline', current: 'Current commit',
     zoom: 'Timeline zoom', in: 'Zoom in', out: 'Zoom out', changes: 'Back to working changes',
     more: 'Show earlier commits', loading: 'Reading history…', empty: 'No commits yet.',
-    failed: 'Could not read history.', added: 'Added “{message}” to the history.', fresh: 'New'
+    failed: 'Could not read history.', fresh: 'New'
 };
 
 /** An event timeline: commits remain legible at equal intervals, with their exact dates below each point. */
@@ -42,7 +42,6 @@ export function CommitTimeline({id, commits, head, selected, recent, locale, bus
         observer?.observe(element);
         return () => observer?.disconnect();
     }, []);
-    const added = ordered.find(commit => commit.oid === recent);
     useLayoutEffect(() => {
         const element = viewport.current;
         if (!element || !ordered.length) return;
@@ -116,7 +115,6 @@ export function CommitTimeline({id, commits, head, selected, recent, locale, bus
             {hasMore && <button type="button" disabled={loading || busy} onClick={() => {
                 oldestRequested.current = true; onShowMore();
             }}>{labels.more}</button>}
-            <span className="twgit-timeline-announcement" role="status">{added ? labels.added.replace('{message}', added.message) : ''}</span>
             <div className="twgit-timeline-zoom" role="group" aria-label={labels.zoom}>
                 <button type="button" aria-label={labels.out} title={labels.out} disabled={zoom <= .5} onClick={() => changeZoom(-.25)}>−</button>
                 <output>{Math.round(zoom * 100)}%</output>

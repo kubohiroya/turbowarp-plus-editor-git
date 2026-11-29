@@ -12,7 +12,7 @@ import {confirmProjectRestore} from './project-restore-dialog.js';
 import type {ChangedFile} from './project-change-model.js';
 import {openRepository, resolveFromRoot} from './repository.js';
 import type {BranchRefs, Repository, Snapshot, FileChange, FileDiff, HistoryCommit, HistoryCursor} from './repository.js';
-import {BranchButton, useBranchSnackbar} from './branch-button.js';
+import {BranchButton, BranchIcon, Snackbar, useBranchSnackbar} from './branch-button.js';
 import {changeMarks, fileStatuses} from './change-marks.js';
 import type {ChangeMark, FileStatus, MergedFileVersions} from './change-marks.js';
 import type {BranchButtonState} from './branch-button.js';
@@ -349,6 +349,9 @@ function GitPanel({vm, document, host, controller}: {vm: object; document: Docum
         return () => {clearTimeout(timer); stop?.();};
     }, [shown, host]);
     const [state, setState] = useState<State>(initial);
+    useEffect(() => {
+        if (!shown && state.notice) setState(previous => ({...previous, notice: undefined}));
+    }, [shown, state.notice]);
     useEffect(() => setTimelinePreview(false), [state.repository]);
     useEffect(() => {
         if (timelinePreview && !state.busy && !state.commit) setTimelinePreview(false);
@@ -779,7 +782,9 @@ function GitPanel({vm, document, host, controller}: {vm: object; document: Docum
                 setRecentCommit({repository, oid: snapshot.head});
                 setTimelinePreview(false);
             }
-            const update = {snapshot, changes: snapshot.changes, selected: null, diff: null, commit: null, notice};
+            const update = {snapshot, changes: snapshot.changes, selected: null, diff: null, commit: null,
+                notice: operation.kind === 'commit' ?
+                    labels.commitAdded.replace('{message}', operation.message.trim().split(/\r?\n/, 1)[0]) : notice};
             if (operation.kind !== 'stage' && operation.kind !== 'unstage') return update;
             const active = current.current.selected;
             if (!active) return update;
@@ -1205,13 +1210,19 @@ function GitPanel({vm, document, host, controller}: {vm: object; document: Docum
             <GitWorkflow id={panelId} snapshot={state.snapshot}
                 labels={labels} active={activeView} unsavedFiles={filesToSave.length} savedFiles={savedFiles.length} onSelect={view => {setActiveView(view); if (view === 'changes') setTimelinePreview(false);}}/>
             {state.error && <p className="twgit-error" role="alert">{state.error}</p>}
-            {state.notice && <div className="twgit-context">
-                <span role="status">{state.notice}</span>
-                {state.project !== null && (state.notice === labels.pulledProject || state.notice === labels.switched ||
-                    state.notice === labels.versionRestored || state.notice === labels.mergeCommitDone) &&
-                    <button type="button" className="twgit-panel-action" disabled={state.busy} onClick={() => controller.reload()}>
-                        <PanelIcon name="reload"/>{labels.reload}</button>}
+            {snapshot && <div className="twgit-context twgit-current-branch" role="group" aria-label={labels.branch}>
+                <BranchIcon/><span>{snapshot.branch ? labels.branch : labels.detached}:</span>
+                <code title={snapshot.head ?? undefined}>{snapshot.branch ?? snapshot.head?.slice(0, 7) ?? labels.unborn}</code>
             </div>}
+            {state.notice && <Snackbar key={state.notice} withinPanel closeLabel={labels.dismissNotice}
+                snack={{id: 0, text: state.notice, alert: false,
+                    action: state.project !== null && (state.notice === labels.pulledProject || state.notice === labels.switched ||
+                        state.notice === labels.versionRestored || state.notice === labels.mergeCommitDone) ?
+                        {label: labels.reload, run: () => controller.reload()} : undefined}}
+                onClose={focus => {
+                    setState(previous => previous.notice === state.notice ? {...previous, notice: undefined} : previous);
+                    if (focus) dialog.current?.focus();
+                }}/>}
             {state.busy && <p className="twgit-status" role="status">{labels.loading}</p>}
             {panelViews.map(section => <div key={section} className="twgit-workflow-view" role="region"
                 id={`${panelId}-view-${section}`} aria-labelledby={`${panelId}-step-${section}`}
@@ -1361,7 +1372,7 @@ function GitPanel({vm, document, host, controller}: {vm: object; document: Docum
     </>;
     // In a tab the Editor stays usable beside the panel, so there is no backdrop, focus trap or Escape to close.
     return <>
-        {slot ? createPortal(<div className="twgit-panel twgit-panel-tab" ref={dialog} role="region" aria-label={labels.title}>{content}</div>,
+        {slot ? createPortal(<div className="twgit-panel twgit-panel-tab" ref={dialog} tabIndex={-1} role="region" aria-label={labels.title}>{content}</div>,
             slot.element) : <div className="twgit-backdrop">
             <div className="twgit-panel" ref={dialog} tabIndex={-1} role="dialog" aria-modal="true" aria-label={labels.title}
                 onKeyDown={focusTrap}>{content}</div>

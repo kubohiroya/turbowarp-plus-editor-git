@@ -102,7 +102,7 @@ test('selects project elements from the left, synchronizes shared files and comm
         await page.screenshot({path: process.env.TWGIT_SCREENSHOTS + '/commit-selection-ja.png'});
     }
     await execute.click();
-    await expect(panel.getByText('変更をローカルにコミットしました。', {exact: true})).toBeVisible();
+    await expect(panel.locator('[data-git-snackbar]').getByRole('status')).toHaveText('コミット「Select the project and its new costume」を履歴に追加しました。');
     const committed = await page.evaluate(() => inspectCommitSelection());
     assert.notEqual(committed.head, committed.initialHead);
     assert.deepEqual(committed.committedPaths, ['assets/new.svg', 'project.source.json']);
@@ -126,7 +126,7 @@ test('runs a commit in English and keeps its history comparison free of selectio
     await panel.locator('[data-git-element="code"]').locator('..').getByRole('checkbox').check();
     await panel.getByLabel('Commit message').fill('Record the code');
     await panel.getByRole('button', {name: 'Run commit', exact: true}).click();
-    await expect(panel.getByText('Recorded the changes (commit).', {exact: true})).toBeVisible();
+    await expect(panel.locator('[data-git-snackbar]').getByText('Added commit “Record the code” to the history.', {exact: true})).toBeVisible();
     const {head} = await page.evaluate(() => inspectCommitSelection());
     await workflow.getByRole('button', {name: 'Create PR', exact: true}).click();
     await panel.locator(`[data-oid="${head}"]`).first().click();
@@ -171,7 +171,7 @@ test('PR commit accordions preserve full logs and keep expansion separate from s
     await panel.locator('[data-git-element="code"]').locator('..').getByRole('checkbox').check();
     await panel.getByLabel('コミットメッセージ').fill('歩数を変更\n\n10歩から20歩へ変更。\n緑の旗で確認する。');
     await panel.getByRole('button', {name: 'コミットの実行', exact: true}).click();
-    await expect(panel.getByText('変更をローカルにコミットしました。', {exact: true})).toBeVisible();
+    await expect(panel.locator('[data-git-snackbar]').getByText('コミット「歩数を変更」を履歴に追加しました。', {exact: true})).toBeVisible();
     await page.evaluate(() => openPullRequestLog());
     await page.setViewportSize({width: 760, height: 720});
     const selection = page.getByRole('region', {name: 'PRに含めるコミット', exact: true});
@@ -228,12 +228,12 @@ test('the commit timeline grows after a commit, zooms and previews history witho
     await panel.locator('[data-git-element="code"]').locator('..').getByRole('checkbox').check();
     await panel.getByLabel('コミットメッセージ').fill('歩数を20歩へ変更\n\n追加された履歴をタイムラインで確認する。');
     await panel.getByRole('button', {name: 'コミットの実行', exact: true}).click();
-    await expect(panel.getByText('変更をローカルにコミットしました。', {exact: true})).toBeVisible();
+    await expect(panel.locator('[data-git-snackbar]').getByText('コミット「歩数を20歩へ変更」を履歴に追加しました。', {exact: true})).toBeVisible();
     const committed = await page.evaluate(() => inspectCommitSelection());
     await expect(timeline.locator('[data-timeline-oid]')).toHaveCount(2);
     const fresh = timeline.locator(`[data-timeline-oid="${committed.head}"]`);
     await expect(fresh).toHaveAttribute('data-new-commit', 'true');
-    await expect(timeline.locator('.twgit-timeline-announcement')).toContainText('歩数を20歩へ変更');
+    await expect(timeline).not.toContainText('履歴に追加しました');
     if (process.env.TWGIT_SCREENSHOTS) {
         await mkdir(process.env.TWGIT_SCREENSHOTS, {recursive: true});
         await page.screenshot({path: process.env.TWGIT_SCREENSHOTS + '/timeline-after-commit.png'});
@@ -342,4 +342,55 @@ test('the commit splitter resizes with dragging and keyboard, preserves the draf
     await expect(splitter).toBeInViewport();
     assert.ok((await timeline.boundingBox()).height >= 179);
     assert.ok((await panel.locator('.twgit-content').boundingBox()).height >= 259);
+});
+
+test('commit results use one dismissible snackbar while the current branch stays above the timeline', async t => {
+    const {page, panel} = await open(t, {locale: 'ja', displayName: 'コミット通知の検証作品'});
+    await page.clock.install();
+    await panel.getByRole('list', {name: 'ローカル Git の表示'}).getByRole('button', {name: 'コミット', exact: true}).click();
+    const branch = panel.getByRole('group', {name: 'ブランチ', exact: true});
+    const timeline = panel.getByRole('region', {name: 'コミット履歴のタイムライン', exact: true});
+    await expect(branch).toContainText('main');
+    await expect(branch.locator('svg')).toHaveCount(1);
+    const originalTop = (await timeline.boundingBox()).y;
+    await panel.locator('[data-git-element="code"]').locator('..').getByRole('checkbox').check();
+    await panel.getByLabel('コミットメッセージ').fill('歩数を20歩に変更\n\n本文は通知に重複表示しない。');
+    await panel.getByRole('button', {name: 'コミットの実行', exact: true}).click();
+    const snack = panel.locator('[data-git-snackbar]');
+    await expect(snack).toHaveCount(1);
+    await expect(snack.getByRole('status')).toHaveText('コミット「歩数を20歩に変更」を履歴に追加しました。');
+    await expect(timeline.locator('[data-timeline-oid]')).toHaveCount(2);
+    await expect(branch).toContainText('main');
+    await expect(branch).not.toContainText('履歴に追加しました');
+    await expect(timeline).not.toContainText('履歴に追加しました');
+    assert.equal((await timeline.boundingBox()).y, originalTop, 'notification does not shift the timeline');
+    const box = await snack.boundingBox();
+    assert.ok(box.y > 700 && box.y + box.height <= 900, 'snackbar appears at the bottom of the viewport');
+    assert.notEqual(await page.evaluate(() => document.activeElement?.closest('[data-git-snackbar]') !== null), true);
+    if (process.env.TWGIT_SCREENSHOTS) {
+        await mkdir(process.env.TWGIT_SCREENSHOTS, {recursive: true});
+        await page.screenshot({path: process.env.TWGIT_SCREENSHOTS + '/commit-snackbar-ja.png'});
+    }
+    await page.setViewportSize({width: 520, height: 420});
+    await expect(snack).toBeInViewport();
+    const compact = await snack.boundingBox();
+    assert.ok(compact.x >= 0 && compact.x + compact.width <= 520 && compact.y + compact.height <= 420);
+    await page.setViewportSize({width: 1280, height: 900});
+    await snack.hover();await page.clock.runFor(6500);
+    await expect(snack).toBeVisible();
+    await page.mouse.move(20, 20);await page.clock.runFor(6100);
+    await expect(snack).toHaveCount(0);
+    await expect(branch).toContainText('main');
+    await panel.getByRole('checkbox', {name: 'コミットに含める: notes.txt', exact: true}).check();
+    await panel.getByLabel('コミットメッセージ').fill('メモを更新');
+    await panel.getByRole('button', {name: 'コミットの実行', exact: true}).click();
+    await expect(snack.getByRole('status')).toHaveText('コミット「メモを更新」を履歴に追加しました。');
+    const close = snack.getByRole('button', {name: '通知を閉じる', exact: true});
+    await close.focus();await page.clock.runFor(6500);
+    await expect(snack).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(snack).toHaveCount(0);
+    await expect(panel).toBeVisible();
+    assert.equal(await panel.evaluate(element => element === document.activeElement), true);
+    await expect(branch).toContainText('main');
 });

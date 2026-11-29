@@ -44,7 +44,9 @@ interface Snack {id: number; text: string; alert: boolean; action?: {label: stri
  * A short result at the bottom of the window, with the project folder's status look. It stays while hovered or
  * focused, Escape or the close button dismisses it, and focus is never moved into it.
  */
-function Snackbar({snack, closeLabel, onClose}: {snack: Snack; closeLabel: string; onClose(focus: boolean): void}) {
+export function Snackbar({snack, closeLabel, onClose, withinPanel = false}: {
+    snack: Snack; closeLabel: string; onClose(focus: boolean): void; withinPanel?: boolean;
+}) {
     // Kept outside React state, so a pointer or focus arriving just before the timeout stops it at once.
     const held = useRef({hover: false, focus: false});
     const timer = useRef<ReturnType<typeof setTimeout>>();
@@ -57,7 +59,7 @@ function Snackbar({snack, closeLabel, onClose}: {snack: Snack; closeLabel: strin
         hold({});
         return () => clearTimeout(timer.current);
     }, []);
-    return createPortal(<div className="twgit-snackbar" data-git-snackbar=""
+    const content = <div className="twgit-snackbar" data-git-snackbar=""
         onMouseEnter={() => hold({hover: true})} onMouseLeave={() => hold({hover: false})}
         onFocus={() => hold({focus: true})}
         onBlur={event => {
@@ -72,7 +74,9 @@ function Snackbar({snack, closeLabel, onClose}: {snack: Snack; closeLabel: strin
         <span role={snack.alert ? 'alert' : 'status'}>{snack.text}</span>
         {snack.action && <button type="button" onClick={() => {onClose(true); snack.action!.run();}}>{snack.action.label}</button>}
         <CloseButton label={closeLabel} onClick={() => onClose(true)}/>
-    </div>, document.body);
+    </div>;
+    // Keep panel notifications inside its modal focus trap and accessibility tree.
+    return withinPanel ? content : createPortal(content, document.body);
 }
 
 /**
@@ -106,7 +110,7 @@ export function useBranchSnackbar(locale: string, project: boolean, actions: Pic
 }
 
 /** Git's branch glyph, drawn in the text color. */
-function BranchIcon() {
+export function BranchIcon() {
     return <svg className="twgit-branch-icon" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false">
         <g fill="none" stroke="currentColor" strokeWidth="1.5">
             <circle cx="4.5" cy="3.5" r="1.75"/><circle cx="4.5" cy="12.5" r="1.75"/><circle cx="11.5" cy="5.5" r="1.75"/>

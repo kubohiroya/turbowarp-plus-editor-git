@@ -16,6 +16,9 @@
 .twgit-context { align-items: center; }
 .twgit-context-item { display: inline-flex; align-items: center; gap: 5px; min-width: 0; }
 .twgit-context-item > span, .twgit-context-item code { overflow-wrap: anywhere; }
+.twgit-current-branch { flex: none; gap: 6px; padding-block: 4px; }
+.twgit-current-branch code { min-width: 0; overflow-wrap: anywhere; font-weight: 600; }
+.twgit-current-branch > svg { flex: none; }
 .twgit-repository-heading .twgit-context-item { flex-wrap: wrap; gap: 6px; }
 .twgit-panel:has(> .twgit-workflow), .twgit-panel.twgit-release-dialog {
     --twgit-accent: #5746bd;
@@ -626,7 +629,6 @@
 .twgit-timeline-date { position: absolute; top: 16px; left: -42px; width: 84px; font-size: 10px; line-height: 1.4; text-align: center; }
 .twgit-timeline-date > span { display: block; }
 .twgit-timeline > footer { display: flex; align-items: center; gap: 8px; padding: 3px 12px 5px; min-height: 28px; font-size: 11px; }
-.twgit-timeline-announcement { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .twgit-timeline-zoom { display: inline-flex; align-items: center; flex: none; gap: 4px; margin-inline-start: auto; }
 .twgit-timeline-zoom output { min-width: 3.5em; text-align: center; }
 .twgit-timeline-zoom button { text-align: center; min-width: 28px; }

@@ -352,7 +352,7 @@ test('the branch button shares the panel\'s repository, switches as the panel do
             await panel.getByRole('checkbox', {name: 'Include in commit: notes.txt'}).check();
             await panel.getByLabel('Commit message').fill('Record the saved notes');
             await panel.getByRole('button', {name: 'Run commit', exact: true}).click();
-            await panel.getByText('Recorded the changes (commit).').waitFor();
+            await panel.getByText('Added commit “Record the saved notes” to the history.', {exact: true}).waitFor();
             await fileCount(0).waitFor();
             assert.equal(git('log', '-1', '--format=%s'), 'Record the saved notes');
             await history.click();
@@ -360,6 +360,7 @@ test('the branch button shares the panel\'s repository, switches as the panel do
             // A switch from the panel moves the button.
             await panel.getByRole('button', {name: 'Switch: jump'}).click();
             await page.getByRole('button', {name: 'Branch: jump', exact: true}).waitFor();
+            await expect(panel.getByRole('group', {name: 'Branch', exact: true}).locator('code')).toHaveText('jump');
             assert.equal(git('branch', '--show-current'), 'jump');
             await panel.getByRole('button', {name: 'Close', exact: true}).click();
             await panel.waitFor({state: 'detached'});
