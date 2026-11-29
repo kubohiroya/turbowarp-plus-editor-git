@@ -647,18 +647,17 @@
 
 .twgit-timeline { display: flex; flex-direction: column; flex: 0 0 calc((100% - 10px) * var(--twgit-timeline-share, .333333)); min-height: 180px;
     min-width: 0; border-bottom: 1px solid var(--twgit-border); overflow: hidden; }
-.twgit-timeline > header { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 4px 14px; font-size: 11px; }
-.twgit-panel .twgit-timeline h3 { margin: 0; font-size: 13px; }
-.twgit-timeline > header > button { margin-inline-start: auto; }
-.twgit-timeline-remote-check { margin: 0; padding: 0 14px 3px; font-size: 10px; overflow-wrap: anywhere; }
+.twgit-timeline-chart > header { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 4px 14px; font-size: 11px; }
+.twgit-timeline-chart > header > button { margin-inline-start: auto; }
 .twgit-timeline [data-push-state] { --twgit-push-color: GrayText; }
 .twgit-timeline [data-push-state="pushed"] { --twgit-push-color: #16853b; }
 .twgit-timeline [data-push-state="unpushed"] { --twgit-push-color: #c67900; }
 .twgit-timeline-body { display: flex; flex: 1; min-height: 0; }
+.twgit-timeline-chart { display: flex; flex-direction: column; flex: 1; min-width: 0; min-height: 0; }
 .twgit-timeline-remote { flex: 0 0 240px; min-width: 0; overflow: auto; border-inline-start: 1px solid var(--twgit-border); padding: 4px 8px; }
 .twgit-timeline-remote .twgit-receive { font-size: 11px; }
 .twgit-timeline-remote .twgit-receive-actions { flex-direction: column; align-items: stretch; }
-.twgit-timeline-viewport { container-type: size; flex: 1; min-height: 0; overflow-x: auto; overflow-y: hidden; }
+.twgit-timeline-viewport { container-type: size; flex: 1; min-width: 0; min-height: 0; overflow-x: auto; overflow-y: hidden; }
 .twgit-timeline-viewport > p { margin: 4px 14px; }
 .twgit-timeline-track { position: relative; height: 100%; min-width: 100%; }
 .twgit-timeline-axis { position: absolute; left: 18px; right: 18px; bottom: 48px; height: 2px; background: var(--twgit-border); }
@@ -679,7 +678,7 @@
 .twgit-timeline-new { color: var(--twgit-accent); font-weight: 700; }
 .twgit-timeline-date { position: absolute; top: 16px; left: -42px; width: 84px; font-size: 10px; line-height: 1.4; text-align: center; }
 .twgit-timeline-date > span { display: block; }
-.twgit-timeline > footer { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 3px 12px 5px; min-height: 28px; font-size: 11px; }
+.twgit-timeline-chart > footer { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 3px 12px 5px; min-height: 28px; font-size: 11px; }
 .twgit-timeline-legend { display: inline-flex; flex-wrap: wrap; gap: 8px; font-size: 10px; }
 .twgit-timeline-legend > span { display: inline-flex; align-items: center; gap: 4px; }
 .twgit-timeline-legend > span::before { content: ''; width: 7px; height: 7px; border-radius: 50%; background: var(--twgit-push-color); }

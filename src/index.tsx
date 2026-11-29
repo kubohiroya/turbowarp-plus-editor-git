@@ -407,7 +407,7 @@ function GitPanel({vm, document, host, controller}: {vm: object; document: Docum
     // A background refresh never drops a user's operation: the operation waits for that refresh instead.
     const background = useRef<Promise<void> | null>(null);
     /** Whether an operation ran to the end, or the message the panel shows for why it did not. */
-    const run = async (operation: () => Promise<Partial<State>>, automatic = false): Promise<HistoryActionResult> => {
+    const run = async (operation: () => Promise<Partial<State>>, automatic = false, keepNotice = false): Promise<HistoryActionResult> => {
         if (running.current && !automatic && background.current) await background.current;
         if (running.current || !alive.current) return {done: false};
         let settle = () => {};
@@ -417,7 +417,7 @@ function GitPanel({vm, document, host, controller}: {vm: object; document: Docum
         // An automatic refresh keeps the current error and notice, such as an uncertain push result. It also
         // leaves the controls enabled: an operation clicked meanwhile waits for it above, whereas a button
         // that turned disabled under the pointer would swallow the click.
-        if (!automatic) setState(previous => ({...previous, busy: true, error: null, notice: undefined}));
+        if (!automatic) setState(previous => ({...previous, busy: true, error: null, notice: keepNotice ? previous.notice : undefined}));
         try {
             const update = await operation();
             if (epoch.current === ticket) setState(previous => ({...previous, ...update, busy: automatic ? previous.busy : false}));
@@ -486,6 +486,7 @@ function GitPanel({vm, document, host, controller}: {vm: object; document: Docum
             if (!automatic) refreshPending.current = whileHidden ? 'explorer' : refreshPending.current || 'panel';
             return;
         }
+        // A host-triggered read must not dismiss the snackbar for the operation it is refreshing after.
         await run(async () => {
             const {repository} = current.current;
             const project = current.current.project ?? await openProjectPath(repository!.root);
@@ -500,7 +501,7 @@ function GitPanel({vm, document, host, controller}: {vm: object; document: Docum
                     await new Promise(resolve => setTimeout(resolve, 200 * attempt));
                 }
             }
-        }, automatic);
+        }, automatic, true);
     };
     useEffect(() => {
         alive.current = true;
