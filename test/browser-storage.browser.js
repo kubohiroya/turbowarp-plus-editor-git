@@ -33,11 +33,11 @@ test('without the folder picker, the panel commits in a repository the host choo
     assert.equal(await page.evaluate(() => chosen), 1);
     await page.evaluate(() => writeNotes('second\n'));
     await panelDialog.getByRole('button', {name: 'Refresh local status', exact: true}).click();
-    const changes = panelDialog.getByRole('list', {name: 'Local Git views'}).getByRole('button', {name: 'Commit saved changes', exact: true});
+    const changes = panelDialog.getByRole('list', {name: 'Local Git views'}).getByRole('button', {name: 'Commit', exact: true});
     await changes.click();
     await panelDialog.getByRole('checkbox', {name: 'Include in commit: notes.txt'}).check();
     await panelDialog.getByLabel('Commit message').fill('Record the notes in the browser');
-    await panelDialog.getByRole('button', {name: 'Commit', exact: true}).click();
+    await panelDialog.getByRole('button', {name: 'Run commit', exact: true}).click();
     await panelDialog.getByText('Recorded the changes (commit).').waitFor();
     assert.deepEqual(errors, []);
 });

@@ -300,12 +300,12 @@ test('the branch button shares the panel\'s repository, switches as the panel do
             assert.equal(await panel.locator('[data-git-upstream]').count(), 0);
             await page.getByRole('button', {name: 'Branch: main', exact: true}).waitFor();
             const workflow = panel.getByRole('list', {name: 'Local Git views'});
-            const changes = workflow.getByRole('button', {name: 'Commit saved changes', exact: true});
+            const changes = workflow.getByRole('button', {name: 'Commit', exact: true});
             const history = workflow.getByRole('button', {name: 'Create PR', exact: true});
             const github = workflow.getByRole('button', {name: 'Merge', exact: true});
             const fileCount = (count) => changes.locator('.twgit-count').filter({hasText: new RegExp(`^${count}$`)});
             assert.deepEqual(await workflow.getByRole('button').evaluateAll(buttons => buttons.map(button => button.getAttribute('aria-label'))),
-                ['Save files', 'Commit saved changes', 'Create PR', 'Merge']);
+                ['Save files', 'Commit', 'Create PR', 'Merge']);
             assert.equal(await panel.getByRole('tablist').count(), 0);
             await workflow.getByRole('button', {name: 'Save files'}).press('Enter');
             await panel.getByRole('region', {name: 'Save files'}).getByText('No unsaved files.').waitFor();
@@ -322,7 +322,7 @@ test('the branch button shares the panel\'s repository, switches as the panel do
             await panel.getByRole('button', {name: 'Refresh local status', exact: true}).click();
             await fileCount(1).and(changes.locator('[data-review-pending]')).waitFor();
             for (const step of [changes, history, github]) await step.locator('svg[aria-hidden="true"]').waitFor();
-            await currentStep.getByRole('button', {name: 'Commit saved changes'}).waitFor();
+            await currentStep.getByRole('button', {name: 'Commit', exact: true}).waitFor();
             const notes = panel.locator('[data-git-group="unstaged"]').filter({hasText: 'notes.txt'});
             await notes.locator('[data-git-file-kind="text"]').waitFor();
             await notes.locator('[data-git-status="unstaged"]').getByText('Unstaged').waitFor();
@@ -348,7 +348,7 @@ test('the branch button shares the panel\'s repository, switches as the panel do
             await changes.click();
             await panel.getByRole('checkbox', {name: 'Include in commit: notes.txt'}).check();
             await panel.getByLabel('Commit message').fill('Record the saved notes');
-            await panel.getByRole('button', {name: 'Commit', exact: true}).click();
+            await panel.getByRole('button', {name: 'Run commit', exact: true}).click();
             await panel.getByText('Recorded the changes (commit).').waitFor();
             await fileCount(0).waitFor();
             assert.equal(git('log', '-1', '--format=%s'), 'Record the saved notes');
