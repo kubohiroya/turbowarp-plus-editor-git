@@ -43,6 +43,9 @@ test('send preview matches Git reachability across merge parents and never write
     assert.equal(status.upstream.state, 'ahead');assert.equal(status.upstream.ahead, expected.length);
     assert.equal(status.upstream.behind, 0);assert.equal(status.complete, true);
     assert.deepEqual(status.commits.map(commit => commit.oid).sort(), expected.sort());
+    const comparison = await repository.readPullRequestComparison(base);
+    assert.deepEqual(comparison.commits.map(commit => commit.oid).sort(), expected.sort());
+    assert.equal(comparison.complete, true);
     assert.equal(status.commits.some(commit => commit.fullMessage.includes('Complete main body.')), true);
     assert.deepEqual(await capture(root), before);
 });
@@ -76,4 +79,17 @@ test('missing remote information and detached HEAD do not claim zero unsent comm
     git('switch', '-q', '--detach');
     status = await repository.readSendStatus();
     assert.equal(status.branch, undefined);assert.equal(status.upstream.state, 'unknown');assert.equal(status.complete, false);
+});
+
+test('PR comparison includes already-pushed commits absent from the chosen base', async t => {
+    const {root, git, base, repository} = await fixture(t);
+    git('commit', '--allow-empty', '-qm', 'already pushed feature');
+    const head = git('rev-parse', 'HEAD');git('update-ref', 'refs/remotes/origin/main', head);
+    const before = await capture(root);
+    assert.equal((await repository.readSendStatus()).upstream.state, 'same');
+    const comparison = await repository.readPullRequestComparison(base);
+    assert.deepEqual(comparison.commits.map(commit => commit.oid), [head]);
+    assert.deepEqual((await repository.readPullRequestComparison(head)).commits, []);
+    await assert.rejects(repository.readPullRequestComparison('not-a-commit'), {code: 'invalid'});
+    assert.deepEqual(await capture(root), before);
 });

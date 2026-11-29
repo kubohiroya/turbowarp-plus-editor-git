@@ -1006,6 +1006,19 @@ export async function openRepository(root: FileSystemDirectoryHandle) {
             if (!sameMetadata(before, await metadata(true))) throw new GitPanelError('changed');
             return {origin, branch, trackingBranch: ref?.replace(/^refs\/remotes\//, ''), upstream, checkedAt};
         }),
+        /** Read every source commit outside a specific PR base, without changing branches or replaying commits. */
+        readPullRequestComparison: (base: string) => serial(async () => {
+            if (!isSha(base)) throw new GitPanelError('invalid');
+            fs.clearReads();
+            cache = {};
+            const before = await metadata(true);
+            const {branch, head} = await readHead();
+            const outgoing = {commits: [] as HistoryCommit[], complete: false};
+            const relation = await upstreamRelation(branch, head, base, outgoing);
+            await fs.checkReads();
+            if (!sameMetadata(before, await metadata(true))) throw new GitPanelError('changed');
+            return {branch, head, base, relation, commits: outgoing.commits, complete: outgoing.complete};
+        }),
         /** Local-only preview of the complete branch push, including commits on merged parent paths. */
         readSendStatus: () => serial(async () => {
             fs.clearReads();
