@@ -43,6 +43,9 @@ export function ConnectionRoute({state, mode, repository, proxyOrigin, locale}: 
                 <span className="twgit-connection-node-caption">{ja ? 'この端末' : 'This device'}</span>
                 <div className="twgit-connection-node-icon"><RouteIcon name="browser"/></div>
                 <strong>{ja ? 'Web ブラウザー' : 'Web browser'}</strong>
+                <span className="twgit-connection-folder">
+                    <span aria-hidden="true">📁</span><span>{ja ? '作品フォルダ' : 'Project folder'}</span>
+                </span>
             </li>
             <li className="twgit-connection-node" title={proxyOrigin}>
                 <span className="twgit-connection-node-caption">{ja ? '認証の中継' : 'Authentication relay'}</span>

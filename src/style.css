@@ -239,6 +239,10 @@
 .twgit-connection-node-icon > svg { width: 54px; height: 48px; }
 .twgit-connection-node-icon img { width: 44px; height: 44px; border-radius: 50%; object-fit: cover; border: 2px solid var(--twgit-auth-color); }
 .twgit-connection-node > strong { display: block; font-size: 14px; overflow-wrap: anywhere; }
+.twgit-connection-folder {
+    display: flex; align-items: center; justify-content: center; gap: 4px; margin-block-start: 4px;
+    font-size: 11px; line-height: 1.4;
+}
 .twgit-connection-repository {
     display: flex; align-items: start; justify-content: center; gap: 5px; margin-block-start: 6px;
     font-size: 12px; line-height: 1.4; color: LinkText; overflow-wrap: anywhere; text-decoration: underline;
