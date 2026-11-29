@@ -5,7 +5,7 @@ import {CommitAccordion} from '../src/commit-log.tsx';
 import {Buffer} from 'buffer';
 import * as git from 'isomorphic-git';
 import {createMutationFs} from '../src/mutation-fs.ts';
-import {mountGitPanel} from '../dist/index.js';
+import {mountGitPanel, renderHistoryView} from '../dist/index.js';
 import {prepareInitialRepository} from '../dist/initial-commit.js';
 import {openRepository} from '../dist/repository.js';
 import style from '../dist/style.css';
@@ -22,7 +22,7 @@ const before = {targets: [{...target, isStage: true, name: 'Stage'}, {...target,
         move: {opcode: 'motion_movesteps', next: null, parent: 'flag', inputs: {STEPS: [1, [4, '10']]}, fields: {}, shadow: false, topLevel: false}
     }}]};
 
-globalThis.mountCommitSelection = async ({locale = 'ja', writable = true, sync = false, displayName} = {}) => {
+globalThis.mountCommitSelection = async ({locale = 'ja', writable = true, sync = false, displayName, sideHistory = false} = {}) => {
     document.head.append(Object.assign(document.createElement('style'), {textContent: style}));
     const storage = await navigator.storage.getDirectory();
     const root = await storage.getDirectoryHandle(crypto.randomUUID(), {create: true});
@@ -61,7 +61,8 @@ globalThis.mountCommitSelection = async ({locale = 'ja', writable = true, sync =
     let connection = {status: 'connected', write: true};
     globalThis.remoteCalls = [];
     globalThis.setRepositoryDisplayName = name => {displayName = name;};
-    const panel = mountGitPanel({vm: {}, document, host: {
+    const vm = {};
+    const panel = mountGitPanel({vm, document, host: {
         openProject: async () => 'cancelled', isProjectDirty: () => false, isProjectRunning: () => false,
         repositoryName: async () => displayName,
         openPanel(request) {globalThis.gitTabIcon = request.icon; return false;},
@@ -74,7 +75,28 @@ globalThis.mountCommitSelection = async ({locale = 'ja', writable = true, sync =
         ...writable ? {localWrite: {}} : {}
     }});
     await panel.selectRepository(root, root);
-    panel.open(locale);
+    if (sideHistory) {
+        const side = document.createElement('aside');
+        side.id = 'external-history';
+        side.style.cssText = 'width:280px;height:420px;overflow:auto;border:1px solid GrayText;position:relative';
+        document.body.append(side);
+        globalThis.renderSideHistory = (query = '') => render(renderHistoryView(React.createElement, {vm, locale, query}), side);
+        renderSideHistory();
+        globalThis.populateSideHistory = async (count = 60) => {
+            const transaction = createMutationFs(root, false);
+            const options = {fs: transaction.fs, dir: '/', gitdir: '/.git'};
+            let head = (await repository.read('')).head;
+            const {commit} = await git.readCommit({...options, oid: head});
+            for (let index = 1; index <= count; index++) {
+                const author = {name: 'Fixture', email: 'fixture@example.invalid', timestamp: 1_700_000_000 + index * 60, timezoneOffset: 0};
+                head = await git.writeCommit({...options, commit: {tree: commit.tree, parent: [head], author, committer: author,
+                    message: `履歴ズーム ${index}\n\n全文ログ ${index}\n`}});
+            }
+            await git.writeRef({...options, ref: 'refs/heads/main', value: head, force: true});
+            await transaction.commit(() => {});
+            await panel.refresh();
+        };
+    } else panel.open(locale);
     // Simulate a successful fetch/push observation in the disposable local fixture; no GitHub request is sent.
     globalThis.observeRemoteCommit = async ({oid = initialHead, repository = 'example/commit-selection'} = {}) => {
         await write('.git/refs/remotes/origin/main', encode(oid + '\n'));

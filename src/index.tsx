@@ -21,6 +21,7 @@ import type {CommitPublication} from './commit-publication.js';
 import {CommitSplitter} from './commit-splitter.js';
 import {CommitAccordion} from './commit-log.js';
 import {HistoryGraph, HistoryScope} from './history-graph-view.js';
+import {HistoryZoom} from './history-zoom.js';
 import type {HistoryActionResult} from './history-graph-view.js';
 import {labelsFor} from './messages.js';
 import {GitWorkflow, PanelIcon, RepositoryIdentity, panelViews, repositoryTabIcon} from './panel-navigation.js';
@@ -1650,6 +1651,7 @@ function HistoryEntry({vm, locale, query}: {vm: object; locale: string; query: s
         </div>}
         {!term && <HistoryScope branch={state.branch} head={state.head} locale={locale}/>}
         {term && !history.loading && !matches.length && <p role="status">{history.cursor ? labels.historySearchMore : labels.historyNoMatches}</p>}
+        <HistoryZoom locale={locale}>
         <HistoryGraph commits={matches} flat={Boolean(term)} selected={selected} locale={locale} busy={state.busy}
             onShowWork={controller.collaboration?.showCommitWork} workLabel={controller.collaboration?.workLabel} onSelect={oid => {
             setSelected(oid);
@@ -1667,6 +1669,7 @@ function HistoryEntry({vm, locale, query}: {vm: object; locale: string; query: s
                 onSwitchBranch: (name: string) => change({kind: 'switchBranch', name}),
                 onCreateFromRemote: (name: string) => change({kind: 'createBranch', name, fromRemote: true, checkout: true})
             } : {}}/>
+        </HistoryZoom>
         {history.loading && !history.commits.length && <p role="status">{labels.historyLoading}</p>}
         {history.failed && <p>{labels.historyFailed}</p>}
         {snackbar}

@@ -433,6 +433,13 @@
 /* The history in a side panel of the host. */
 .twgit-history-view { box-sizing: border-box; padding: 8px; font: 13px/1.5 system-ui, sans-serif; }
 .twgit-history-view > p { margin: 0 0 8px; }
+.twgit-history-zoom-toolbar { position: sticky; top: 0; z-index: 2; display: flex; align-items: center; justify-content: flex-end;
+    gap: 6px; padding: 4px; background: Canvas; color: CanvasText; border-bottom: 1px solid color-mix(in srgb, CanvasText 20%, Canvas); }
+.twgit-history-zoom-toolbar > button { color: inherit; background: transparent; border: 1px solid currentColor; border-radius: 4px;
+    min-width: 28px; min-height: 28px; padding: 2px 6px; font: inherit; cursor: pointer; }
+.twgit-history-zoom-toolbar > button:disabled { opacity: .5; cursor: default; }
+.twgit-history-zoom-toolbar > button:focus-visible { outline: 2px solid Highlight; outline-offset: 1px; }
+.twgit-history-zoom-toolbar > output { min-width: 3.5em; text-align: center; }
 .twgit-history-view > button { color: inherit; background: transparent; border: 1px solid currentColor; border-radius: 4px; padding: 3px 8px; font: inherit; cursor: pointer; }
 .twgit-setup h3 { margin: 0 0 8px; font-size: 13px; font-weight: 600; }
 .twgit-setup ol { margin: 0 0 12px; padding-left: 20px; }
