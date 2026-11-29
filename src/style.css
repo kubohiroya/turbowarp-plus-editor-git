@@ -622,6 +622,10 @@
 .twgit-timeline > header { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 4px 14px; font-size: 11px; }
 .twgit-panel .twgit-timeline h3 { margin: 0; font-size: 13px; }
 .twgit-timeline > header > button { margin-inline-start: auto; }
+.twgit-timeline-remote-check { margin: 0; padding: 0 14px 3px; font-size: 10px; overflow-wrap: anywhere; }
+.twgit-timeline [data-push-state] { --twgit-push-color: GrayText; }
+.twgit-timeline [data-push-state="pushed"] { --twgit-push-color: #16853b; }
+.twgit-timeline [data-push-state="unpushed"] { --twgit-push-color: #c67900; }
 .twgit-timeline-viewport { container-type: size; flex: 1; min-height: 0; overflow-x: auto; overflow-y: hidden; }
 .twgit-timeline-viewport > p { margin: 4px 14px; }
 .twgit-timeline-track { position: relative; height: 100%; min-width: 100%; }
@@ -630,18 +634,23 @@
 .twgit-panel .twgit-timeline-point { position: absolute; left: -14px; top: -14px; width: 28px; height: 28px; padding: 0;
     background: transparent; border: 0; border-radius: 50%; }
 .twgit-panel .twgit-timeline-point[aria-pressed="true"] { color: var(--twgit-accent); background: var(--twgit-tint); }
-.twgit-timeline-dot { display: block; width: 10px; height: 10px; margin: auto; border: 2px solid var(--twgit-accent);
+.twgit-timeline-dot { display: block; width: 10px; height: 10px; margin: auto; border: 2px solid var(--twgit-push-color);
     border-radius: 50%; background: Canvas; }
-.twgit-timeline-point[data-current-head] .twgit-timeline-dot { background: var(--twgit-accent); }
+.twgit-timeline-point[data-current-head] .twgit-timeline-dot { background: var(--twgit-push-color); }
+.twgit-timeline-push-state { position: absolute; left: 28px; top: 6px; padding: 0 3px; font-size: 10px;
+    line-height: 1.4; white-space: nowrap; color: CanvasText; background: Canvas; border-bottom: 2px solid var(--twgit-push-color); }
 .twgit-timeline-subject { position: absolute; left: 18px; bottom: 25px; width: clamp(70px, calc((100cqh - 70px) * 1.6), 185px); font-size: 12px; line-height: 1.35;
     text-align: start; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
     transform: rotate(-35deg); transform-origin: left bottom; }
-.twgit-timeline-point[data-new-commit] .twgit-timeline-dot { border-color: #16853b; background: #16853b;
+.twgit-timeline-point[data-new-commit] .twgit-timeline-dot {
     animation: twgit-timeline-arrive 1.2s ease-out 2; }
-.twgit-timeline-new { color: #16853b; font-weight: 700; }
+.twgit-timeline-new { color: var(--twgit-accent); font-weight: 700; }
 .twgit-timeline-date { position: absolute; top: 16px; left: -42px; width: 84px; font-size: 10px; line-height: 1.4; text-align: center; }
 .twgit-timeline-date > span { display: block; }
-.twgit-timeline > footer { display: flex; align-items: center; gap: 8px; padding: 3px 12px 5px; min-height: 28px; font-size: 11px; }
+.twgit-timeline > footer { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 3px 12px 5px; min-height: 28px; font-size: 11px; }
+.twgit-timeline-legend { display: inline-flex; flex-wrap: wrap; gap: 8px; font-size: 10px; }
+.twgit-timeline-legend > span { display: inline-flex; align-items: center; gap: 4px; }
+.twgit-timeline-legend > span::before { content: ''; width: 7px; height: 7px; border-radius: 50%; background: var(--twgit-push-color); }
 .twgit-timeline-zoom { display: inline-flex; align-items: center; flex: none; gap: 4px; margin-inline-start: auto; }
 .twgit-timeline-zoom output { min-width: 3.5em; text-align: center; }
 .twgit-timeline-zoom button { text-align: center; min-width: 28px; }
@@ -653,6 +662,6 @@
 .twgit-commit-splitter:hover > span, .twgit-commit-splitter:focus-visible > span { background: var(--twgit-accent); }
 .twgit-workflow-view > .twgit-commit-splitter + .twgit-content { min-height: 260px; }
 .twgit-timeline-preview-changes { padding: 4px 6px; }
-@keyframes twgit-timeline-arrive { from { box-shadow: 0 0 0 0 #16853b88; transform: scale(1.4); }
+@keyframes twgit-timeline-arrive { from { box-shadow: 0 0 0 0 color-mix(in srgb, var(--twgit-push-color) 55%, transparent); transform: scale(1.4); }
     to { box-shadow: 0 0 0 12px #16853b00; transform: scale(1); } }
 @media (prefers-reduced-motion: reduce) { .twgit-timeline-point[data-new-commit] .twgit-timeline-dot { animation: none; } }

@@ -499,3 +499,49 @@ test('the selected-files filter toggles without changing selection and commits o
     await expect(filter.locator('path')).toHaveAttribute('d', offIcon);
     await expect(notes).not.toBeChecked();
 });
+
+test('timeline points distinguish observed pushed commits, local commits and unknown remote state', async t => {
+    const {page, panel} = await open(t, {locale: 'ja', displayName: 'push状態の検証作品'});
+    await panel.getByRole('list', {name: 'ローカル Git の表示'}).getByRole('button', {name: 'コミット', exact: true}).click();
+    const timeline = panel.getByRole('region', {name: 'コミット履歴のタイムライン', exact: true});
+    const initial = await page.evaluate(() => inspectCommitSelection());
+    const old = timeline.locator(`[data-timeline-oid="${initial.head}"]`);
+    await expect(old).toHaveAttribute('data-push-state', 'unknown');
+    await expect(old.locator('.twgit-timeline-push-state')).toHaveText('未確認');
+    await expect(timeline.locator('.twgit-timeline-remote-check')).toContainText('fetchで確認');
+    await page.evaluate(() => observeRemoteCommit());
+    await expect(old).toHaveAttribute('data-push-state', 'pushed');
+    await expect(timeline.locator('.twgit-timeline-remote-check')).toContainText('origin/main');
+    await expect(timeline.locator('.twgit-timeline-remote-check')).toContainText('2026/11/29');
+    await panel.locator('[data-git-element="code"]').locator('..').getByRole('checkbox').check();
+    await panel.getByLabel('コミットメッセージ').fill('歩数を20歩に変更\n\n未pushの状態を確認する。');
+    await panel.getByRole('button', {name: 'コミットの実行', exact: true}).click();
+    await expect(panel.locator('[data-git-snackbar]').getByRole('status')).toContainText('歩数を20歩に変更');
+    const committed = await page.evaluate(() => inspectCommitSelection());
+    const fresh = timeline.locator(`[data-timeline-oid="${committed.head}"]`);
+    await expect(fresh).toHaveAttribute('data-push-state', 'unpushed');
+    await expect(fresh.locator('.twgit-timeline-push-state')).toHaveText('未push');
+    await expect(fresh).toHaveAttribute('aria-label', /未push/);
+    await expect(old.locator('.twgit-timeline-push-state')).toHaveText('push済み');
+    const dotColor = locator => locator.locator('.twgit-timeline-dot').evaluate(element => getComputedStyle(element).borderColor);
+    assert.notEqual(await dotColor(fresh), await dotColor(old), 'the new-commit animation does not override publication colors');
+    await expect(timeline.getByRole('group', {name: 'GitHubへの反映状況', exact: true})).toHaveText('未pushpush済み未確認');
+    if (process.env.TWGIT_SCREENSHOTS) {
+        await mkdir(process.env.TWGIT_SCREENSHOTS, {recursive: true});
+        await page.screenshot({path: process.env.TWGIT_SCREENSHOTS + '/timeline-pushed-and-unpushed.png'});
+    }
+    await page.evaluate(oid => observeRemoteCommit({oid}), committed.head);
+    await expect(fresh).toHaveAttribute('data-push-state', 'pushed');
+    await expect(old).toHaveAttribute('data-push-state', 'pushed');
+    const afterObservation = await page.evaluate(() => inspectCommitSelection());
+    assert.equal(afterObservation.head, committed.head);
+    assert.deepEqual(afterObservation.index, committed.index);
+    assert.deepEqual(afterObservation.changes, committed.changes);
+    await page.evaluate(oid => observeRemoteCommit({oid, repository: 'example/another-repository'}), committed.head);
+    await expect(fresh).toHaveAttribute('data-push-state', 'unknown');
+    await expect(old).toHaveAttribute('data-push-state', 'unknown');
+    await page.setViewportSize({width: 520, height: 420});
+    const zoom = timeline.getByRole('group', {name: 'タイムラインの拡大率', exact: true});
+    await zoom.scrollIntoViewIfNeeded();
+    await expect(zoom.getByRole('button', {name: '拡大', exact: true})).toBeInViewport();
+});

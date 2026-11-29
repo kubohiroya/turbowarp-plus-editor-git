@@ -3,6 +3,9 @@ import {createTwoFilesPatch} from 'diff';
 import {createReadOnlyFs, errorCode, GitPanelError, pathParts, readOptional, sameBytes} from './filesystem.js';
 import {runPullRequestFetch, runRemoteOperation} from './remote-operations.js';
 import {readRemoteCheck} from './remote-check.js';
+import {classifyCommitPublication} from './commit-publication.js';
+import type {CommitPublication} from './commit-publication.js';
+import {gitHubRepositoryFromOrigin} from './github-pull-requests.js';
 import {createProjectSourceDiff} from './project-source-patch.js';
 import type {ProjectSourceReviewFile} from './project-source-review.js';
 import {runLocalOperation} from './local-operations.js';
@@ -1066,6 +1069,41 @@ export async function openRepository(root: FileSystemDirectoryHandle) {
             serial(() => planMerge(folder, expected, from)),
         prepareMergeCommit: (plan: MergePlan, files: MergePlanFiles, validate: ValidateMergeProject) =>
             serial(() => prepareMergeCommit({...options, fs: createReadOnlyFs(root), cache: {}}, plan, files, validate)),
+        /** Compare commits with observed origin branches, without fetching or modifying Git data. */
+        readCommitPublication: (oids: readonly string[]) => serial(async (): Promise<CommitPublication> => {
+            if (!oids.every(isSha)) throw new GitPanelError('invalid');
+            fs.clearReads();
+            cache = {};
+            const unknown = Object.fromEntries(oids.map(oid => [oid, 'unknown' as const]));
+            const readTips = async () => {
+                const tips: {ref: string; oid: string}[] = [];
+                for (const name of (await git.listBranches({...options, remote: 'origin'})).sort()) {
+                    if (name === 'HEAD') continue;
+                    const ref = 'refs/remotes/origin/' + name;
+                    try {tips.push({ref, oid: await git.resolveRef({...options, ref})});}
+                    catch (error) {if (errorCode(error) !== 'NotFoundError') throw error;}
+                }
+                return tips;
+            };
+            const origin = await git.getConfig({...options, path: 'remote.origin.url'});
+            const tips = await readTips();
+            const result: CommitPublication = {states: unknown, refs: tips.map(tip => tip.ref.replace('refs/remotes/', ''))};
+            if (origin && gitHubRepositoryFromOrigin(origin) && !pushNeedsFetch) {
+                for (const tip of tips) {
+                    const checkedAt = await readRemoteCheck(fs, origin, tip.ref, tip.oid);
+                    if (checkedAt) {result.checkedAt = checkedAt; result.checkedBranch = tip.ref.replace('refs/remotes/', ''); break;}
+                }
+                // A valid receipt ties the observed refs to this GitHub origin. Old folders need a fetch first.
+                if (result.checkedAt) result.states = await classifyCommitPublication(oids, tips.map(tip => tip.oid), async oid => {
+                    try {return (await git.readCommit({...options, cache, oid})).commit.parent;}
+                    catch (error) {if (errorCode(error) === 'NotFoundError') return null; throw error;}
+                });
+            }
+            if (origin !== await git.getConfig({...options, path: 'remote.origin.url'}) ||
+                JSON.stringify(tips) !== JSON.stringify(await readTips())) throw new GitPanelError('changed');
+            await fs.checkReads();
+            return result;
+        }),
         /** Read a selected commit even when it is outside the loaded history page. */
         readCommitInfo: (oid: string) => serial(async (): Promise<HistoryCommit> => {
             if (!isSha(oid)) throw new GitPanelError('invalid');

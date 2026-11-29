@@ -17,6 +17,7 @@ import {changeMarks, fileStatuses} from './change-marks.js';
 import type {ChangeMark, FileStatus, MergedFileVersions} from './change-marks.js';
 import type {BranchButtonState} from './branch-button.js';
 import {CommitTimeline} from './commit-timeline.js';
+import type {CommitPublication} from './commit-publication.js';
 import {CommitSplitter} from './commit-splitter.js';
 import {CommitAccordion} from './commit-log.js';
 import {HistoryGraph, HistoryScope} from './history-graph-view.js';
@@ -841,6 +842,18 @@ function GitPanel({vm, document, host, controller}: {vm: object; document: Docum
     // The history graph reads its own pages after each snapshot, through the same queue as the other reads.
     const [history, setHistory] = useState<{commits: HistoryCommit[]; cursor: HistoryCursor | null; loading: boolean; failed: boolean}>(
         {commits: [], cursor: null, loading: false, failed: false});
+    const [commitPublication, setCommitPublication] = useState<{
+        repository: Repository; snapshot: Snapshot; commits: HistoryCommit[]; value: CommitPublication;
+    } | null>(null);
+    useEffect(() => {
+        const repository = state.repository, snapshot = state.snapshot;
+        if (!repository || !snapshot || history.loading || !history.commits.length) {setCommitPublication(null); return;}
+        let live = true;
+        repository.readCommitPublication(history.commits.map(commit => commit.oid)).then(value => {
+            if (live) setCommitPublication({repository, snapshot, commits: history.commits, value});
+        }, () => {if (live) setCommitPublication(null);});
+        return () => {live = false;};
+    }, [state.repository, state.snapshot, history.commits, history.loading]);
     useEffect(() => {
         if (!recentCommit || !history.commits.some(commit => commit.oid === recentCommit.oid)) return;
         const timer = document.defaultView!.setTimeout(() => setRecentCommit(value => value === recentCommit ? null : value), 6000);
@@ -1256,6 +1269,8 @@ function GitPanel({vm, document, host, controller}: {vm: object; document: Docum
                         onSave={host.saveProjectFiles ? saveFiles : undefined}/>}
                 {section === 'changes' && activeView === section && state.repository && <CommitTimeline
                     id={`${panelId}-timeline`}
+                    publication={commitPublication?.repository === state.repository && commitPublication.snapshot === snapshot &&
+                        commitPublication.commits === history.commits ? commitPublication.value : undefined}
                     commits={graphCommits} head={snapshot?.head ?? null} selected={timelinePreview ? commit?.oid ?? null : null}
                     recent={recentCommit?.repository === state.repository ? recentCommit.oid : undefined}
                     locale={locale} busy={state.busy} loading={history.loading} failed={history.failed} hasMore={!!history.cursor}

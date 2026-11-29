@@ -71,6 +71,13 @@ globalThis.mountCommitSelection = async ({locale = 'ja', writable = true, sync =
     }});
     await panel.selectRepository(root, root);
     panel.open(locale);
+    // Simulate a successful fetch/push observation in the disposable local fixture; no GitHub request is sent.
+    globalThis.observeRemoteCommit = async ({oid = initialHead, repository = 'example/commit-selection'} = {}) => {
+        await write('.git/refs/remotes/origin/main', encode(oid + '\n'));
+        await write('.git/tw-plus-remote-check.json', encode(JSON.stringify({version: 1, repository,
+            ref: 'refs/remotes/origin/main', oid, checkedAt: Date.parse('2026-11-29T08:00:00Z')})));
+        await panel.refresh();
+    };
     globalThis.openPullRequestLog = async () => {
         const {head} = await repository.read('');
         panel.dispose();

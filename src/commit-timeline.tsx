@@ -1,26 +1,33 @@
 import React, {useLayoutEffect, useMemo, useRef, useState} from 'react';
 import type {HistoryCommit} from './repository.js';
+import type {CommitPublication} from './commit-publication.js';
 
 const labelsFor = (locale: string) => locale.startsWith('ja') ? {
     title: 'コミット履歴', all: '全ブランチ', timeline: 'コミット履歴のタイムライン', current: '現在のコミット',
     zoom: 'タイムラインの拡大率', in: '拡大', out: '縮小', changes: '作業中の変更へ戻る',
     more: '以前のコミットを表示', loading: '履歴を読み込み中…', empty: 'コミットはまだありません。',
-    failed: '履歴を読み込めませんでした。', fresh: '新規'
+    failed: '履歴を読み込めませんでした。', fresh: '新規', pushed: 'push済み', unpushed: '未push', unknown: '未確認',
+    publication: 'GitHubへの反映状況', comparison: '取得済み origin/* との比較', checked: '最終確認', fetch: 'fetchで確認'
 } : {
     title: 'Commit history', all: 'All branches', timeline: 'Commit timeline', current: 'Current commit',
     zoom: 'Timeline zoom', in: 'Zoom in', out: 'Zoom out', changes: 'Back to working changes',
     more: 'Show earlier commits', loading: 'Reading history…', empty: 'No commits yet.',
-    failed: 'Could not read history.', fresh: 'New'
+    failed: 'Could not read history.', fresh: 'New', pushed: 'Pushed', unpushed: 'Not pushed', unknown: 'Unknown',
+    publication: 'GitHub publication status', comparison: 'Compared with fetched origin/* refs', checked: 'Last checked', fetch: 'Fetch to check'
 };
 
 /** An event timeline: commits remain legible at equal intervals, with their exact dates below each point. */
-export function CommitTimeline({id, commits, head, selected, recent, locale, busy, loading, failed, hasMore,
+export function CommitTimeline({id, commits, head, selected, recent, locale, busy, loading, failed, hasMore, publication,
     onSelect, onWorkingChanges, onShowMore}: {
     id?: string; commits: readonly HistoryCommit[]; head: string | null; selected: string | null; recent?: string;
+    publication?: CommitPublication;
     locale: string; busy: boolean; loading: boolean; failed: boolean; hasMore: boolean;
     onSelect(oid: string): void; onWorkingChanges(): void; onShowMore(): void;
 }) {
     const labels = labelsFor(locale);
+    const checked = publication?.checkedAt ? new Date(publication.checkedAt).toLocaleString(locale, {
+        year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit'
+    }) : `${labels.unknown} · ${labels.fetch}`;
     const ordered = useMemo(() => [...commits].reverse().sort((a, b) => a.timestamp - b.timestamp), [commits]);
     const viewport = useRef<HTMLDivElement>(null);
     const points = useRef<(HTMLButtonElement | null)[]>([]);
@@ -81,6 +88,9 @@ export function CommitTimeline({id, commits, head, selected, recent, locale, bus
             {selected && <button type="button" disabled={busy} onClick={onWorkingChanges}>{labels.changes}</button>}
             {loading && <span>{labels.loading}</span>}
         </header>
+        <p className="twgit-timeline-remote-check" title={publication?.refs.join(', ')}>
+            {labels.comparison} · {labels.checked}{publication?.checkedBranch ? ` (${publication.checkedBranch})` : ''}: {checked}
+        </p>
         <div className="twgit-timeline-viewport" ref={viewport}>
             {!ordered.length && <p>{failed ? labels.failed : loading ? labels.loading : labels.empty}</p>}
             <div className="twgit-timeline-track" style={{width: position(Math.max(0, ordered.length - 1)) + 220}}>
@@ -91,15 +101,18 @@ export function CommitTimeline({id, commits, head, selected, recent, locale, bus
                     const dateLabel = known ? date.toLocaleDateString(locale, {year: 'numeric', month: '2-digit', day: '2-digit'}) : '—';
                     const timeLabel = known ? date.toLocaleTimeString(locale, {hour: '2-digit', minute: '2-digit'}) : '';
                     const current = commit.oid === head;
+                    const pushState = publication?.states[commit.oid] ?? 'unknown';
                     return <div className="twgit-timeline-event" key={commit.oid} style={{left: position(index)}}>
                         <button type="button" className="twgit-timeline-point" ref={element => {points.current[index] = element;}}
                             data-timeline-oid={commit.oid} data-current-head={current || undefined}
+                            data-push-state={pushState}
                             data-new-commit={commit.oid === recent || undefined} aria-pressed={selected === commit.oid}
                             tabIndex={active === commit.oid ? 0 : -1} disabled={busy || loading}
-                            aria-label={[commit.message, commit.author, dateLabel, timeLabel, current ? labels.current : ''].filter(Boolean).join(', ')}
-                            title={commit.fullMessage ?? commit.message} onFocus={() => setFocused(commit.oid)}
+                            aria-label={[commit.message, commit.author, dateLabel, timeLabel, labels[pushState], current ? labels.current : ''].filter(Boolean).join(', ')}
+                            title={`${commit.fullMessage ?? commit.message}\n${labels[pushState]} · ${labels.checked}: ${checked}`} onFocus={() => setFocused(commit.oid)}
                             onKeyDown={event => onKeyDown(event, index)} onClick={() => onSelect(commit.oid)}>
                             <span className="twgit-timeline-dot" aria-hidden="true"/>
+                            <span className="twgit-timeline-push-state" aria-hidden="true">{labels[pushState]}</span>
                             <span className="twgit-timeline-subject" aria-hidden="true">
                                 {commit.oid === recent && <span className="twgit-timeline-new">{labels.fresh} </span>}{commit.message}
                             </span>
@@ -115,6 +128,10 @@ export function CommitTimeline({id, commits, head, selected, recent, locale, bus
             {hasMore && <button type="button" disabled={loading || busy} onClick={() => {
                 oldestRequested.current = true; onShowMore();
             }}>{labels.more}</button>}
+            <div className="twgit-timeline-legend" role="group" aria-label={labels.publication}>
+                {(['unpushed', 'pushed', 'unknown'] as const).map(status =>
+                    <span key={status} data-push-state={status}>{labels[status]}</span>)}
+            </div>
             <div className="twgit-timeline-zoom" role="group" aria-label={labels.zoom}>
                 <button type="button" aria-label={labels.out} title={labels.out} disabled={zoom <= .5} onClick={() => changeZoom(-.25)}>−</button>
                 <output>{Math.round(zoom * 100)}%</output>
