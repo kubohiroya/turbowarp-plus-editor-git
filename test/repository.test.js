@@ -7,6 +7,7 @@ import {execFileSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
 import {openRepository, createReadOnlyFs} from '../dist/repository.js';
 import {directoryHandle} from './directory.js';
+import {readBrowserRepositoryInfo} from '../dist/index.js';
 
 async function fixture(t, commit = true) {
     const root = await fs.mkdtemp(path.join(os.tmpdir(), 'twgit-'));
@@ -40,6 +41,50 @@ async function gitBytes(root) {
     await visit(path.join(root, '.git'));
     return result;
 }
+
+test('browser folder details follow the configured upstream and never write repository data', async t => {
+    const {root, git, write, handle} = await fixture(t);
+    const base = git('rev-parse', 'HEAD');
+    git('remote', 'add', 'origin', 'git@github.com:kubohiroya/turbowarp-tmp-20261129.git');
+    git('config', 'branch.main.remote', 'origin');
+    git('config', 'branch.main.merge', 'refs/heads/master');
+    await write('notes.txt', 'one\n'); git('commit', '-qam', 'one');
+    await write('notes.txt', 'two\n'); git('commit', '-qam', 'two');
+    const remote = git('commit-tree', 'HEAD^{tree}', '-p', base, '-m', 'remote change');
+    git('update-ref', 'refs/remotes/origin/master', remote);
+    const expected = git('rev-list', '--left-right', '--count', 'HEAD...origin/master').split(/\s+/).map(Number);
+    const before = await gitBytes(root);
+    const info = await readBrowserRepositoryInfo(handle);
+    assert.deepEqual(info, {name: 'turbowarp-tmp-20261129',
+        url: 'https://github.com/kubohiroya/turbowarp-tmp-20261129', branch: 'main', upstream: 'origin/master',
+        ahead: expected[0], behind: expected[1], countsLimited: false});
+    assert.deepEqual(expected, [2, 1]);
+    assert.deepEqual(await gitBytes(root), before);
+});
+
+test('browser folder details distinguish unknown comparisons and keep credentials out of displayed URLs', async t => {
+    const {git, handle} = await fixture(t);
+    git('remote', 'add', 'origin', 'https://fixture-secret@github.com/fixture/project.git?token=fixture-secret');
+    let info = await readBrowserRepositoryInfo(handle);
+    assert.equal(info.url, 'https://github.com/fixture/project');
+    assert.equal(info.ahead, undefined);
+    assert.equal(info.behind, undefined);
+    assert.equal(JSON.stringify(info).includes('fixture-secret'), false);
+    git('checkout', '-q', '--detach');
+    info = await readBrowserRepositoryInfo(handle);
+    assert.equal(info.branch, undefined);
+    assert.equal(info.upstream, undefined);
+    assert.equal(info.ahead, undefined);
+});
+
+test('browser folder details return null for an ordinary folder and handle unborn branches', async t => {
+    const {root, handle} = await fixture(t, false);
+    const info = await readBrowserRepositoryInfo(handle);
+    assert.equal(info.branch, 'main');
+    assert.equal(info.ahead, undefined);
+    await fs.rm(path.join(root, '.git'), {recursive: true});
+    assert.equal(await readBrowserRepositoryInfo(handle), null);
+});
 
 test('opens a project at its exact repository root without resolving the handle', async t => {
     const {handle, write} = await fixture(t);

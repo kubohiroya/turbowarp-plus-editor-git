@@ -55,6 +55,7 @@ export {createScratchBlocksDiffRenderer} from './scratch-block-diff-renderer.js'
 export type {ScratchBlockDiffRendererOptions, ScratchBlocksPort} from './scratch-block-diff-renderer.js';
 
 export {openRepository, createReadOnlyFs, GitPanelError, pullRequestRef} from './repository.js';
+export {readBrowserRepositoryInfo} from './browser-repository-info.js';
 export {openProjectComparison} from './project-comparison.js';
 export {cloneRemoteProject, openRemoteRepositoryDialog, PROJECT_ROOT_FILES, readProjectRemote, writeClonedProject} from './remote-repository-dialog.js';
 export type {
