@@ -1077,7 +1077,7 @@ function GitPanel({vm, document, host, controller}: {vm: object; document: Docum
                             onClick={() => void openProject(state.defaultProject!)}><PanelIcon name="choose"/>{labels.openDefault}</button>}
                     {state.repository && !!host.connectionSettings?.modes.length &&
                         <button type="button" className="twgit-panel-action" disabled={state.busy || connectionBusy}
-                            onClick={() => controller.connect(locale)}><PanelIcon name="globe"/>{labels.connectGitHub}</button>}
+                            onClick={() => controller.connect(locale)}><PanelIcon name="github"/>{labels.connectGitHub}</button>}
                     {state.repository && canUseVersions && host.previewProjectVersion &&
                         <MergePlanPanel document={document} locale={locale} context={mergePlanContext} persistent={persistentMergePlans}
                             suggestion={mergeStart?.repository === state.repository ? mergeStart : undefined}
@@ -1518,7 +1518,7 @@ function HistoryEntry({vm, locale, query}: {vm: object; locale: string; query: s
         .some(value => value.toLowerCase().includes(term))) : history.commits;
     return <div className="twgit-history-view" ref={root}>
         {modes.length > 0 && <div className="twgit-history-actions">
-            <button type="button" disabled={state.busy} onClick={() => controller.connect(locale)}>{labels.connectGitHub}</button>
+            <button type="button" disabled={state.busy} onClick={() => controller.connect(locale)}><PanelIcon name="github"/>{labels.connectGitHub}</button>
         </div>}
         {!term && <HistoryScope branch={state.branch} head={state.head} locale={locale}/>}
         {term && !history.loading && !matches.length && <p role="status">{history.cursor ? labels.historySearchMore : labels.historyNoMatches}</p>}
