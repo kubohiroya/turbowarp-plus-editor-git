@@ -3,6 +3,7 @@ import {createPortal} from 'react-dom';
 import {CloseButton} from './close-button.js';
 import type {HistoryActionResult} from './history-graph-view.js';
 import {labelsFor} from './messages.js';
+import {PanelIcon} from './panel-navigation.js';
 import type {BranchRefs} from './repository.js';
 
 /** What the branch button shows: the branches of the chosen repository as the Git panel last read them. */
@@ -267,6 +268,8 @@ export function BranchButton({state, locale = 'en', ...actions}: BranchButtonPro
                 aria-disabled={item.disabled || undefined} data-separator-before={item.separatorBefore || undefined}
                 onClick={() => {if (!item.disabled || item.checked) item.run();}}>
                 {item.checked !== undefined && <span className="twgit-branch-check" aria-hidden="true">{item.checked ? '✓' : ''}</span>}
+                {item.id === 'create' && <BranchIcon/>}
+                {item.id === 'open' && <PanelIcon name="repository"/>}
                 {item.label}
             </button>)}
         </div>}
