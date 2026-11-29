@@ -58,6 +58,30 @@ const readAll = async (repository, limit) => {
     } while (cursor);
     return pages;
 };
+
+test('project checkout proof compares tracked project inputs, including files hidden by gitignore', async t => {
+    const {root, git, repository} = await fixture(t);
+    await fs.mkdir(path.join(root, 'game/assets'), {recursive: true});
+    await fs.writeFile(path.join(root, 'game/project.source.json'), '{"version":1}');
+    await fs.writeFile(path.join(root, 'game/assets/first.svg'), 'blue');
+    await fs.writeFile(path.join(root, '.gitignore'), 'game/assets/extra.svg\n');
+    git(['add', 'game', '.gitignore']);
+    git(['commit', '-qm', 'Add a project']);
+    const expected = {branch: 'main', head: git(['rev-parse', 'HEAD'])};
+    const read = () => repository.projectCheckoutFingerprint('game', expected);
+    const clean = await read();
+    assert.ok(clean);
+    await fs.writeFile(path.join(root, 'game/readme.txt'), 'Unrelated file');
+    assert.equal(await read(), clean);
+    await fs.writeFile(path.join(root, 'game/assets/extra.svg'), 'red');
+    assert.equal(await read(), null);
+    await fs.rm(path.join(root, 'game/assets/extra.svg'));
+    await fs.writeFile(path.join(root, 'game/assets/first.svg'), 'pink');
+    assert.equal(await read(), null);
+    git(['restore', 'game/assets/first.svg']);
+    git(['switch', '-qc', 'another']);
+    assert.equal(await read(), null);
+});
 const assertTopological = commits => {
     const row = new Map(commits.map((commit, index) => [commit.oid, index]));
     for (const commit of commits) for (const parent of commit.parents) {

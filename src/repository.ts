@@ -497,6 +497,59 @@ export async function openRepository(root: FileSystemDirectoryHandle) {
         await fs.checkReads();
         return files;
     };
+    /** Verifies the saved sb3-toolchain inputs, including files hidden by .gitignore. */
+    const projectCheckoutFingerprint = async (folder: string, expected: Pick<BranchRefs, 'branch' | 'head'>) => {
+        const scope = projectScope(folder);
+        if (!expected.head) return null;
+        fs.clearReads();
+        const before = await metadata();
+        const head = await readHead();
+        if (head.head !== expected.head || head.branch !== expected.branch) return null;
+
+        const prefix = scope ? scope + '/' : '';
+        const inputs = ['project.source.json', 'sb3-source.json', 'embedded-extensions.json', 'block-palette.json'];
+        const directories = ['assets', 'extensions'];
+        const tracked = await entries(head.head, scope, path => path.startsWith(prefix) &&
+            (inputs.includes(path.slice(prefix.length)) || directories.some(dir => path.startsWith(prefix + dir + '/'))));
+        const names = new Set(await fs.promises.readdir('/' + scope));
+        const paths = inputs.filter(name => names.has(name));
+        if (!paths.includes('project.source.json')) return null;
+        for (const dir of directories.filter(name => names.has(name))) {
+            const fileNames = await fs.promises.readdir('/' + prefix + dir);
+            paths.push(...fileNames.map(name => dir + '/' + name));
+        }
+        if (paths.length !== tracked.size || paths.length > 20_000) return null;
+
+        let total = 0;
+        const fingerprint = [];
+        for (const path of paths.sort()) {
+            const absolute = '/' + prefix + path;
+            const entry = tracked.get(prefix + path);
+            if (!entry) return null;
+            const stat = await fs.promises.stat(absolute);
+            total += stat.size;
+            if (!stat.isFile() || total > 100 * 1024 * 1024) return null;
+            const bytes = await fs.promises.readFile(absolute) as Uint8Array;
+            if ((await git.hashBlob({object: bytes})).oid !== entry.oid) return null;
+            fingerprint.push([path, stat.size, stat.mtimeMs]);
+        }
+        if (!sameMetadata(before, await metadata())) return null;
+        await fs.checkReads();
+        return JSON.stringify(fingerprint);
+    };
+    const commitMergeRelation = async (oid: string, head: string, signal: AbortSignal) => {
+        signal.throwIfAborted();
+        const mergeCache = {};
+        const readParents = async (tip: string) => {
+            signal.throwIfAborted();
+            try {return (await git.readCommit({...options, cache: mergeCache, oid: tip})).commit.parent;}
+            catch (error) {if (errorCode(error) === 'NotFoundError') return null; throw error;}
+        };
+        if (head === oid && !await readParents(oid)) return 'unknown' as const;
+        const states = await classifyCommitPublication([oid], [head], readParents);
+        if (states[oid] === 'pushed') return head === oid ? 'exact' as const : 'included' as const;
+        return states[oid] === 'unpushed' ? 'missing' as const : 'unknown' as const;
+    };
     const read = async (scope = '', filepaths?: string[]): Promise<Snapshot> => {
         scope = pathParts(scope).join('/');
         fs.clearReads();
@@ -1102,6 +1155,8 @@ export async function openRepository(root: FileSystemDirectoryHandle) {
         readUnsavedDiff: (snapshot: Snapshot, path: string, draft: Uint8Array | null) =>
             serial(() => readUnsavedDiff(snapshot, path, draft)),
         planProjectRestore: (oid: string, folder: string) => serial(() => readRestorePlan(oid, folder)),
+        projectCheckoutFingerprint: (folder: string, expected: Pick<BranchRefs, 'branch' | 'head'>) =>
+            serial(() => projectCheckoutFingerprint(folder, expected)),
         readProjectVersion: (oid: string, folder: string) => serial(() => readProjectVersion(oid, folder)),
         mergePlanBranches: (currentBranch: string) => serial(() => {
             fs.clearReads();
@@ -1156,18 +1211,18 @@ export async function openRepository(root: FileSystemDirectoryHandle) {
                 return branch === expected.branch && head === expected.head;
             };
             if (!await matchesHead()) return 'unknown' as const;
-            const mergeCache = {};
-            const readParents = async (tip: string) => {
-                signal.throwIfAborted();
-                try {return (await git.readCommit({...options, cache: mergeCache, oid: tip})).commit.parent;}
-                catch (error) {if (errorCode(error) === 'NotFoundError') return null; throw error;}
-            };
-            if (expected.head === oid && !await readParents(oid)) return 'unknown' as const;
-            const states = await classifyCommitPublication([oid], [expected.head], readParents);
+            const relation = await commitMergeRelation(oid, expected.head, signal);
             await fs.checkReads();
             if (!await matchesHead()) return 'unknown' as const;
-            if (states[oid] === 'pushed') return expected.head === oid ? 'exact' as const : 'included' as const;
-            return states[oid] === 'unpushed' ? 'missing' as const : 'unknown' as const;
+            return relation;
+        }),
+        /** Checks the merge against a previously opened commit, regardless of the current checkout. */
+        readCommitMergeRelation: (oid: string, head: string, signal: AbortSignal) => serial(async () => {
+            if (!isSha(oid) || !isSha(head)) return 'unknown' as const;
+            fs.clearReads();
+            const relation = await commitMergeRelation(oid, head, signal);
+            await fs.checkReads();
+            return relation;
         }),
         /** Read a selected commit even when it is outside the loaded history page. */
         readCommitInfo: (oid: string) => serial(async (): Promise<HistoryCommit> => {

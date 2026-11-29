@@ -357,7 +357,8 @@ function PullRequests({name, remote, labels, locale, renderBlock, locateFor, ope
     const observedMerge = observation?.state === 'merged' &&
         (!apiDestination || apiDestination.branch === observation.base) ? observation : undefined;
     const mergeHandoff = pr && merged && handoff && <PostMergeStatus repository={repository} locale={locale} url={pr.url}
-        target={apiDestination?.branch ?? observedMerge?.base} oid={apiDestination?.oid ?? observedMerge?.mergeOid} work={handoff}/>;
+        target={apiDestination?.branch ?? observedMerge?.base} oid={apiDestination?.oid ?? observedMerge?.mergeOid}
+        reviewBranch={pullRequestBranch(pr.number)} work={handoff}/>;
     const canWrite = connection?.writeGranted?.() !== false;
     const refreshButton = <button type="button" className="twgit-panel-action" title={labels.refreshHint} aria-disabled={!detail}
         onClick={() => {if (detail) refreshMerge();}}><PanelIcon name="refresh"/>{labels.refresh}</button>;

@@ -93,6 +93,8 @@ export interface GitHost {
     pullRequestPublication?(): PullRequestPublication | undefined;
     renderReviewBlock?: ProjectBlockRenderer;
     openProject(directory: FileSystemDirectoryHandle, confirmReplace: () => boolean): Promise<'opened' | 'cancelled'>;
+    /** Reloads the active project in its own editor, even if opening other projects uses a new tab. */
+    reloadProject?(directory: FileSystemDirectoryHandle, confirmReplace: () => boolean): Promise<'opened' | 'cancelled'>;
     projectDirectory?(): FileSystemDirectoryHandle | null;
     /** The user-facing name of a repository, such as an OPFS project's saved title instead of its internal handle name. */
     repositoryName?(root: FileSystemDirectoryHandle): string | undefined | Promise<string | undefined>;
@@ -257,6 +259,7 @@ interface State extends ChangeSelection {
     snapshot: Snapshot | null;
     project: string | null;
     defaultProject: string | null;
+    openedVersion?: {project: string; branch: string; head: string};
     commit: (ChangeSelection & {oid: string; info: HistoryCommit}) | null;
     error: string | null;
     notice?: string;
@@ -510,7 +513,7 @@ function GitPanel({vm, document, host, controller}: {vm: object; document: Docum
                 epoch.current++;
                 // An operation still running stays busy; its end, or the refresh queued after it, clears the flag.
                 setState(previous => ({...previous, project: null, snapshot: null, changes: [],
-                    selected: null, diff: null, commit: null, busy: running.current}));
+                    openedVersion: undefined, selected: null, diff: null, commit: null, busy: running.current}));
                 queueMicrotask(() => void controller.refresh());
             }
         });
@@ -587,7 +590,10 @@ function GitPanel({vm, document, host, controller}: {vm: object; document: Docum
             if (!relative) throw new GitPanelError('invalid');
             const previous = current.current.repository;
             const disconnect = !previous || !await previous.root.isSameEntry(root);
-            return loadRepository(root, relative.join('/'), disconnect);
+            const project = relative.join('/');
+            // The host can rebind the same handle after the reload has already refreshed the panel.
+            if (!disconnect && current.current.project === project && current.current.openedVersion) return {};
+            return loadRepository(root, project, disconnect);
         });
         return result.done;
     };
@@ -606,19 +612,41 @@ function GitPanel({vm, document, host, controller}: {vm: object; document: Docum
             return loadRepository(root, await openProjectPath(root));
         });
     };
-    const openProject = (path: string) => run(async () => {
-        const directory = await state.repository!.openProject(path);
+    const projectReloadBlocked = () => host.isProjectDirty() || host.isProjectRunning?.() ||
+        !!host.unsavedProjectPaths?.()?.size;
+    const openProject = (path: string, verify?: {branch: string; head: string}) => run(async () => {
+        const repository = state.repository!;
+        if (current.current.repository !== repository) return {};
+        const ticket = epoch.current;
+        const directory = await repository.openProject(path);
+        const fingerprint = () => verify ? repository.projectCheckoutFingerprint(path, verify).catch(() => null) : null;
+        const before = await fingerprint();
+        if (epoch.current !== ticket) return {};
+        if (verify) {
+            const {head, branch} = await repository.readHead();
+            if (epoch.current !== ticket) return {};
+            if (head !== verify.head || branch !== verify.branch) throw new GitPanelError('changed');
+            if (projectReloadBlocked()) throw new GitPanelError('switchUnsafe');
+        }
         opening.current = true;
         try {
-            const result = await host.openProject(directory, () => document.defaultView!.confirm(labels.replace));
+            const confirmReplace = () => !verify && document.defaultView!.confirm(labels.replace);
+            const result = verify && host.reloadProject ? await host.reloadProject(directory, confirmReplace) :
+                await host.openProject(directory, confirmReplace);
             if (result === 'cancelled') return {notice: state.notice};
+        } catch (error) {
+            if (epoch.current === ticket) setState(previous => ({...previous, openedVersion: undefined}));
+            throw error;
         } finally {opening.current = false;}
         // Loading the project brings its code to the front; keep the panel the person is working in in front of it.
         if (slot) controller.open(locale);
-        if (!alive.current) return {};
-        setState(previous => ({...previous, project: path, snapshot: null, changes: [], selected: null, diff: null, commit: null}));
-        const snapshot = await state.repository!.read(path);
-        return {project: path, snapshot, changes: snapshot.changes, selected: null, diff: null, commit: null};
+        if (epoch.current !== ticket) return {};
+        setState(previous => ({...previous, project: path, snapshot: null, changes: [], openedVersion: undefined,
+            selected: null, diff: null, commit: null}));
+        const snapshot = await repository.read(path);
+        const openedVersion = verify && before !== null && snapshot.head === verify.head && snapshot.branch === verify.branch &&
+            before === await fingerprint() ? {...verify, project: path} : undefined;
+        return {project: path, snapshot, openedVersion, changes: snapshot.changes, selected: null, diff: null, commit: null};
     });
     const commitView = activeView === 'history' || activeView === 'changes' && timelinePreview;
     const commit = commitView ? state.commit : null;
@@ -1313,10 +1341,15 @@ function GitPanel({vm, document, host, controller}: {vm: object; document: Docum
                     <PullRequestReviewPanel repository={state.repository} locale={locale} renderBlock={host.renderReviewBlock} layout="merge"
                         locateFor={reviewLocator} openTabs={openTabs} connection={pullRequestConnection} publication={publication}
                         handoff={snapshot ? {local: snapshot, busy: state.busy, dirty: transferControls.dirty,
+                            opened: state.project === null ? undefined : {
+                                version: state.openedVersion?.project === state.project ? state.openedVersion : undefined
+                            },
                             reload: state.project === null ? undefined : () => {
-                                if (current.current.snapshot !== snapshot || running.current || host.isProjectDirty() ||
-                                    host.isProjectRunning?.() || host.unsavedProjectPaths?.()?.size) return;
-                                controller.reload();
+                                const {branch, head} = snapshot;
+                                const {project} = current.current;
+                                if (project === null || !branch || !head || current.current.snapshot !== snapshot ||
+                                    running.current || projectReloadBlocked()) return;
+                                void openProject(project, {branch, head});
                             }} : undefined}
                         openLocally={branching ? {open: openPullRequest, busy: state.busy} : undefined}/>}
                 {section === 'sync' && activeView === section && state.repository && snapshot &&
