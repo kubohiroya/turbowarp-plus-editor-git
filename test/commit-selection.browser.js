@@ -394,3 +394,43 @@ test('commit results use one dismissible snackbar while the current branch stays
     assert.equal(await panel.evaluate(element => element === document.activeElement), true);
     await expect(branch).toContainText('main');
 });
+
+test('the commit editor puts selection, diff and commit form in three columns and reflows on small screens', async t => {
+    const {page, panel} = await open(t, {locale: 'ja', displayName: '3カラムの検証作品'});
+    await panel.getByRole('list', {name: 'ローカル Git の表示'}).getByRole('button', {name: 'コミット', exact: true}).click();
+    const code = panel.locator('[data-git-element="code"]').locator('..');
+    await code.locator('button').click();
+    await code.getByRole('checkbox').check();
+    const message = panel.getByLabel('コミットメッセージ');
+    await message.fill('右カラムからコミットする');
+    const content = panel.locator('.twgit-content');
+    const selection = content.locator(':scope > aside');
+    const diff = content.locator(':scope > main');
+    const form = content.locator(':scope > footer');
+    const selectedBounds = await selection.boundingBox(), diffBounds = await diff.boundingBox(), formBounds = await form.boundingBox();
+    assert.ok(selectedBounds.x + selectedBounds.width <= diffBounds.x + 1);
+    assert.ok(diffBounds.x + diffBounds.width <= formBounds.x + 1);
+    assert.equal(selectedBounds.y, diffBounds.y);
+    assert.equal(diffBounds.y, formBounds.y);
+    await expect(form.getByRole('status')).toHaveText('選択したファイル 1 件');
+    const execute = form.getByRole('button', {name: 'コミットの実行', exact: true});
+    await expect(execute).toBeEnabled();
+    if (process.env.TWGIT_SCREENSHOTS) {
+        await mkdir(process.env.TWGIT_SCREENSHOTS, {recursive: true});
+        await page.screenshot({path: process.env.TWGIT_SCREENSHOTS + '/commit-three-columns.png'});
+    }
+    for (const size of [{width: 870, height: 700}, {width: 520, height: 420}, {width: 400, height: 640}]) {
+        await page.setViewportSize(size);
+        await execute.scrollIntoViewIfNeeded();
+        await expect(execute).toBeInViewport();
+        await expect(message).toHaveValue('右カラムからコミットする');
+        await expect(code.getByRole('checkbox')).toBeChecked();
+        const bounds = await form.boundingBox(), container = await content.boundingBox();
+        assert.ok(bounds.x >= container.x - 1 && bounds.x + bounds.width <= container.x + container.width + 1);
+        const files = await selection.boundingBox(), preview = await diff.boundingBox();
+        assert.ok(bounds.y >= Math.max(files.y + files.height, preview.y + preview.height) - 1,
+            'the form moves below the file selection and diff on small screens');
+    }
+    if (process.env.TWGIT_SCREENSHOTS)
+        await page.screenshot({path: process.env.TWGIT_SCREENSHOTS + '/commit-three-columns-compact.png'});
+});

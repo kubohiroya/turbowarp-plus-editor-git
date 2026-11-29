@@ -300,32 +300,41 @@
 @media (max-width: 700px) { .twgit-content { grid-template-columns: minmax(180px, 42%) minmax(0, 1fr); } .twgit-panel > header { flex-wrap: wrap; } }
 .twgit-workflow-view > .twgit-content[data-commit-view] {
     display: grid;
-    grid-template-areas: "changes diff" "commit diff";
-    grid-template-rows: minmax(0, 1fr) auto;
+    grid-template-areas: "changes diff";
+    grid-template-rows: minmax(0, 1fr);
+}
+.twgit-workflow-view > .twgit-content[data-commit-view]:has(> .twgit-commit-footer) {
+    grid-template-columns: minmax(200px, 25%) minmax(0, 1fr) minmax(230px, 25%);
+    grid-template-areas: "changes diff commit";
 }
 .twgit-content[data-commit-view] > .twgit-commit-changes { grid-area: changes; min-width: 0; }
 .twgit-content[data-commit-view] > .twgit-diff { grid-area: diff; }
 .twgit-commit-footer {
     grid-area: commit;
     min-width: 0;
-    max-height: 45vh;
     overflow: auto;
     padding: 8px 14px 12px;
-    border-top: 1px solid var(--twgit-border);
-    border-inline-end: 1px solid var(--twgit-border);
+    border-inline-start: 1px solid var(--twgit-border);
 }
 .twgit-commit-footer .twgit-commit { margin: 0; }
 .twgit-panel .twgit-commit > button[type="submit"] { text-align: center; }
 .twgit-commit-footer textarea { max-height: 25vh; }
+@container (max-width: 850px) {
+    .twgit-workflow-view > .twgit-content[data-commit-view]:has(> .twgit-commit-footer) {
+        grid-template-columns: minmax(180px, 35%) minmax(0, 1fr);
+        grid-template-areas: "changes diff" "commit commit";
+        grid-template-rows: minmax(0, 1fr) minmax(120px, 45%);
+    }
+    .twgit-commit-footer { border-inline-start: 0; border-top: 1px solid var(--twgit-border); }
+}
 @container (max-width: 450px) {
-    .twgit-workflow-view > .twgit-content[data-commit-view] {
+    .twgit-workflow-view > .twgit-content[data-commit-view]:has(> .twgit-commit-footer) {
         grid-template-columns: minmax(0, 1fr);
         grid-template-areas: "changes" "diff" "commit";
-        grid-template-rows: minmax(0, 1fr) minmax(0, 2fr) auto;
+        grid-template-rows: minmax(60px, 1fr) minmax(80px, 2fr) minmax(120px, 45%);
     }
     .twgit-workflow-view > .twgit-content[data-commit-view] > .twgit-commit-changes,
     .twgit-workflow-view > .twgit-content[data-commit-view] > .twgit-diff { overflow: auto; }
-    .twgit-commit-footer { border-inline-end: 0; }
 }
 .twgit-view-switch { display: flex; flex-wrap: wrap; gap: 4px; margin: 0 0 10px; }
 .twgit-review-unreadable { margin: 6px 0; padding: 8px; background: color-mix(in srgb, #d9822b 16%, Canvas); }
