@@ -285,14 +285,17 @@ export async function openRepository(root: FileSystemDirectoryHandle) {
      * `git rev-list --left-right --count`, reading at most `upstreamWalkLimit` commits.
      */
     const upstreamRelation = async (branch: string | undefined, head: string | null,
-        configuredRef?: string | null): Promise<UpstreamRelation> => {
+        configuredRef?: string | null, outgoing?: {commits: HistoryCommit[]; complete: boolean}): Promise<UpstreamRelation> => {
         const unknown: UpstreamRelation = {state: 'unknown', ahead: 0, behind: 0};
         const ref = configuredRef === undefined && branch ? trackingRef('refs/heads/' + branch) : configuredRef;
         if (!branch || !head || !ref) return unknown;
         pathParts(ref);
         try {
             const remote = await git.resolveRef({...options, ref});
-            if (remote === head) return {state: 'same', ahead: 0, behind: 0};
+            if (remote === head) {
+                if (outgoing) outgoing.complete = true;
+                return {state: 'same', ahead: 0, behind: 0};
+            }
             const bases = await git.findMergeBase({...options, cache, oids: [head, remote]}) as string[];
             const hasAhead = !bases.includes(head), hasBehind = !bases.includes(remote);
             const local = 1, tracking = 2, both = 3;
@@ -326,6 +329,15 @@ export async function openRepository(root: FileSystemDirectoryHandle) {
             if (!complete) {
                 ahead = hasAhead ? upstreamWalkLimit : 0;
                 behind = hasBehind ? upstreamWalkLimit : 0;
+            }
+            if (outgoing) {
+                outgoing.complete = complete;
+                // Only a completed reachability walk can classify every local-only commit safely.
+                if (complete) for (const [oid, flag] of flags) if (flag === local) {
+                    const commit = await time(oid);
+                    outgoing.commits.push({oid, parents: commit.parent, message: commit.message.split('\n')[0],
+                        fullMessage: commit.message, author: commit.author.name, timestamp: commit.author.timestamp, refs: []});
+                }
             }
             return {state: hasAhead && hasBehind ? 'diverged' : hasAhead ? 'ahead' : hasBehind ? 'behind' : 'same',
                 ahead: hasAhead ? Math.max(ahead, 1) : 0, behind: hasBehind ? Math.max(behind, 1) : 0};
@@ -993,6 +1005,23 @@ export async function openRepository(root: FileSystemDirectoryHandle) {
             const checkedAt = remoteHead ? await readRemoteCheck(fs, origin, ref!, remoteHead) : undefined;
             if (!sameMetadata(before, await metadata(true))) throw new GitPanelError('changed');
             return {origin, branch, trackingBranch: ref?.replace(/^refs\/remotes\//, ''), upstream, checkedAt};
+        }),
+        /** Local-only preview of the complete branch push, including commits on merged parent paths. */
+        readSendStatus: () => serial(async () => {
+            fs.clearReads();
+            cache = {};
+            const before = await metadata(true);
+            const {branch, head} = await readHead();
+            const ref = branch ? await statusTrackingRef(branch) : undefined;
+            const outgoing = {commits: [] as HistoryCommit[], complete: false};
+            const upstream = await upstreamRelation(branch, head, ref ?? null, outgoing);
+            const origin = await git.getConfig({...options, path: 'remote.origin.url'});
+            const remoteHead = ref && upstream.state !== 'unknown' ? await git.resolveRef({...options, ref}) : undefined;
+            const checkedAt = remoteHead ? await readRemoteCheck(fs, origin, ref!, remoteHead) : undefined;
+            await fs.checkReads();
+            if (!sameMetadata(before, await metadata(true))) throw new GitPanelError('changed');
+            return {origin, branch, head, trackingBranch: ref?.replace(/^refs\/remotes\//, ''), upstream, checkedAt,
+                commits: outgoing.commits, complete: outgoing.complete};
         }),
         remoteOperation: (operation: RemoteOperation, getSession: GetRemoteSession, guard: () => void, signal?: AbortSignal,
             offerMergePlan = false) =>
