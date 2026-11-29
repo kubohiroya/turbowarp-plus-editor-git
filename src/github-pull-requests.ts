@@ -106,7 +106,11 @@ export function readPullRequest(value: unknown) {
     const author = isRecord(value.user) && typeof value.user.login === 'string' ? value.user.login : undefined;
     const description = typeof value.body_text === 'string' ? value.body_text : typeof value.body === 'string' ? value.body : '';
     const state = readState(value)!;
-    return {...summary, author, description, base: readRevision(value.base), head: readRevision(value.head), state,
+    const base = readRevision(value.base);
+    const merge = state === 'merged' && typeof value.merged_at === 'string' && Number.isFinite(Date.parse(value.merged_at)) ?
+        {repository: base.repository, branch: base.ref,
+            oid: isSha(value.merge_commit_sha) ? value.merge_commit_sha.toLowerCase() : undefined} : undefined;
+    return {...summary, author, description, base, head: readRevision(value.head), state, merge,
         changedFiles: Number(value.changed_files)};
 }
 
@@ -311,6 +315,7 @@ export function createGitHubPullRequests(repository: string, send: typeof fetch 
             }
             const current = await metadata(number, signal);
             if (current.base.sha !== pr.base.sha || current.head.sha !== pr.head.sha ||
+                current.state !== pr.state || current.merge?.oid !== pr.merge?.oid ||
                 current.changedFiles !== pr.changedFiles || records.length !== pr.changedFiles) {
                 throw new PullRequestError('changed');
             }

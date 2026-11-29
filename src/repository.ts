@@ -1146,6 +1146,29 @@ export async function openRepository(root: FileSystemDirectoryHandle) {
             await fs.checkReads();
             return result;
         }),
+        /** Checks the selected merge commit against the same local head the UI is displaying. */
+        readLocalMergeRelation: (oid: string, expected: Pick<BranchRefs, 'branch' | 'head'>, signal: AbortSignal) => serial(async () => {
+            if (!isSha(oid) || !isSha(expected.head)) return 'unknown' as const;
+            signal.throwIfAborted();
+            fs.clearReads();
+            const matchesHead = async () => {
+                const {branch, head} = await readHead();
+                return branch === expected.branch && head === expected.head;
+            };
+            if (!await matchesHead()) return 'unknown' as const;
+            const mergeCache = {};
+            const readParents = async (tip: string) => {
+                signal.throwIfAborted();
+                try {return (await git.readCommit({...options, cache: mergeCache, oid: tip})).commit.parent;}
+                catch (error) {if (errorCode(error) === 'NotFoundError') return null; throw error;}
+            };
+            if (expected.head === oid && !await readParents(oid)) return 'unknown' as const;
+            const states = await classifyCommitPublication([oid], [expected.head], readParents);
+            await fs.checkReads();
+            if (!await matchesHead()) return 'unknown' as const;
+            if (states[oid] === 'pushed') return expected.head === oid ? 'exact' as const : 'included' as const;
+            return states[oid] === 'unpushed' ? 'missing' as const : 'unknown' as const;
+        }),
         /** Read a selected commit even when it is outside the loaded history page. */
         readCommitInfo: (oid: string) => serial(async (): Promise<HistoryCommit> => {
             if (!isSha(oid)) throw new GitPanelError('invalid');

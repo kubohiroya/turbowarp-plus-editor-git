@@ -6,15 +6,16 @@ import style from '../dist/style.css';
 globalThis.mountMergeScreen = ({locale = 'ja', layout = 'merge'} = {}) => {
     document.head.append(Object.assign(document.createElement('style'), {textContent: style}));
     const base = 'a'.repeat(40), heads = {7: 'b'.repeat(40), 8: 'd'.repeat(40), 9: 'e'.repeat(40)};
-    const digest = 'c'.repeat(64);
+    const digest = 'c'.repeat(64), mergeOid = '1'.repeat(40), laterOid = '2'.repeat(40);
     const patch = '@@ -1 +1 @@\n-{"steps":20}\n+{"steps":30}\n';
     const state = {connected: true, write: true, checks: 'passed', review: 'approved', mergeable: 'ready',
-        mismatch: false, unavailable: false, response: 'merged', error: false, closed: false, draft: false, diffDigest: digest, downstackOpen: false};
-    globalThis.mergeFixture = {state, requests: [], mergeCalls: []};
+        mismatch: false, unavailable: false, response: 'merged', error: false, closed: false, draft: false, diffDigest: digest,
+        downstackOpen: false, localBranch: 'main', localHead: base, dirty: false, mergeOid: true};
+    globalThis.mergeFixture = {state, requests: [], mergeCalls: [], reloads: 0};
     const metadata = number => ({number, title: number === 7 ? '歩数を30歩に変更' : number === 8 ? 'チェックが失敗している変更' : '取り込み済みの変更',
         body_text: '動作確認後に取り込みます。', user: {login: 'fixture'}, changed_files: 1,
         state: number === 9 || state.closed ? 'closed' : 'open', draft: state.draft,
-        merged_at: number === 9 ? '2026-11-29T08:00:00Z' : null, mergeable: true, mergeable_state: 'clean',
+        merged_at: number === 9 ? '2026-11-29T08:00:00Z' : null, merge_commit_sha: state.mergeOid ? mergeOid : null, mergeable: true, mergeable_state: 'clean',
         base: {sha: base, ref: 'main', repo: {full_name: 'fixture/work'}},
         head: {sha: heads[number], ref: 'feature-' + number, repo: {full_name: 'fixture/work'}}});
     const nativeFetch = globalThis.fetch;
@@ -34,6 +35,11 @@ globalThis.mountMergeScreen = ({locale = 'ja', layout = 'merge'} = {}) => {
     };
     const repository = {
         readOrigin: async () => 'https://github.com/fixture/work.git',
+        async readLocalMergeRelation(oid, local) {
+            if (oid !== mergeOid) return 'unknown';
+            if (local.head === mergeOid) return 'exact';
+            return local.head === laterOid ? 'included' : 'missing';
+        },
         fetchPullRequest: async (number, _session, guard) => {guard();return {head: heads[number], branches: ['main'], defaultBranch: 'main'};},
         readPullRequest: async head => ({head, base: {sha: base, ref: 'main'}, files: [{path: 'project.source.json', patch}]}),
         pullRequestCommits: async head => ({commits: [{oid: head, message: '歩数の変更', fullMessage: '歩数の変更\n\n変更前20歩、変更後30歩。',
@@ -59,7 +65,11 @@ globalThis.mountMergeScreen = ({locale = 'ja', layout = 'merge'} = {}) => {
     host.className = 'twgit-panel twgit-panel-tab';host.setAttribute('role', 'region');host.setAttribute('aria-label', 'Merge fixture');
     host.style.cssText = 'position:absolute;inset:20px;width:auto;height:auto;container-type:inline-size;--twgit-border:GrayText;--twgit-accent:#5746bd';
     document.body.replaceChildren(host);
-    const draw = () => render(React.createElement(PullRequestReviewPanel, {repository, connection, publication, locale, layout}), host);
+    const draw = () => render(React.createElement(PullRequestReviewPanel, {
+        repository, connection, publication, locale, layout,
+        handoff: {local: {branch: state.localBranch, head: state.localHead}, dirty: state.dirty, busy: false,
+            reload: () => {mergeFixture.reloads++;}}
+    }), host);
     globalThis.configureMergeScreen = patch => {Object.assign(state, patch);draw();};
     draw();
 };

@@ -227,3 +227,18 @@ test('metadata reads one pull request in one request, for contents fetched over 
     assert.equal(metadata.url, 'https://github.com/owner/game/pull/42');
     await assert.rejects(client.metadata(7, signal), {code: 'unavailable'});
 });
+
+
+test('metadata keeps the merge object only for a confirmed merge and its target branch', async () => {
+    const tentative = 'f'.repeat(40);
+    let response = {...pr, merge_commit_sha: tentative};
+    const client = createGitHubPullRequests('owner/game', async () => Response.json(response));
+    assert.equal((await client.metadata(42, signal)).merge, undefined);
+    response = {...response, state: 'closed'};
+    assert.equal((await client.metadata(42, signal)).merge, undefined);
+    response = {...response, merged_at: '2026-11-29T08:00:00Z', merge_commit_sha: 'E'.repeat(40)};
+    assert.deepEqual((await client.metadata(42, signal)).merge,
+        {repository: 'owner/game', branch: 'main', oid: 'e'.repeat(40)});
+    response.merge_commit_sha = '../HEAD';
+    assert.equal((await client.metadata(42, signal)).merge.oid, undefined);
+});

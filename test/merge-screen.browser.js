@@ -102,3 +102,41 @@ test('no-check approval, uncertain results and compact layout keep the existing 
     await expect(action.getByRole('status')).toHaveText('マージをリクエストしました。');
     await expect(merge).toHaveCount(0);
 });
+
+
+test('a merged PR shows its target and compares the local version without modifying it', async t => {
+    const {page, picker, action} = await open(t);
+    await picker.getByRole('button', {name: /#9/}).click();
+    const status = action.getByRole('region', {name: 'マージ後の反映'});
+    await expect(status).toContainText('取り込み先main');
+    await expect(status.locator('code[title]')).toHaveAttribute('title', '1'.repeat(40));
+    await expect(status.getByRole('link')).toHaveAttribute('href', 'https://github.com/fixture/work/pull/9/checks');
+    await expect(status.getByRole('status')).toContainText('まだマージコミットが含まれていません');
+    const reload = status.getByRole('button', {name: '作品を再読込'});
+    await expect(reload).toHaveCount(0);
+    await page.evaluate(() => configureMergeScreen({localBranch: 'feature-9', localHead: '1'.repeat(40)}));
+    await expect(status).toContainText('取り込み先のブランチに切り替えてください');
+    await expect(reload).toHaveCount(0);
+    await page.evaluate(() => configureMergeScreen({localBranch: 'main', dirty: true}));
+    await expect(status.getByRole('status')).toHaveText('手元はマージコミットと同じ版です。');
+    await expect(reload).toBeDisabled();
+    await expect(status).toContainText('未保存・未コミットの変更を整理');
+    await page.evaluate(() => configureMergeScreen({localHead: '2'.repeat(40), dirty: false}));
+    await expect(status.getByRole('status')).toContainText('現在はその後の版です');
+    if (process.env.TWGIT_SCREENSHOTS) {
+        await mkdir(process.env.TWGIT_SCREENSHOTS, {recursive: true});
+        await status.screenshot({path: process.env.TWGIT_SCREENSHOTS + '/post-merge-status.png'});
+    }
+    await reload.click();
+    assert.equal(await page.evaluate(() => mergeFixture.reloads), 1);
+    const refresh = action.getByRole('button', {name: 'GitHubからPR情報を読み直す', exact: true});
+    await page.evaluate(() => configureMergeScreen({mergeOid: false}));
+    await refresh.click();
+    await expect(status).toContainText('マージコミットを取得できませんでした');
+    await expect(reload).toHaveCount(0);
+    await page.evaluate(() => configureMergeScreen({closed: true}));
+    await picker.getByRole('button', {name: /#7/}).click();
+    await expect(action).toContainText('クローズ済み');
+    await expect(status).toHaveCount(0);
+    assert.equal(await page.evaluate(() => mergeFixture.mergeCalls.length), 0);
+});
