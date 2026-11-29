@@ -81,6 +81,16 @@ const connectionStatusIcons: Record<GitAuthState['status'], string> = {
     disconnected: '🔴', connecting: '🟡', connected: '🟢', 'reauth-required': '🟠'
 };
 
+export function connectionStateLabel(locale: string, status: GitAuthState['status']) {
+    return (locale.startsWith('ja') ? ja : en)[status];
+}
+
+export function GitHubConnectionIcon({status}: {status: GitAuthState['status']}) {
+    return <span className="twgit-connection-icon" aria-hidden="true">
+        <PanelIcon name="github"/><span className="twgit-connection-badge" data-git-connection-state={status}/>
+    </span>;
+}
+
 const preferenceKey = 'tw-plus-github-connection-mode';
 const temporaryModes = new WeakMap<Window, Mode>();
 
@@ -152,8 +162,15 @@ export function ConnectionSettings({view, settings, locale, readOrigin, busy, se
     const [origin, setOrigin] = useState<string | null | undefined>(undefined);
     const [login, setLogin] = useState('');
     const [remember, setRemember] = useState(false);
+    const [openedAuthorization, setOpenedAuthorization] = useState<string | null>(null);
+    const closeWhenConnected = useRef(settings.getView().state.status === 'connecting');
+    const pendingPopup = useRef<Window | null>(null);
+    const authorizationPopup = useRef<Window | null>(null);
     const active = useRef(true);
-    useEffect(() => {active.current = true; return () => {active.current = false;};}, []);
+    useEffect(() => {active.current = true; return () => {
+        active.current = false;
+        pendingPopup.current?.close();
+    };}, []);
     const run = async (action: () => Promise<void>) => {
         if (busy) return;
         setBusy(true);
@@ -168,6 +185,20 @@ export function ConnectionSettings({view, settings, locale, readOrigin, busy, se
     };
     const {mode: sessionMode, state, proxyOrigin, authorization} = settings.getView();
     const mode = state.status === 'connected' || state.status === 'connecting' ? sessionMode : preferredMode(view, settings.modes);
+    useEffect(() => {
+        if (state.status === 'connected' && closeWhenConnected.current) dialog.current?.close();
+    }, [state.status]);
+    useEffect(() => {
+        if (mode !== 'cloudflare' || state.status !== 'connecting' || busy || error) return;
+        const timer = view.setTimeout(() => {
+            if (authorizationPopup.current?.closed) {
+                authorizationPopup.current = null;
+                setOpenedAuthorization(null);
+            }
+            void run(settings.refresh);
+        }, 1500);
+        return () => view.clearTimeout(timer);
+    }, [mode, state.status, busy, error, settings, view]);
     const repository = origin && gitHubRepositoryFromOrigin(origin);
     useEffect(() => {
         let current = true;
@@ -207,11 +238,37 @@ export function ConnectionSettings({view, settings, locale, readOrigin, busy, se
         if (mode && sessionMode !== mode) await settings.select(mode);
         await action(remote);
     });
-    const connect = () => withRemote(async remote => {
-        if (mode === 'desktop') await settings.connect(remote, allowPush, allowReview, auth);
-        else await (allowReview ? settings.connect(remote, allowPush, true) : settings.connect(remote, allowPush));
-    });
+    const connect = () => {
+        if (locked) return;
+        closeWhenConnected.current = true;
+        setOpenedAuthorization(null);
+        // Reserve the tab before any await, while the button's user activation is available.
+        let popup: Window | null = null;
+        if (mode === 'cloudflare') {
+            try {
+                popup = view.open('about:blank', '_blank');
+                if (popup) popup.opener = null;
+            } catch { /* Keep the manual link available when the host blocks popups. */ }
+        }
+        pendingPopup.current = popup;
+        let navigated = false;
+        return withRemote(async remote => {
+            if (mode === 'desktop') await settings.connect(remote, allowPush, allowReview, auth);
+            else await (allowReview ? settings.connect(remote, allowPush, true) : settings.connect(remote, allowPush));
+            const link = settings.getView().authorization;
+            if (active.current && popup && !popup.closed && link) {
+                popup.location.replace(link.url);
+                authorizationPopup.current = popup;
+                navigated = true;
+                setOpenedAuthorization(link.url);
+            }
+        }).finally(() => {
+            if (!navigated) popup?.close();
+            if (pendingPopup.current === popup) pendingPopup.current = null;
+        });
+    };
     const restore = () => withRemote(async remote => {
+        closeWhenConnected.current = true;
         await (allowReview ? settings.restoreDesktop?.(remote, allowPush, true) : settings.restoreDesktop?.(remote, allowPush));
     });
     const connected = !!mode && state.status === 'connected';
@@ -260,8 +317,9 @@ export function ConnectionSettings({view, settings, locale, readOrigin, busy, se
                     {mode === 'desktop' && settings.canRestoreDesktop && !connected &&
                         <button disabled={locked || !repository} onClick={restore}>{labels.restore}</button>}
                     {authorization && <>
-                        <p>{authorization.userCode && <code>{authorization.userCode} </code>}
-                            <a href={authorization.url} target="_blank" rel="noopener noreferrer">{labels.open}</a></p>
+                        {(authorization.userCode || authorization.url !== openedAuthorization) &&
+                            <p>{authorization.userCode && <code>{authorization.userCode} </code>}
+                                <a href={authorization.url} target="_blank" rel="noopener noreferrer">{labels.open}</a></p>}
                         {authorization.userCode && <p>{labels.deviceCodeHelp} <a href="https://github.com/settings/apps/authorizations"
                             target="_blank" rel="noopener noreferrer">{labels.revokeApp}</a></p>}
                     </>}

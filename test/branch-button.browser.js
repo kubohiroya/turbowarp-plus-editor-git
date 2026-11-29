@@ -5,7 +5,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
-import {chromium} from '@playwright/test';
+import {chromium, expect} from '@playwright/test';
 import {serveEditorRuntime} from '@kubohiroya/turbowarp-plus-editor-test-runtime';
 
 // Screenshots go where TWGIT_SCREENSHOTS points, when set.
@@ -432,7 +432,32 @@ test('the side panel sets up Git with a GitHub connection, and the menu bar show
     // Once a repository is chosen, the menu bar shows Git and the side panel connects to GitHub.
     await page.locator('#menu-bar').getByRole('button').first().waitFor();
     await page.keyboard.press('Escape');
-    await side.getByRole('button', {name: 'GitHub に接続…'}).click();
+    const connection = side.getByRole('button', {name: 'GitHub に接続…', exact: true});
+    for (const [state, label, color] of [
+        ['disconnected', '未接続', 'rgb(197, 42, 50)'],
+        ['connected', '接続済み', 'rgb(22, 133, 59)'],
+        ['connecting', 'GitHub の認証待ち', 'rgb(194, 138, 0)'],
+        ['reauth-required', '再認証が必要', 'rgb(193, 93, 0)']
+    ]) {
+        await page.evaluate(state => host.setConnectionStatus(state), state);
+        await expect(connection).toHaveAttribute('title', label);
+        const icon = connection.locator('.twgit-connection-icon');
+        assert.equal(await icon.getAttribute('aria-hidden'), 'true');
+        assert.ok((await icon.locator('svg path').getAttribute('d')).startsWith('M12 2a10 10'));
+        const badge = icon.locator('[data-git-connection-state]');
+        assert.equal(await badge.getAttribute('data-git-connection-state'), state);
+        assert.equal(await badge.evaluate(el => getComputedStyle(el).backgroundColor), color);
+        const iconBounds = await icon.boundingBox();
+        const badgeBounds = await badge.boundingBox();
+        assert.ok(badgeBounds.x >= iconBounds.x + iconBounds.width / 2);
+        assert.ok(badgeBounds.y < iconBounds.y + iconBounds.height / 2);
+        if (screenshots) {
+            await fs.mkdir(screenshots, {recursive: true});
+            await connection.screenshot({path: path.join(screenshots, `connection-badge-${state}.png`)});
+        }
+    }
+    await page.evaluate(() => host.setConnectionStatus('disconnected'));
+    await connection.click();
     await page.getByRole('dialog', {name: 'リポジトリの GitHub 接続'}).waitFor();
 });
 

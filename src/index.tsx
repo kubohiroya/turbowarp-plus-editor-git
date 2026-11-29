@@ -22,7 +22,7 @@ import {labelsFor} from './messages.js';
 import {GitWorkflow, PanelIcon, RepositoryIdentity, panelViews, repositoryTabIcon} from './panel-navigation.js';
 import type {PanelView} from './panel-navigation.js';
 import {GitPanelError, pathParts} from './filesystem.js';
-import {ConnectionSettings, GitConnectionPreferences, GitHubSync} from './connection-settings.js';
+import {ConnectionSettings, GitConnectionPreferences, GitHubConnectionIcon, GitHubSync, connectionStateLabel} from './connection-settings.js';
 import type {GitConnectionMode as ConnectionMode} from '@kubohiroya/turbowarp-plus-editor-auth';
 export {GitConnectionPreferences} from './connection-settings.js';
 import type {GitConnectionSettings} from './connection-settings.js';
@@ -181,6 +181,7 @@ interface Controller {
     connect(locale: string): void;
     /** The GitHub connection modes the host offers; empty without a GitHub connection. */
     connectionModes: readonly ConnectionMode[];
+    connectionStatus: ReturnType<GitConnectionSettings['getView']>['state']['status'];
     unifiedAccounts?: boolean;
     openRelease(locale: string, github: string | null, exportProject?: () => void): void;
     selectRepository(root: FileSystemDirectoryHandle, project: FileSystemDirectoryHandle): Promise<boolean>;
@@ -208,6 +209,7 @@ function createController(): Controller {
     const listeners = new Set<() => void>();
     const controller: Controller = {
         open() {}, openCommit() {}, openRelease() {}, async refresh() {}, async choose() {}, connect() {}, connectionModes: [],
+        connectionStatus: 'disconnected',
         async selectRepository() {return false;}, clearRepository() {}, folder: false,
         async changeBranch() {return {done: false};},
         async changeExplorerEntry() {return {done: false};}, reload() {},
@@ -953,6 +955,8 @@ function GitPanel({vm, document, host, controller}: {vm: object; document: Docum
         setConnectionOpen(true);
     };
     controller.connectionModes = host.connectionSettings?.modes ?? [];
+    const connectionStatus = host.connectionSettings?.getView().state.status ?? 'disconnected';
+    controller.connectionStatus = connectionStatus;
     controller.unifiedAccounts = !!host.connectionSettings?.openAccountSettings;
     controller.clearRepository = () => {
         // The panel is opening a project of its own repository, as after a branch switch. The host closes the folder
@@ -972,7 +976,7 @@ function GitPanel({vm, document, host, controller}: {vm: object; document: Docum
         project: hasProject};
     const published = JSON.stringify(branchState);
     useEffect(() => controller.publish(branchState, state.repository, state.snapshot, folderOpen),
-        [published, state.repository, state.snapshot, folderOpen]);
+        [published, state.repository, state.snapshot, folderOpen, connectionStatus]);
     const connectionDialog = connectionOpen && host.connectionSettings && <ConnectionSettings
         view={document.defaultView!} settings={host.connectionSettings}
         locale={locale} readOrigin={readOrigin} busy={connectionBusy} setBusy={setConnectionBusy}
@@ -1088,7 +1092,9 @@ function GitPanel({vm, document, host, controller}: {vm: object; document: Docum
                             onClick={() => void openProject(state.defaultProject!)}><PanelIcon name="choose"/>{labels.openDefault}</button>}
                     {state.repository && !!host.connectionSettings?.modes.length &&
                         <button type="button" className="twgit-panel-action" disabled={state.busy || connectionBusy}
-                            onClick={() => controller.connect(locale)}><PanelIcon name="github"/>{labels.connectGitHub}</button>}
+                            title={connectionStateLabel(locale, host.connectionSettings.getView().state.status)}
+                            onClick={() => controller.connect(locale)}>
+                            <GitHubConnectionIcon status={host.connectionSettings.getView().state.status}/>{labels.connectGitHub}</button>}
                     {state.repository && canUseVersions && host.previewProjectVersion &&
                         <MergePlanPanel document={document} locale={locale} context={mergePlanContext} persistent={persistentMergePlans}
                             suggestion={mergeStart?.repository === state.repository ? mergeStart : undefined}
@@ -1529,7 +1535,9 @@ function HistoryEntry({vm, locale, query}: {vm: object; locale: string; query: s
         .some(value => value.toLowerCase().includes(term))) : history.commits;
     return <div className="twgit-history-view" ref={root}>
         {modes.length > 0 && <div className="twgit-history-actions">
-            <button type="button" disabled={state.busy} onClick={() => controller.connect(locale)}><PanelIcon name="github"/>{labels.connectGitHub}</button>
+            <button type="button" disabled={state.busy} title={connectionStateLabel(locale, controller.connectionStatus)}
+                onClick={() => controller.connect(locale)}>
+                <GitHubConnectionIcon status={controller.connectionStatus}/>{labels.connectGitHub}</button>
         </div>}
         {!term && <HistoryScope branch={state.branch} head={state.head} locale={locale}/>}
         {term && !history.loading && !matches.length && <p role="status">{history.cursor ? labels.historySearchMore : labels.historyNoMatches}</p>}

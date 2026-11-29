@@ -197,16 +197,26 @@
 .twgit-file-menu-item[aria-disabled="true"] { opacity: .5; cursor: default; }
 .twgit-panel.twgit-connection-dialog {
     display: none;
-    width: min(460px, calc(100vw - 32px));
-    height: auto;
+    width: min(640px, calc(100vw - 32px));
+    height: fit-content;
     max-height: 85dvh;
+    box-sizing: border-box;
     padding: 0;
 }
 .twgit-panel.twgit-connection-dialog[open] { display: flex; }
+.twgit-connection-dialog > header { flex: none; }
 .twgit-connection-dialog::backdrop { background: #0006; }
 .twgit-connection-body { overflow: auto; padding: 12px 16px; }
 .twgit-connection-body > p { margin: 4px 0; overflow-wrap: anywhere; }
 .twgit-connection-body > label { display: block; margin: 4px 0; }
+.twgit-connection-icon { display: inline-flex; position: relative; flex: none; }
+.twgit-connection-badge {
+    position: absolute; right: -3px; top: -2px; width: 7px; height: 7px;
+    border: 1.5px solid Canvas; border-radius: 50%; background: #c52a32;
+}
+.twgit-connection-badge[data-git-connection-state="connected"] { background: #16853b; }
+.twgit-connection-badge[data-git-connection-state="connecting"] { background: #c28a00; }
+.twgit-connection-badge[data-git-connection-state="reauth-required"] { background: #c15d00; }
 .twgit-panel.twgit-release-dialog { width: min(620px, calc(100vw - 32px)); height: fit-content; }
 .twgit-release-dialog section + section { border-block-start: 1px solid var(--twgit-border); margin-block-start: 12px; }
 .twgit-release-dialog pre { white-space: pre-wrap; overflow-wrap: anywhere; padding: 8px; background: color-mix(in srgb, CanvasText 5%, Canvas); }

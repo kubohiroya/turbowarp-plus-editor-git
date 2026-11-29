@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {fileURLToPath} from 'node:url';
+import {mkdir} from 'node:fs/promises';
 import {chromium, expect} from '@playwright/test';
 import {serveEditorRuntime} from '@kubohiroya/turbowarp-plus-editor-test-runtime';
 
@@ -83,8 +84,7 @@ test('the next-provider preference does not switch an active session', async t =
     await expect(repository.getByRole('button', {name: 'Disconnect', exact: true})).toBeDisabled();
     await expect(repository.getByText('Connection mode · Cloudflare')).toBeVisible();
     await repository.getByRole('button', {name: 'Connect to GitHub', exact: true}).click();
-    await expect(status(repository)).toHaveText('🟢 Connected');
-    await expect(repository.getByRole('button', {name: 'Connect to GitHub', exact: true})).toBeDisabled();
+    await expect(repository).toHaveCount(0);
     assert.deepEqual(await calls(page), [['disconnect', 'desktop'], ['select', 'cloudflare'], ['connect', origin, false]]);
 });
 
@@ -115,8 +115,7 @@ test('available Desktop methods gate connect and keep credentials out of the bro
     await expect(dialog.locator('input[type="password"]')).toHaveCount(0);
     await dialog.getByRole('checkbox', {name: 'Save the token on this device', exact: true}).check();
     await connect.click();
-    await expect(status(dialog)).toHaveText('🟢 Connected');
-    await expect(dialog.getByRole('alert')).toHaveCount(0);
+    await expect(dialog).toHaveCount(0);
     assert.deepEqual(await calls(page), [
         ['select', 'desktop'],
         ['connect', origin, false, false, {method: 'git-credential-helper', login: 'fixture'}],
@@ -144,6 +143,72 @@ test('Japanese connection states show an icon and enable only applicable connect
         if (disconnectDisabled) await expect(disconnect).toBeDisabled();
         else await expect(disconnect).toBeEnabled();
         assert.deepEqual(await calls(page), []);
+        await page.close();
+    }
+});
+
+test('Cloudflare connect reserves the authorization tab before the URL arrives and checks completion automatically', async t => {
+    const newPage = await open(t);
+    const page = await newPage();
+    await page.context().route('https://github.com/login/oauth/authorize?**', route =>
+        route.fulfill({contentType: 'text/html', body: '<title>Fixture authorization</title>'}));
+    const dialog = await mount(page, {modes: ['cloudflare'], authorize: true});
+    const popup = page.waitForEvent('popup');
+    await dialog.getByRole('button', {name: 'Connect to GitHub', exact: true}).click();
+    const authorization = await popup;
+    assert.equal(authorization.url(), 'about:blank');
+    assert.equal(await authorization.evaluate(() => window.opener), null);
+    await page.evaluate(() => window.connectionFixture.startAuthorization());
+    await expect(authorization).toHaveURL(/github\.com\/login\/oauth\/authorize\?/);
+    await expect(status(dialog)).toHaveText('🟡 Waiting for GitHub');
+    await expect(dialog.getByRole('link', {name: 'Open GitHub authorization', exact: true})).toHaveCount(0);
+    await page.evaluate(() => window.connectionFixture.completeAuthorization());
+    await expect(dialog).toHaveCount(0);
+});
+
+for (const outcome of ['blocked', 'closed', 'failed']) {
+    test(`Cloudflare authorization ${outcome}: keep retry available and close unused tabs`, async t => {
+        const newPage = await open(t);
+        const page = await newPage();
+        await page.context().route('https://github.com/login/oauth/authorize?**', route =>
+            route.fulfill({contentType: 'text/html', body: '<title>Fixture authorization</title>'}));
+        const dialog = await mount(page, {modes: ['cloudflare'], authorize: true});
+        if (outcome === 'blocked') await page.evaluate(() => {window.open = () => null;});
+        if (outcome === 'failed') await page.evaluate(() => window.connectionFixture.failNext());
+        const popup = outcome === 'blocked' ? null : page.waitForEvent('popup');
+        await dialog.getByRole('button', {name: 'Connect to GitHub', exact: true}).click();
+        const child = popup && await popup;
+        if (outcome === 'failed') {
+            await expect(dialog.getByRole('alert')).toBeVisible();
+            await expect.poll(() => child.isClosed()).toBe(true);
+            await expect(dialog.getByRole('button', {name: 'Connect to GitHub', exact: true})).toBeEnabled();
+            return;
+        }
+        await page.evaluate(() => window.connectionFixture.startAuthorization());
+        if (child) {
+            await expect(child).toHaveURL(/github\.com\/login\/oauth\/authorize\?/);
+            await child.close();
+        }
+        await expect(dialog.getByRole('link', {name: 'Open GitHub authorization', exact: true})).toBeVisible();
+        await expect(status(dialog)).toHaveText('🟡 Waiting for GitHub');
+    });
+}
+
+test('connection dialogs fit their content and remain usable on narrow or short viewports', async t => {
+    const newPage = await open(t);
+    for (const viewport of [{width: 1440, height: 1000}, {width: 524, height: 1108}, {width: 800, height: 320}]) {
+        const page = await newPage();
+        await page.setViewportSize(viewport);
+        const dialog = await mount(page, {modes: ['cloudflare'], locale: 'ja', authorize: true});
+        const bounds = await dialog.boundingBox();
+        assert.ok(bounds.width <= viewport.width - 32 + 1);
+        assert.ok(bounds.height <= viewport.height * .85 + 1);
+        if (viewport.height > 400) assert.ok(bounds.height < 400, 'content should not stretch to the maximum height');
+        await expect(dialog.getByRole('button', {name: '切断', exact: true})).toBeVisible();
+        if (process.env.TWGIT_SCREENSHOTS) {
+            await mkdir(process.env.TWGIT_SCREENSHOTS, {recursive: true});
+            await dialog.screenshot({path: `${process.env.TWGIT_SCREENSHOTS}/connection-${viewport.width}x${viewport.height}.png`});
+        }
         await page.close();
     }
 });
