@@ -25,7 +25,7 @@
 .twgit-panel:has(> .twgit-workflow) { container-type: inline-size; }
 .twgit-workflow {
     display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
+    grid-template-columns: repeat(5, minmax(0, 1fr));
     gap: 18px;
     margin: 0;
     padding: 6px 16px 10px;
@@ -117,8 +117,7 @@
 .twgit-diff[data-git-actions] .twgit-diff-scroll { flex: 1; min-height: 0; overflow: auto; }
 .twgit-diff-actions {
     flex: none;
-    max-height: 40%;
-    overflow: auto;
+    margin-block-start: 8px;
     padding-block: 8px;
     border-top: 1px solid var(--twgit-border);
 }
@@ -131,6 +130,10 @@
     margin-block: 3px;
 }
 .twgit-diff-actions .twgit-file-identity { font-size: 12px; }
+.twgit-diff-actions button { display: inline-flex; align-items: center; gap: 6px; }
+.twgit-selection-section { margin-block: 6px 10px; }
+.twgit-selection-section > summary { padding: 6px; background: var(--twgit-tint); font-weight: 600; cursor: pointer; }
+.twgit-selection-section > section { margin-block: 6px 10px; }
 .twgit-file-identity, .twgit-file-heading,
 .twgit-panel .twgit-file-entry {
     display: flex;
@@ -183,7 +186,7 @@
 .twgit-workflow-view .twgit-element:hover:not(:disabled) { background: var(--twgit-tint); }
 @container (max-width: 560px) {
     .twgit-workflow { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 5px 18px; }
-    .twgit-workflow li:nth-child(3)::before { content: none; }
+    .twgit-workflow li:nth-child(odd):not(:first-child)::before { content: none; }
 }
 @container (max-width: 450px) {
     .twgit-workflow-view > .twgit-content { display: block; }

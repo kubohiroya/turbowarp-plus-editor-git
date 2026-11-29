@@ -7,7 +7,7 @@ import {CloseButton} from './close-button.js';
 import {FileDiffView} from './file-diff-view.js';
 import {SaveFilesView} from './save-files-view.js';
 import {FileIdentity, GitStatusBadge} from './file-presentation.js';
-import {findElement, ProjectChangeListView, ProjectElementView, projectChangeLabels, useProjectChanges} from './project-change-list.js';
+import {CommitFileSections, findElement, ProjectChangeListView, ProjectElementView, projectChangeLabels, useProjectChanges} from './project-change-list.js';
 import {confirmProjectRestore} from './project-restore-dialog.js';
 import type {ChangedFile} from './project-change-model.js';
 import {openRepository, resolveFromRoot} from './repository.js';
@@ -1071,7 +1071,7 @@ function GitPanel({vm, document, host, controller}: {vm: object; document: Docum
             </button>
         </li>)}</ul>
     </section> : null;
-    const projectChangeList = projectList && <ProjectChangeListView changes={projectList}
+    const projectChangeList = projectList && <ProjectChangeListView changes={projectList} accordion={!commitView}
         selected={selection ? element : null} selectedFile={selected} locale={locale} busy={state.busy}
         onSelect={openElement} onSelectFile={openFile} fileListOpen={fileListOpen} setFileListOpen={setFileListOpen}
         fileList={commitView ? fileDetails : projectFiles.length > 0 && savedFileList(projectFiles)}
@@ -1178,12 +1178,16 @@ function GitPanel({vm, document, host, controller}: {vm: object; document: Docum
                 hidden={activeView !== section}>
                 {activeView === section && !state.repository &&
                     <p className="twgit-status">{host.openFolder ? labels.setupFolder : labels.empty}</p>}
-                {(section === 'history' || section === 'github') && activeView === section &&
-                    (host.connectionSettings ? <GitHubSync settings={host.connectionSettings} locale={locale} branch={snapshot?.branch}
+                {section === 'sync' && activeView === section && <>
+                    <h3 className="twgit-status">{labels.syncStep}</h3>
+                    {host.connectionSettings && host.connectionSettings.getView().state.status !== 'connected' &&
+                        <p className="twgit-status">{labels.session}</p>}
+                    {host.connectionSettings ? <GitHubSync settings={host.connectionSettings} locale={locale} branch={snapshot?.branch}
                         busy={state.busy || connectionBusy || !readOrigin} runOperation={remoteOperation}
                         syncStatus={snapshot && snapshot.upstream.state !== 'unknown' ?
                             {state: snapshot.upstream.state, text: upstreamText(snapshot, labels), title: labels.checkedAt} :
-                            undefined}/> : <p className="twgit-status">{labels.githubUnavailable}</p>)}
+                            undefined}/> : <p className="twgit-status">{labels.githubUnavailable}</p>}
+                </>}
                 {section === 'github' && activeView === section && state.repository && host.renderReviewBlock &&
                         <PullRequestReviewPanel repository={state.repository} locale={locale} renderBlock={host.renderReviewBlock}
                             locateFor={reviewLocator} openTabs={openTabs} connection={pullRequestConnection}
@@ -1198,15 +1202,14 @@ function GitPanel({vm, document, host, controller}: {vm: object; document: Docum
                     <div className="twgit-content" data-commit-view={commitView ? undefined : ''}>
                 <aside className={commitView ? undefined : 'twgit-commit-changes'}>
                 {!commitView ? <>
+                    <h3 className="twgit-section-heading">{labels.selectCommitFiles}</h3>
                     {host.projectDirectory && state.project === null && state.defaultProject === null &&
                         <p>{labels.openProjectFromMenu}</p>}
                     {snapshot && (savedFiles.length ? <>
-                        {projectChanges === 'loading' && <p role="status">{projectChangeLabels(locale).loading}</p>}
-                        {projectChanges === 'unreadable' && <p>{projectChangeLabels(locale).unreadable}</p>}
-                        {projectChangeList ?? <section>
-                            <h4 className="twgit-element-target">{projectChangeLabels(locale).other}</h4>
-                            {savedFileList(savedFiles)}
-                        </section>}
+                        {projectChangeList ?? <CommitFileSections locale={locale}
+                            project={projectChanges === 'loading' ? <p role="status">{projectChangeLabels(locale).loading}</p> :
+                                projectChanges === 'unreadable' ? <p>{projectChangeLabels(locale).unreadable}</p> : null}
+                            other={savedFileList(savedFiles)}/>}
                     </> : <p>{labels.noFilesToCommit}</p>)}
                 </> : <>
                     {state.repository && snapshot && <PullRequestCreation repository={state.repository} head={snapshot.head}
@@ -1264,6 +1267,7 @@ function GitPanel({vm, document, host, controller}: {vm: object; document: Docum
                 </aside>
                 <main className="twgit-diff" data-git-actions={stageActions.length ? '' : undefined}>
                     <div className="twgit-diff-scroll">
+                    <div className="twgit-diff-content">
                     {selection && projectList ? <ProjectElementView changes={projectList} selection={selection} locale={locale}
                         locateBlock={commitView ? undefined : locator}
                         renderBlock={host.renderReviewBlock} onSelectFile={openFile}/> :
@@ -1278,13 +1282,14 @@ function GitPanel({vm, document, host, controller}: {vm: object; document: Docum
                             const descriptionId = `${panelId}-target-${kind}-${encodeURIComponent(file.path)}`;
                             return <div key={file.group + ':' + file.path}>
                                 <FileIdentity path={file.path} id={descriptionId}/>
-                                <button className={kind === 'stage' ? 'twgit-primary' : undefined} type="button"
+                                <button className="twgit-primary" type="button"
                                     aria-describedby={descriptionId} disabled={state.busy || kind === 'stage' && (unsaved.has(file.path) || !pending.has(file.path))}
                                     onClick={() => toggleCommitFile(file.path, kind === 'stage')}>
-                                    {labels[kind]}</button>
+                                    <span aria-hidden="true">{kind === 'stage' ? '☑️' : '■'}</span>{labels[kind]}</button>
                             </div>;
                         })}
                     </div>}
+                    </div>
                 </main>
                 {writable && snapshot?.branch && savedFiles.length > 0 && <footer className="twgit-commit-footer">
                     <form className="twgit-commit" aria-label={labels.nextRecord} onSubmit={event => {

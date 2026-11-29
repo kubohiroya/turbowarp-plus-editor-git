@@ -38,6 +38,31 @@ test('selects project elements from the left, synchronizes shared files and comm
     const code = panel.locator('[data-git-element="code"]').locator('..');
     const settings = panel.locator('[data-git-element="settings"]').locator('..');
     const costume = panel.locator('[data-git-element="costumes"]').locator('..');
+    await expect(panel.getByRole('heading', {name: 'コミットするファイルの選択', exact: true})).toBeVisible();
+    const groups = panel.locator('.twgit-selection-section');
+    await expect(groups.locator(':scope > summary')).toHaveText(['ステージとスプライト', 'その他のファイル']);
+    await groups.first().locator('summary').focus();
+    await page.keyboard.press('Enter');
+    await expect(code.locator('button')).toBeHidden();
+    await page.keyboard.press('Space');
+    await expect(code.locator('button')).toBeVisible();
+    await code.locator('button').click();
+    const actions = panel.getByRole('group', {name: '次のコミットに入れる変更', exact: true});
+    const include = actions.getByRole('button', {name: 'コミットに含める', exact: true});
+    await expect(include).toHaveClass('twgit-primary');
+    await expect(include.locator('[aria-hidden="true"]')).toHaveText('☑️');
+    const diffBounds = await panel.locator('.twgit-diff-content').boundingBox();
+    const actionBounds = await actions.boundingBox();
+    const buttonBounds = await include.boundingBox();
+    assert.ok(actionBounds.y >= diffBounds.y + diffBounds.height);
+    assert.ok(actionBounds.y - diffBounds.y - diffBounds.height < 16, 'actions follow the diff content');
+    assert.ok(Math.abs(buttonBounds.x + buttonBounds.width - actionBounds.x - actionBounds.width) < 2);
+    await include.click();
+    const exclude = actions.getByRole('button', {name: 'コミットから外す', exact: true});
+    await expect(exclude).toHaveClass('twgit-primary');
+    await expect(exclude.locator('[aria-hidden="true"]')).toHaveText('■');
+    await expect(code.getByRole('checkbox')).toBeChecked();
+    await exclude.click();
     await expect(code.getByRole('checkbox')).not.toBeChecked();
     await expect(code).toContainText('Git のインデックスに未追加');
     await code.getByRole('checkbox').focus();
@@ -110,4 +135,29 @@ test('runs a commit in English and keeps its history comparison free of selectio
     await expect(list.getByRole('checkbox')).toHaveCount(0);
     await expect(list.locator('[data-git-status="commit"]').first()).toBeVisible();
     await expect(list.locator('[data-commit-selection]')).toHaveCount(0);
+});
+
+
+test('GitHub synchronization is a separate step between committing and creating a pull request', async t => {
+    const {page, panel} = await open(t, {locale: 'ja', sync: true, displayName: '接続確認用の作品'});
+    const workflow = panel.getByRole('list', {name: 'ローカル Git の表示'});
+    await expect(workflow.getByRole('button')).toHaveText(['ファイルの保存0', 'コミット3', 'GitHubと同期', 'PRを作成', 'マージ']);
+    const steps = await workflow.getByRole('button').all();
+    const first = await steps[0].boundingBox();
+    for (const step of steps) assert.equal((await step.boundingBox()).y, first.y);
+    await workflow.getByRole('button', {name: 'GitHubと同期', exact: true}).click();
+    const region = panel.getByRole('region', {name: 'GitHubと同期', exact: true});
+    await expect(region.getByRole('group', {name: 'GitHub と同期', exact: true})).toBeVisible();
+    await expect(region.getByRole('button')).toHaveCount(3);
+    for (const operation of ['fetch', 'pull', 'push'])
+        await expect(region.getByRole('button', {name: new RegExp('（' + operation + '）')})).toBeEnabled();
+    await expect(region).toContainText('main');
+    if (process.env.TWGIT_SCREENSHOTS) {
+        await mkdir(process.env.TWGIT_SCREENSHOTS, {recursive: true});
+        await page.screenshot({path: process.env.TWGIT_SCREENSHOTS + '/sync-step-ja.png'});
+    }
+    for (const name of ['PRを作成', 'マージ']) {
+        await workflow.getByRole('button', {name, exact: true}).click();
+        await expect(panel.locator('.twgit-sync')).toHaveCount(0);
+    }
 });

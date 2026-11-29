@@ -12,7 +12,7 @@ import type {ProjectBlockRenderer} from './scratch-block-diff-renderer.js';
 import type {ProjectBlockLocator} from './block-diff-location.js';
 
 const en = {
-    title: 'Changes by project element', stage: 'Stage', code: (count: number) => `Code: ${count} ${count === 1 ? 'change' : 'changes'}`,
+    title: 'Changes by project element', stageSprites: 'Stage and sprites', noElements: 'No stage or sprite changes.', stage: 'Stage', code: (count: number) => `Code: ${count} ${count === 1 ? 'change' : 'changes'}`,
     costumes: 'Costume', backdrops: 'Backdrop', sounds: 'Sound', data: 'Variables and messages', settings: 'Other settings',
     project: 'Whole project', other: 'Other files', added: 'Added', removed: 'Removed', updated: 'Changed',
     files: 'Files and Git groups', before: 'Before', after: 'After', absent: 'Not in this version',
@@ -21,7 +21,7 @@ const en = {
     noImage: 'No image'
 };
 const ja: typeof en = {
-    title: '作品の要素ごとの変更', stage: 'ステージ', code: count => `コード: ${count} か所`,
+    title: '作品の要素ごとの変更', stageSprites: 'ステージとスプライト', noElements: 'ステージとスプライトの変更はありません。', stage: 'ステージ', code: count => `コード: ${count} か所`,
     costumes: 'コスチューム', backdrops: '背景', sounds: '音', data: '変数・リスト・メッセージ', settings: 'そのほかの設定',
     project: '作品全体', other: 'その他のファイル', added: '追加', removed: '削除', updated: '変更',
     files: 'ファイルと Git の区分', before: '変更前', after: '変更後', absent: 'この版にはありません',
@@ -136,19 +136,34 @@ function ElementRow({element, target, labels, locale, loadAsset, selected, busy,
     </button></li>;
 }
 
+/** Keeps commit selection groups keyboard accessible without changing history comparisons. */
+export function CommitFileSections({locale, project, other}: {
+    locale: string; project: React.ReactNode; other: React.ReactNode;
+}) {
+    const labels = projectChangeLabels(locale);
+    return <>
+        <details className="twgit-selection-section" open>
+            <summary>{labels.stageSprites}</summary>{project || <p>{labels.noElements}</p>}
+        </details>
+        <details className="twgit-selection-section" open>
+            <summary>{labels.other}</summary>{other}
+        </details>
+    </>;
+}
+
 /** The change list arranged by the project's stage, sprites and elements, followed by the remaining files. */
 export function ProjectChangeListView({changes, selected, selectedFile, locale, busy, onSelect, onSelectFile,
-    renderOtherFile, fileList, fileListOpen, setFileListOpen, commitSelection}: {
+    renderOtherFile, fileList, fileListOpen, setFileListOpen, commitSelection, accordion = false}: {
     changes: ProjectChanges; selected: string | null; selectedFile?: ChangedFile | null; locale: string; busy: boolean;
     onSelect(key: string): void; onSelectFile(file: ChangedFile): void; fileList: React.ReactNode;
     fileListOpen: boolean; setFileListOpen(open: boolean): void;
     renderOtherFile?(file: ChangedFile): React.ReactNode;
-    commitSelection?: CommitSelection;
+    commitSelection?: CommitSelection; accordion?: boolean;
 }) {
     const labels = projectChangeLabels(locale);
     const gitLabels = labelsFor(locale);
     const {list, loadAsset} = changes;
-    return <section className="twgit-element-list" aria-label={labels.title}>
+    const project = <>
         {list.targets.map(target => <section key={target.key}>
             <TargetHeading target={target} labels={labels} loadAsset={loadAsset}/>
             <ul>{target.elements.map(element => <ElementRow key={element.key} element={element} target={target} labels={labels}
@@ -161,8 +176,9 @@ export function ProjectChangeListView({changes, selected, selectedFile, locale, 
                 locale={locale} loadAsset={loadAsset} selected={selected === element.key} busy={busy} onSelect={() => onSelect(element.key)}
                 commitSelection={commitSelection}/>)}</ul>
         </section>}
-        {list.other.length > 0 && <section>
-            <h4 className="twgit-element-target"><span>{labels.other}</span></h4>
+    </>;
+    const other = list.other.length > 0 && <section>
+            {!accordion && <h4 className="twgit-element-target"><span>{labels.other}</span></h4>}
             <ul className={renderOtherFile ? 'twgit-file-state-list' : undefined}>{list.other.map(file =>
                 renderOtherFile ? renderOtherFile(file) : <li key={file.group + ':' + file.path}>
                 <button className="twgit-file twgit-file-entry" data-git-other={file.group} disabled={busy}
@@ -170,10 +186,14 @@ export function ProjectChangeListView({changes, selected, selectedFile, locale, 
                     <FileIdentity path={file.path}/><GitStatusBadge group={file.group} labels={gitLabels}/>
                 </button>
             </li>)}</ul>
-        </section>}
-        {fileList && <details className="twgit-file-list" open={fileListOpen}
+        </section>;
+    const files = fileList && <details className="twgit-file-list" open={fileListOpen}
             onToggle={event => setFileListOpen((event.currentTarget as HTMLDetailsElement).open)}>
-            <summary>{labels.fileList}</summary>{fileList}</details>}
+            <summary>{labels.fileList}</summary>{fileList}</details>;
+    return <section className="twgit-element-list" aria-label={labels.title}>
+        {accordion ? <CommitFileSections locale={locale}
+            project={list.targets.length || list.project.length ? project : null} other={<>{other}{files}</>}/> :
+            <>{project}{other}{files}</>}
     </section>;
 }
 

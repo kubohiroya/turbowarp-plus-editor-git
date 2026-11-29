@@ -2,7 +2,7 @@ import React from 'react';
 import type {labelsFor} from './messages.js';
 import type {Snapshot} from './repository.js';
 
-export const panelViews = ['save', 'changes', 'history', 'github'] as const;
+export const panelViews = ['save', 'changes', 'sync', 'history', 'github'] as const;
 export type PanelView = typeof panelViews[number];
 type Labels = ReturnType<typeof labelsFor>;
 
@@ -47,6 +47,7 @@ export function GitWorkflow({id, snapshot, unsavedFiles, savedFiles, active, onS
     const steps = [
         {label: labels.saveStep, icon: 'save', view: 'save', count: unsavedFiles},
         {label: labels.reviewStep, icon: 'commit', view: 'changes', count: savedFiles},
+        {label: labels.syncStep, icon: 'github', view: 'sync', count: undefined},
         {label: labels.recordStep, icon: 'changes', view: 'history', count: undefined},
         {label: labels.shareStep, icon: 'github', view: 'github', count: undefined}
     ] as const;
