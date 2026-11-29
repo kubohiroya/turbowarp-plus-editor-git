@@ -10,6 +10,8 @@ import type {BranchRefs} from './repository.js';
 export interface BranchButtonState extends BranchRefs {
     /** Whether a repository has been chosen. */
     repository: boolean;
+    /** A layout tab already provides the Git workspace entry point. */
+    tabbed?: boolean;
     /** Whether the host lets the panel switch and create branches. */
     writable: boolean;
     /** Whether the panel is running an operation. */
@@ -210,8 +212,7 @@ export function BranchButton({state, locale = 'en', ...actions}: BranchButtonPro
             }});
         }
     }
-    // "Open Local Git" goes with "New Branch…" and stands apart from the branches.
-    items.push({id: 'open', label: labels.openPanel, separatorBefore: items.length > 0 && items[items.length - 1].id !== 'create',
+    if (!state.tabbed) items.push({id: 'open', label: labels.openPanel, separatorBefore: items.length > 0 && items[items.length - 1].id !== 'create',
         run: () => {close(); actions.open();}});
 
     const onMenuKey = (event: React.KeyboardEvent<HTMLElement>) => {
