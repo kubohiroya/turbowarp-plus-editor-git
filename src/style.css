@@ -626,6 +626,10 @@
 .twgit-timeline [data-push-state] { --twgit-push-color: GrayText; }
 .twgit-timeline [data-push-state="pushed"] { --twgit-push-color: #16853b; }
 .twgit-timeline [data-push-state="unpushed"] { --twgit-push-color: #c67900; }
+.twgit-timeline-body { display: flex; flex: 1; min-height: 0; }
+.twgit-timeline-remote { flex: 0 0 240px; min-width: 0; overflow: auto; border-inline-start: 1px solid var(--twgit-border); padding: 4px 8px; }
+.twgit-timeline-remote .twgit-receive { font-size: 11px; }
+.twgit-timeline-remote .twgit-receive-actions { flex-direction: column; align-items: stretch; }
 .twgit-timeline-viewport { container-type: size; flex: 1; min-height: 0; overflow-x: auto; overflow-y: hidden; }
 .twgit-timeline-viewport > p { margin: 4px 14px; }
 .twgit-timeline-track { position: relative; height: 100%; min-width: 100%; }
@@ -661,6 +665,39 @@
 .twgit-commit-splitter:focus-visible { outline: 2px solid var(--twgit-accent); outline-offset: -2px; }
 .twgit-commit-splitter:hover > span, .twgit-commit-splitter:focus-visible > span { background: var(--twgit-accent); }
 .twgit-workflow-view > .twgit-commit-splitter + .twgit-content { min-height: 260px; }
+.twgit-send-layout { display: grid; grid-template-columns: minmax(200px, 25%) minmax(0, 1fr) minmax(240px, 26%);
+    grid-template-areas: "commits inspect destination"; flex: 1; min-height: 260px; overflow: hidden; }
+.twgit-send-layout > aside, .twgit-send-layout > main { min-width: 0; min-height: 0; overflow: auto; padding: 10px 14px; }
+.twgit-send-layout p, .twgit-send-layout a, .twgit-send-layout code { overflow-wrap: anywhere; }
+.twgit-send-commits { grid-area: commits; border-inline-end: 1px solid var(--twgit-border); }
+.twgit-send-commits > ul, .twgit-send-files { list-style: none; margin: 0; padding: 0; }
+.twgit-panel .twgit-send-commits li > button { display: grid; gap: 4px; width: 100%; margin-block: 6px; }
+.twgit-send-commits time { font-size: 11px; }
+.twgit-send-inspection { grid-area: inspect; }
+.twgit-send-files button { margin-block: 3px; max-width: 100%; }
+.twgit-send-destination { grid-area: destination; border-inline-start: 1px solid var(--twgit-border); }
+.twgit-send-destination > small { display: block; margin-block: 8px; }
+.twgit-panel .twgit-send-execute { display: flex; align-items: center; justify-content: center; gap: 6px; width: 100%; min-height: 42px; font-weight: 600; }
+.twgit-send-counts { display: flex; flex-wrap: wrap; gap: 6px 14px; margin: 4px 0; }
+.twgit-send-counts > div { flex: 1; min-width: 5em; }
+.twgit-send-counts dt { font-size: 11px; }
+.twgit-send-counts dd { margin: 0; font-size: 14px; font-weight: 700; }
+.twgit-send-status small, .twgit-receive > small { display: block; overflow-wrap: anywhere; }
+.twgit-receive-actions { display: flex; flex-wrap: wrap; gap: 4px; margin-block: 6px; }
+.twgit-receive-actions button { display: inline-flex; align-items: center; gap: 4px; }
+.twgit-send-receive { margin-block: 12px; }
+.twgit-send-receive > summary { cursor: pointer; }
+@container (max-width: 850px) {
+    .twgit-send-layout { grid-template-columns: minmax(180px, 35%) minmax(0, 1fr);
+        grid-template-areas: "commits inspect" "destination destination"; grid-template-rows: minmax(0, 1fr) minmax(120px, 45%); }
+    .twgit-send-destination { border-inline-start: 0; border-top: 1px solid var(--twgit-border); }
+    .twgit-timeline-remote { flex-basis: 190px; }
+}
+@container (max-width: 450px) {
+    .twgit-send-layout { grid-template-columns: minmax(0, 1fr); grid-template-areas: "commits" "inspect" "destination";
+        grid-template-rows: minmax(60px, 1fr) minmax(80px, 2fr) minmax(120px, 45%); }
+    .twgit-timeline-remote { flex-basis: 160px; }
+}
 .twgit-timeline-preview-changes { padding: 4px 6px; }
 @keyframes twgit-timeline-arrive { from { box-shadow: 0 0 0 0 color-mix(in srgb, var(--twgit-push-color) 55%, transparent); transform: scale(1.4); }
     to { box-shadow: 0 0 0 12px #16853b00; transform: scale(1); } }

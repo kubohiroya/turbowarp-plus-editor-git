@@ -140,19 +140,21 @@ test('runs a commit in English and keeps its history comparison free of selectio
 });
 
 
-test('GitHub synchronization is a separate step between committing and creating a pull request', async t => {
+test('sending to GitHub is a separate step with a shared timeline and a primary push action', async t => {
     const {page, panel} = await open(t, {locale: 'ja', sync: true, displayName: '接続確認用の作品'});
     const workflow = panel.getByRole('list', {name: 'ローカル Git の表示'});
-    await expect(workflow.getByRole('button')).toHaveText(['ファイルの保存0', 'コミット3', 'GitHubと同期', 'PRを作成', 'マージ']);
+    await expect(workflow.getByRole('button')).toHaveText(['ファイルの保存0', 'コミット3', 'GitHubへ送る', 'PRを作成', 'マージ']);
     const steps = await workflow.getByRole('button').all();
     const first = await steps[0].boundingBox();
     for (const step of steps) assert.equal((await step.boundingBox()).y, first.y);
-    await workflow.getByRole('button', {name: 'GitHubと同期', exact: true}).click();
-    const region = panel.getByRole('region', {name: 'GitHubと同期', exact: true});
-    await expect(region.getByRole('group', {name: 'GitHub と同期', exact: true})).toBeVisible();
-    await expect(region.getByRole('button')).toHaveCount(3);
-    for (const operation of ['fetch', 'pull', 'push'])
-        await expect(region.getByRole('button', {name: new RegExp('（' + operation + '）')})).toBeEnabled();
+    await workflow.getByRole('button', {name: 'GitHubへ送る', exact: true}).click();
+    const region = panel.getByRole('region', {name: 'GitHubへ送る', exact: true});
+    await expect(region.getByRole('region', {name: 'コミット履歴のタイムライン', exact: true})).toBeVisible();
+    await expect(region.getByRole('complementary', {name: '未送信コミット', exact: true})).toBeVisible();
+    await expect(region.getByRole('button', {name: 'GitHubへ送る（push）', exact: true})).toHaveClass(/twgit-primary/);
+    const receive = region.locator('.twgit-timeline-remote').getByRole('group', {name: 'GitHubから取得・取り込み', exact: true});
+    await expect(receive.getByRole('button', {name: '最新情報を取得（fetch）', exact: true})).toBeEnabled();
+    await expect(receive.getByRole('button', {name: '変更を取り込む（pull）', exact: true})).toBeDisabled();
     await expect(region).toContainText('main');
     if (process.env.TWGIT_SCREENSHOTS) {
         await mkdir(process.env.TWGIT_SCREENSHOTS, {recursive: true});
@@ -319,8 +321,8 @@ test('the commit splitter resizes with dragging and keyboard, preserves the draf
     await timeline.getByRole('button', {name: '作業中の変更へ戻る', exact: true}).click();
     await expect(draft).toBeChecked();
     await expect(panel.getByLabel('コミットメッセージ')).toHaveValue('サイズ調整後も残す下書き');
-    await workflow.getByRole('button', {name: 'GitHubと同期', exact: true}).click();
-    await expect(splitter).toHaveCount(0);
+    await workflow.getByRole('button', {name: 'GitHubへ送る', exact: true}).click();
+    await expect(splitter).toHaveAttribute('aria-valuenow', String(resized));
     await workflow.getByRole('button', {name: 'コミット', exact: true}).click();
     await expect(splitter).toHaveAttribute('aria-valuenow', String(resized));
     await splitter.focus();await page.keyboard.press('Home');
@@ -544,4 +546,119 @@ test('timeline points distinguish observed pushed commits, local commits and unk
     const zoom = timeline.getByRole('group', {name: 'タイムラインの拡大率', exact: true});
     await zoom.scrollIntoViewIfNeeded();
     await expect(zoom.getByRole('button', {name: '拡大', exact: true})).toBeInViewport();
+});
+
+test('send preview shares timeline state, inspects outgoing commits and routes push and fetch without changing the draft', async t => {
+    const {page, panel} = await open(t, {locale: 'ja', sync: true, displayName: 'GitHubへ送るUIの検証作品'});
+    await page.evaluate(() => configureSendPreview({kind: 'same'}));
+    const workflow = panel.getByRole('list', {name: 'ローカル Git の表示'});
+    await workflow.getByRole('button', {name: 'コミット', exact: true}).click();
+    await panel.locator('[data-git-element="code"]').locator('..').getByRole('checkbox').check();
+    await panel.getByLabel('コミットメッセージ').fill('歩数を20歩に変更\n\n送信前に差分を確認する。');
+    await panel.getByRole('button', {name: 'コミットの実行', exact: true}).click();
+    await expect(panel.locator('[data-git-snackbar]')).toContainText('歩数を20歩に変更');
+    await panel.getByLabel('コミットメッセージ').fill('次の作業の下書き');
+    const timeline = panel.getByRole('region', {name: 'コミット履歴のタイムライン', exact: true});
+    const receive = timeline.getByRole('group', {name: 'GitHubから取得・取り込み', exact: true});
+    await expect(receive.locator('[data-send-count="ahead"]')).toHaveText('未送信1件');
+    await expect(receive.locator('[data-send-count="behind"]')).toHaveText('取り込み可能0件');
+    await timeline.getByRole('button', {name: '拡大', exact: true}).click();
+    await expect(timeline.locator('output')).toHaveText('125%');
+    const splitter = panel.getByRole('separator');
+    await splitter.focus();await page.keyboard.press('ArrowDown');
+    const ratio = await splitter.getAttribute('aria-valuenow');
+    await workflow.getByRole('button', {name: 'GitHubへ送る', exact: true}).click();
+    const region = panel.getByRole('region', {name: 'GitHubへ送る', exact: true});
+    await expect(timeline.locator('output')).toHaveText('125%');
+    await expect(splitter).toHaveAttribute('aria-valuenow', ratio);
+    const list = region.getByRole('complementary', {name: '未送信コミット', exact: true});
+    const center = region.getByRole('main', {name: 'コミットのログ・差分', exact: true});
+    const destination = region.getByRole('complementary', {name: '送信先と実行', exact: true});
+    await expect(list.getByRole('button')).toHaveCount(1);
+    await list.getByRole('button', {name: /歩数を20歩に変更/}).click();
+    await expect(center.getByRole('region', {name: 'コミットログ', exact: true})).toContainText('送信前に差分を確認する。');
+    await expect(center.getByRole('list', {name: '変更ファイル', exact: true})).toContainText('project.source.json');
+    await expect(region.getByRole('checkbox')).toHaveCount(0);
+    await expect(destination.getByRole('link')).toHaveAttribute('href', 'https://github.com/example/commit-selection');
+    await expect(destination).toContainText('送信先ブランチ: main');
+    const leftBox = await list.boundingBox(), middleBox = await center.boundingBox(), rightBox = await destination.boundingBox();
+    assert.ok(leftBox.x + leftBox.width <= middleBox.x + 1 && middleBox.x + middleBox.width <= rightBox.x + 1);
+    assert.equal(leftBox.y, middleBox.y);assert.equal(middleBox.y, rightBox.y);
+    const before = await page.evaluate(() => inspectCommitSelection());
+    if (process.env.TWGIT_SCREENSHOTS) {
+        await mkdir(process.env.TWGIT_SCREENSHOTS, {recursive: true});
+        await splitter.dblclick();
+        await timeline.getByRole('button', {name: '縮小', exact: true}).click();
+        await page.screenshot({path: process.env.TWGIT_SCREENSHOTS + '/send-three-columns.png'});
+    }
+    const push = destination.getByRole('button', {name: 'GitHubへ送る（push）', exact: true});
+    await expect(push).toBeEnabled();
+    await page.setViewportSize({width: 520, height: 420});
+    await push.scrollIntoViewIfNeeded();
+    await expect(push).toBeInViewport();
+    const compact = await destination.boundingBox(), bounds = await region.boundingBox();
+    assert.ok(compact.x >= bounds.x && compact.x + compact.width <= bounds.x + bounds.width);
+    if (process.env.TWGIT_SCREENSHOTS)
+        await page.screenshot({path: process.env.TWGIT_SCREENSHOTS + '/send-three-columns-compact.png'});
+    await page.setViewportSize({width: 1280, height: 900});
+    page.once('dialog', dialog => dialog.accept());
+    await push.click();
+    await expect.poll(() => page.evaluate(() => remoteCalls.at(-1)?.write)).toBe(true);
+    await expect(panel.getByRole('alert')).toBeVisible();
+    const after = await page.evaluate(() => inspectCommitSelection());
+    assert.equal(after.head, before.head);assert.deepEqual(after.index, before.index);assert.deepEqual(after.changes, before.changes);
+    await workflow.getByRole('button', {name: 'コミット', exact: true}).click();
+    await expect(panel.getByLabel('コミットメッセージ')).toHaveValue('次の作業の下書き');
+    await receive.getByRole('button', {name: '最新情報を取得（fetch）', exact: true}).click();
+    await expect.poll(() => page.evaluate(() => remoteCalls.at(-1)?.write)).toBe(false);
+    await page.setViewportSize({width: 520, height: 420});
+    await receive.getByRole('button', {name: '最新情報を取得（fetch）', exact: true}).scrollIntoViewIfNeeded();
+    await expect(receive.getByRole('button', {name: '最新情報を取得（fetch）', exact: true})).toBeInViewport();
+});
+
+test('receive controls distinguish unknown and incoming counts, preserve pull guards and expose the sent state', async t => {
+    const {page, panel} = await open(t, {locale: 'ja', sync: true, displayName: '取り込み状態の検証作品'});
+    const workflow = panel.getByRole('list', {name: 'ローカル Git の表示'});
+    await workflow.getByRole('button', {name: 'コミット', exact: true}).click();
+    const receive = panel.locator('.twgit-timeline-remote').getByRole('group', {name: 'GitHubから取得・取り込み', exact: true});
+    await expect(receive.locator('[data-send-count="ahead"]')).toHaveText('未送信未確認');
+    await page.evaluate(() => configureSendPreview({kind: 'behind'}));
+    await expect(receive.locator('[data-send-count="behind"]')).toHaveText('取り込み可能1件');
+    await expect(receive.getByRole('button', {name: '変更を取り込む（pull）', exact: true})).toBeDisabled();
+    await page.evaluate(() => configureSendPreview({kind: 'behind', clean: true}));
+    const pull = receive.getByRole('button', {name: '変更を取り込む（pull）', exact: true});
+    await expect(pull).toBeEnabled();
+    const before = await page.evaluate(() => inspectCommitSelection());
+    await pull.click();
+    await expect.poll(() => page.evaluate(() => remoteCalls.length)).toBe(1);
+    assert.equal(await page.evaluate(() => remoteCalls[0].write), false);
+    const after = await page.evaluate(() => inspectCommitSelection());
+    assert.equal(after.head, before.head);assert.deepEqual(after.index, before.index);
+    await page.evaluate(() => configureSendPreview({kind: 'same', clean: true}));
+    await workflow.getByRole('button', {name: 'GitHubへ送る', exact: true}).click();
+    const destination = panel.getByRole('complementary', {name: '送信先と実行', exact: true});
+    await expect(destination).toContainText('コミットはすべてGitHubに送信済みです。');
+    await expect(destination.getByRole('button', {name: 'GitHubへ送る（push）', exact: true})).toBeDisabled();
+    await destination.getByRole('button', {name: 'PRを作成へ進む', exact: true}).click();
+    await expect(panel.getByRole('region', {name: 'PRを作成', exact: true})).toBeVisible();
+    await page.evaluate(() => configureSendPreview({kind: 'same', connected: false}));
+    await workflow.getByRole('button', {name: 'コミット', exact: true}).click();
+    await expect(receive.getByRole('button', {name: '最新情報を取得（fetch）', exact: true})).toBeDisabled();
+});
+
+test('receive controls respect a read-only host and push respects the connection write grant', async t => {
+    const {page, panel} = await open(t, {locale: 'ja', sync: true, writable: false});
+    const workflow = panel.getByRole('list', {name: 'ローカル Git の表示'});
+    await page.evaluate(() => configureSendPreview({kind: 'behind', clean: true}));
+    await workflow.getByRole('button', {name: 'コミット', exact: true}).click();
+    const receive = panel.locator('.twgit-timeline-remote');
+    await expect(receive.locator('[data-send-count="behind"]')).toHaveText('取り込み可能1件');
+    await expect(receive.getByRole('button', {name: '最新情報を取得（fetch）', exact: true})).toBeEnabled();
+    await expect(receive.getByRole('button', {name: '変更を取り込む（pull）', exact: true})).toBeDisabled();
+    await page.evaluate(() => configureSendPreview({kind: 'unknown', write: false}));
+    await workflow.getByRole('button', {name: 'GitHubへ送る', exact: true}).click();
+    const push = panel.getByRole('button', {name: 'GitHubへ送る（push）', exact: true});
+    await expect(push).toBeDisabled();
+    await page.evaluate(() => configureSendPreview({kind: 'unknown', write: true}));
+    await expect(push).toBeEnabled();
 });

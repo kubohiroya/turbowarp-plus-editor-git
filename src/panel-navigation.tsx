@@ -7,6 +7,7 @@ export type PanelView = typeof panelViews[number];
 type Labels = ReturnType<typeof labelsFor>;
 
 const iconPaths = {
+    download: 'M12 3v12m-5-5 5 5 5-5 M4 16v5h16v-5',
     filter: 'M3 4h18l-7 8v7l-4 2v-9z',
     filterOff: 'M3 4h18l-7 8v7l-4 2v-9z M3 3l18 18',
     repository: 'M6 20h12V3H6a3 3 0 0 0-3 3v11a3 3 0 0 1 3-3h12 M6 7h8 M6 10h5 M8 18v4l2-1.3 2 1.3v-4',

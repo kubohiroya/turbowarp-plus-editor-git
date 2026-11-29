@@ -3,6 +3,8 @@ import {render} from 'react-dom';
 import {PullRequestCreation} from '../src/pull-request-creation.tsx';
 import {CommitAccordion} from '../src/commit-log.tsx';
 import {Buffer} from 'buffer';
+import * as git from 'isomorphic-git';
+import {createMutationFs} from '../src/mutation-fs.ts';
 import {mountGitPanel} from '../dist/index.js';
 import {prepareInitialRepository} from '../dist/initial-commit.js';
 import {openRepository} from '../dist/repository.js';
@@ -56,15 +58,17 @@ globalThis.mountCommitSelection = async ({locale = 'ja', writable = true, sync =
     const initialIndex = Array.from(new Uint8Array(await read('.git/index')));
     const repository = await openRepository(root);
     const initialHead = (await repository.read('')).head;
+    let connection = {status: 'connected', write: true};
+    globalThis.remoteCalls = [];
     globalThis.setRepositoryDisplayName = name => {displayName = name;};
     const panel = mountGitPanel({vm: {}, document, host: {
         openProject: async () => 'cancelled', isProjectDirty: () => false, isProjectRunning: () => false,
         repositoryName: async () => displayName,
         openPanel(request) {globalThis.gitTabIcon = request.icon; return false;},
         ...sync ? {connectionSettings: {
-            modes: ['cloudflare'], getView: () => ({mode: 'cloudflare', write: true,
-                state: {status: 'connected', account: {login: 'fixture'}}}),
-            getSession: async () => null, select: async () => {}, connect: async () => {},
+            modes: ['cloudflare'], getView: () => ({mode: 'cloudflare', write: connection.write,
+                state: {status: connection.status, account: {login: 'fixture'}}}),
+            getSession: async (remote, write) => {remoteCalls.push({remote, write}); return null;}, select: async () => {}, connect: async () => {},
             disconnect: async () => {}, refresh: async () => {}
         }} : {},
         ...writable ? {localWrite: {}} : {}
@@ -76,6 +80,41 @@ globalThis.mountCommitSelection = async ({locale = 'ja', writable = true, sync =
         await write('.git/refs/remotes/origin/main', encode(oid + '\n'));
         await write('.git/tw-plus-remote-check.json', encode(JSON.stringify({version: 1, repository,
             ref: 'refs/remotes/origin/main', oid, checkedAt: Date.parse('2026-11-29T08:00:00Z')})));
+        await panel.refresh();
+    };
+    globalThis.configureSendPreview = async ({kind = 'same', clean = false, connected = true, write: allowWrite = true} = {}) => {
+        connection = {status: connected ? 'connected' : 'disconnected', write: allowWrite};
+        const {head} = await repository.read('');
+        let remoteHead = head;
+        if (kind === 'ahead') remoteHead = initialHead;
+        if (kind === 'behind' || kind === 'diverged') {
+            const transaction = createMutationFs(root, false);
+            const options = {fs: transaction.fs, dir: '/', gitdir: '/.git'};
+            const parent = kind === 'diverged' ? initialHead : head;
+            const {commit} = await git.readCommit({...options, oid: parent});
+            const author = {name: 'Remote fixture', email: 'fixture@example.invalid', timestamp: 1_800_000_000, timezoneOffset: 0};
+            remoteHead = await git.writeCommit({...options, commit: {tree: commit.tree, parent: [parent], author, committer: author,
+                message: 'GitHub側の追加コミット\n'}});
+            await transaction.commit(() => {});
+        }
+        if (clean) {
+            const transaction = createMutationFs(root, true);
+            await git.checkout({fs: transaction.fs, dir: '/', gitdir: '/.git', ref: 'main', force: true});
+            await transaction.commit(() => {});
+            const assets = await root.getDirectoryHandle('assets');
+            try {await assets.removeEntry('new.svg');} catch {}
+        }
+        if (kind === 'unknown') {
+            try {
+                let folder = root;
+                for (const part of ['.git', 'refs', 'remotes', 'origin']) folder = await folder.getDirectoryHandle(part);
+                await folder.removeEntry('main');
+            } catch {}
+        } else {
+            await write('.git/refs/remotes/origin/main', encode(remoteHead + '\n'));
+            await write('.git/tw-plus-remote-check.json', encode(JSON.stringify({version: 1, repository: 'example/commit-selection',
+                ref: 'refs/remotes/origin/main', oid: remoteHead, checkedAt: Date.UTC(2026, 10, 29, 8)}) + '\n'));
+        }
         await panel.refresh();
     };
     globalThis.openPullRequestLog = async () => {

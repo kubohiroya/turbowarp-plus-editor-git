@@ -302,11 +302,11 @@ test('the branch button shares the panel\'s repository, switches as the panel do
             const workflow = panel.getByRole('list', {name: 'Local Git views'});
             const changes = workflow.getByRole('button', {name: 'Commit', exact: true});
             const history = workflow.getByRole('button', {name: 'Create PR', exact: true});
-            const sync = workflow.getByRole('button', {name: 'Sync with GitHub', exact: true});
+            const sync = workflow.getByRole('button', {name: 'Send to GitHub', exact: true});
             const github = workflow.getByRole('button', {name: 'Merge', exact: true});
             const fileCount = (count) => changes.locator('.twgit-count').filter({hasText: new RegExp(`^${count}$`)});
             assert.deepEqual(await workflow.getByRole('button').evaluateAll(buttons => buttons.map(button => button.getAttribute('aria-label'))),
-                ['Save files', 'Commit', 'Sync with GitHub', 'Create PR', 'Merge']);
+                ['Save files', 'Commit', 'Send to GitHub', 'Create PR', 'Merge']);
             assert.equal(await panel.getByRole('tablist').count(), 0);
             await workflow.getByRole('button', {name: 'Save files'}).press('Enter');
             await panel.getByRole('region', {name: 'Save files'}).getByText('No unsaved files.').waitFor();
@@ -333,7 +333,7 @@ test('the branch button shares the panel\'s repository, switches as the panel do
             assert.equal(await panel.getByRole('button', {name: 'Switch: jump'}).count(), 0);
             await sync.press('Enter');
             assert.equal(await sync.getAttribute('aria-expanded'), 'true');
-            await panel.getByRole('region', {name: 'Sync with GitHub'}).getByText('GitHub sync is unavailable in this Editor.').waitFor();
+            await panel.getByRole('region', {name: 'Send to GitHub'}).getByText('GitHub sync is unavailable in this Editor.').waitFor();
             await github.press('Enter');
             assert.equal(await github.getAttribute('aria-expanded'), 'true');
             await history.press('Space');

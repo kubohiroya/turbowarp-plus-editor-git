@@ -18,11 +18,13 @@ const labelsFor = (locale: string) => locale.startsWith('ja') ? {
 
 /** An event timeline: commits remain legible at equal intervals, with their exact dates below each point. */
 export function CommitTimeline({id, commits, head, selected, recent, locale, busy, loading, failed, hasMore, publication,
-    onSelect, onWorkingChanges, onShowMore}: {
+    onSelect, onWorkingChanges, onShowMore, remoteControls, zoom: zoomValue, onZoomChange, showWorkingButton = true}: {
     id?: string; commits: readonly HistoryCommit[]; head: string | null; selected: string | null; recent?: string;
     publication?: CommitPublication;
     locale: string; busy: boolean; loading: boolean; failed: boolean; hasMore: boolean;
     onSelect(oid: string): void; onWorkingChanges(): void; onShowMore(): void;
+    remoteControls?: React.ReactNode; zoom?: number; onZoomChange?(zoom: number): void;
+    showWorkingButton?: boolean;
 }) {
     const labels = labelsFor(locale);
     const checked = publication?.checkedAt ? new Date(publication.checkedAt).toLocaleString(locale, {
@@ -31,7 +33,8 @@ export function CommitTimeline({id, commits, head, selected, recent, locale, bus
     const ordered = useMemo(() => [...commits].reverse().sort((a, b) => a.timestamp - b.timestamp), [commits]);
     const viewport = useRef<HTMLDivElement>(null);
     const points = useRef<(HTMLButtonElement | null)[]>([]);
-    const [zoom, setZoom] = useState(1);
+    const [localZoom, setLocalZoom] = useState(1);
+    const zoom = zoomValue ?? localZoom;
     const [viewportWidth, setViewportWidth] = useState(0);
     const [focused, setFocused] = useState<string | null>(null);
     const oldestRequested = useRef(false);
@@ -73,7 +76,8 @@ export function CommitTimeline({id, commits, head, selected, recent, locale, bus
             const selectedIndex = ordered.findIndex(commit => commit.oid === selected);
             zoomCenter.current = selectedIndex >= 0 ? selectedIndex : Math.max(0, Math.min(ordered.length - 1, Math.round(current)));
         }
-        setZoom(value => Math.max(.5, Math.min(3, value + amount)));
+        const next = Math.max(.5, Math.min(3, zoom + amount));
+        if (onZoomChange) onZoomChange(next); else setLocalZoom(next);
     };
     const onKeyDown = (event: React.KeyboardEvent<HTMLButtonElement>, index: number) => {
         const next = {ArrowLeft: index - 1, ArrowRight: index + 1, Home: 0, End: ordered.length - 1}[event.key];
@@ -85,12 +89,13 @@ export function CommitTimeline({id, commits, head, selected, recent, locale, bus
     };
     return <section id={id} className="twgit-timeline" aria-label={labels.timeline}>
         <header><h3>{labels.title}</h3><span>{labels.all} · {commits.length}</span>
-            {selected && <button type="button" disabled={busy} onClick={onWorkingChanges}>{labels.changes}</button>}
+            {selected && showWorkingButton && <button type="button" disabled={busy} onClick={onWorkingChanges}>{labels.changes}</button>}
             {loading && <span>{labels.loading}</span>}
         </header>
         <p className="twgit-timeline-remote-check" title={publication?.refs.join(', ')}>
             {labels.comparison} · {labels.checked}{publication?.checkedBranch ? ` (${publication.checkedBranch})` : ''}: {checked}
         </p>
+        <div className="twgit-timeline-body">
         <div className="twgit-timeline-viewport" ref={viewport}>
             {!ordered.length && <p>{failed ? labels.failed : loading ? labels.loading : labels.empty}</p>}
             <div className="twgit-timeline-track" style={{width: position(Math.max(0, ordered.length - 1)) + 220}}>
@@ -123,6 +128,8 @@ export function CommitTimeline({id, commits, head, selected, recent, locale, bus
                     </div>;
                 })}
             </div>
+        </div>
+        {remoteControls && <aside className="twgit-timeline-remote">{remoteControls}</aside>}
         </div>
         <footer>
             {hasMore && <button type="button" disabled={loading || busy} onClick={() => {
