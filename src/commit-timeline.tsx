@@ -14,9 +14,9 @@ const labelsFor = (locale: string) => locale.startsWith('ja') ? {
 };
 
 /** An event timeline: commits remain legible at equal intervals, with their exact dates below each point. */
-export function CommitTimeline({commits, head, selected, recent, locale, busy, loading, failed, hasMore,
+export function CommitTimeline({id, commits, head, selected, recent, locale, busy, loading, failed, hasMore,
     onSelect, onWorkingChanges, onShowMore}: {
-    commits: readonly HistoryCommit[]; head: string | null; selected: string | null; recent?: string;
+    id?: string; commits: readonly HistoryCommit[]; head: string | null; selected: string | null; recent?: string;
     locale: string; busy: boolean; loading: boolean; failed: boolean; hasMore: boolean;
     onSelect(oid: string): void; onWorkingChanges(): void; onShowMore(): void;
 }) {
@@ -77,7 +77,7 @@ export function CommitTimeline({commits, head, selected, recent, locale, busy, l
         element?.focus();
         element?.scrollIntoView({block: 'nearest', inline: 'center'});
     };
-    return <section className="twgit-timeline" aria-label={labels.timeline}>
+    return <section id={id} className="twgit-timeline" aria-label={labels.timeline}>
         <header><h3>{labels.title}</h3><span>{labels.all} · {commits.length}</span>
             {selected && <button type="button" disabled={busy} onClick={onWorkingChanges}>{labels.changes}</button>}
             {loading && <span>{labels.loading}</span>}

@@ -17,6 +17,7 @@ import {changeMarks, fileStatuses} from './change-marks.js';
 import type {ChangeMark, FileStatus, MergedFileVersions} from './change-marks.js';
 import type {BranchButtonState} from './branch-button.js';
 import {CommitTimeline} from './commit-timeline.js';
+import {CommitSplitter} from './commit-splitter.js';
 import {CommitAccordion} from './commit-log.js';
 import {HistoryGraph, HistoryScope} from './history-graph-view.js';
 import type {HistoryActionResult} from './history-graph-view.js';
@@ -327,6 +328,7 @@ function GitPanel({vm, document, host, controller}: {vm: object; document: Docum
         vm: vm as LocatorVM, openTargetCode: host.openTargetCode, getWorkspace: host.getWorkspace}) : undefined, [slot !== null, host, vm]);
     const [activeView, setActiveView] = useState<PanelView>('changes');
     const [timelinePreview, setTimelinePreview] = useState(false);
+    const [timelineShare, setTimelineShare] = useState(100 / 3);
     const [, updateConnection] = useState(0);
     const [connectionBusy, setConnectionBusy] = useState(false);
     const [connectionOpen, setConnectionOpen] = useState(false);
@@ -1213,6 +1215,7 @@ function GitPanel({vm, document, host, controller}: {vm: object; document: Docum
             {state.busy && <p className="twgit-status" role="status">{labels.loading}</p>}
             {panelViews.map(section => <div key={section} className="twgit-workflow-view" role="region"
                 id={`${panelId}-view-${section}`} aria-labelledby={`${panelId}-step-${section}`}
+                style={section === 'changes' ? {'--twgit-timeline-share': timelineShare / 100} as React.CSSProperties : undefined}
                 hidden={activeView !== section}>
                 {activeView === section && !state.repository &&
                     <p className="twgit-status">{host.openFolder ? labels.setupFolder : labels.empty}</p>}
@@ -1237,6 +1240,7 @@ function GitPanel({vm, document, host, controller}: {vm: object; document: Docum
                         readUnsaved={host.readUnsavedProjectFile} renderBlock={host.renderReviewBlock}
                         onSave={host.saveProjectFiles ? saveFiles : undefined}/>}
                 {section === 'changes' && activeView === section && state.repository && <CommitTimeline
+                    id={`${panelId}-timeline`}
                     commits={graphCommits} head={snapshot?.head ?? null} selected={timelinePreview ? commit?.oid ?? null : null}
                     recent={recentCommit?.repository === state.repository ? recentCommit.oid : undefined}
                     locale={locale} busy={state.busy} loading={history.loading} failed={history.failed} hasMore={!!history.cursor}
@@ -1245,6 +1249,8 @@ function GitPanel({vm, document, host, controller}: {vm: object; document: Docum
                         setTimelinePreview(true);
                         void selectCommit(oid, {repository: state.repository!, refresh: false, preview: true});
                     }}/>}
+                {section === 'changes' && activeView === section && state.repository &&
+                    <CommitSplitter value={timelineShare} onChange={setTimelineShare} locale={locale} controls={`${panelId}-timeline`}/>}
                 {(section === 'changes' || section === 'history') && activeView === section && state.repository &&
                     <div className="twgit-content" data-commit-view={commitView ? undefined : ''}>
                 <aside className={commitView ? undefined : 'twgit-commit-changes'}>
