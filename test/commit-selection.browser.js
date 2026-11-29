@@ -18,6 +18,20 @@ async function open(t, options) {
     return {page, panel: page.getByRole('dialog', {name: options.locale === 'ja' ? 'ローカル Git' : 'Local Git'})};
 }
 
+test('shows the host repository title, refreshes renamed titles and reuses its artwork for the tab', async t => {
+    const {page, panel} = await open(t, {locale: 'ja', displayName: 'ブラウザーに保存した作品'});
+    const identity = panel.locator('.twgit-context-item').filter({hasText: 'リポジトリ:'});
+    await expect(identity.locator('strong')).toHaveText('ブラウザーに保存した作品');
+    const {rootName} = await page.evaluate(() => inspectCommitSelection());
+    await expect(identity).not.toContainText(rootName);
+    const icon = await page.evaluate(() => gitTabIcon);
+    const path = await identity.locator(':scope > svg path').getAttribute('d');
+    assert.ok(decodeURIComponent(icon).includes(`d="${path}"`));
+    await page.evaluate(() => setRepositoryDisplayName('名前を変更した作品'));
+    await panel.getByRole('button', {name: 'ローカル状態を更新', exact: true}).click();
+    await expect(identity.locator('strong')).toHaveText('名前を変更した作品');
+});
+
 test('selects project elements from the left, synchronizes shared files and commits only the checked files', async t => {
     const {page, panel} = await open(t, {locale: 'ja'});
     await panel.getByRole('list', {name: 'ローカル Git の表示'}).getByRole('button', {name: 'コミット', exact: true}).click();
