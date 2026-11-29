@@ -207,3 +207,78 @@ test('remote commit logs preserve literal message text and tolerate an unknown d
     assert.equal(await page.evaluate(() => window.unexpected), undefined);
     await expect(page.locator('.twgit-commit-log time')).toHaveCount(0);
 });
+
+
+test('the commit timeline grows after a commit, zooms and previews history without changing the working draft', async t => {
+    const {page, panel} = await open(t, {locale: 'ja', displayName: 'タイムラインの検証作品'});
+    const workflow = panel.getByRole('list', {name: 'ローカル Git の表示'});
+    await workflow.getByRole('button', {name: 'コミット', exact: true}).click();
+    const region = panel.getByRole('region', {name: 'コミット', exact: true});
+    const timeline = panel.getByRole('region', {name: 'コミット履歴のタイムライン', exact: true});
+    await expect(timeline.locator('[data-timeline-oid]')).toHaveCount(1);
+    const initial = await page.evaluate(() => inspectCommitSelection());
+    const timeBounds = await timeline.boundingBox(), regionBounds = await region.boundingBox();
+    assert.ok(timeBounds.height / regionBounds.height > .28 && timeBounds.height / regionBounds.height < .38);
+    const point = timeline.locator('[data-timeline-oid]').first();
+    const subjectBounds = await point.locator('.twgit-timeline-subject').boundingBox();
+    const dotBounds = await point.locator('.twgit-timeline-dot').boundingBox();
+    const dateBounds = await timeline.locator('.twgit-timeline-date').first().boundingBox();
+    assert.ok(subjectBounds.y < dotBounds.y && subjectBounds.x > dotBounds.x);
+    assert.ok(dateBounds.y > dotBounds.y);
+    await panel.locator('[data-git-element="code"]').locator('..').getByRole('checkbox').check();
+    await panel.getByLabel('コミットメッセージ').fill('歩数を20歩へ変更\n\n追加された履歴をタイムラインで確認する。');
+    await panel.getByRole('button', {name: 'コミットの実行', exact: true}).click();
+    await expect(panel.getByText('変更をローカルにコミットしました。', {exact: true})).toBeVisible();
+    const committed = await page.evaluate(() => inspectCommitSelection());
+    await expect(timeline.locator('[data-timeline-oid]')).toHaveCount(2);
+    const fresh = timeline.locator(`[data-timeline-oid="${committed.head}"]`);
+    await expect(fresh).toHaveAttribute('data-new-commit', 'true');
+    await expect(timeline.locator('.twgit-timeline-announcement')).toContainText('歩数を20歩へ変更');
+    if (process.env.TWGIT_SCREENSHOTS) {
+        await mkdir(process.env.TWGIT_SCREENSHOTS, {recursive: true});
+        await page.screenshot({path: process.env.TWGIT_SCREENSHOTS + '/timeline-after-commit.png'});
+    }
+    const zoom = timeline.getByRole('group', {name: 'タイムラインの拡大率', exact: true});
+    const originalPositions = await timeline.locator('[data-timeline-oid]').evaluateAll(elements => elements.map(el => el.getBoundingClientRect().x));
+    await zoom.getByRole('button', {name: '拡大', exact: true}).click();
+    await expect(zoom.locator('output')).toHaveText('125%');
+    const positions = await timeline.locator('[data-timeline-oid]').evaluateAll(elements => elements.map(el => el.getBoundingClientRect().x));
+    assert.ok(positions[1] - positions[0] > originalPositions[1] - originalPositions[0]);
+    const controlsBounds = await zoom.boundingBox();
+    assert.ok(controlsBounds.x + controlsBounds.width > timeBounds.x + timeBounds.width - 20);
+    assert.ok(controlsBounds.y + controlsBounds.height > timeBounds.y + timeBounds.height - 20);
+    await zoom.getByRole('button', {name: '縮小', exact: true}).click();
+    await expect(zoom.locator('output')).toHaveText('100%');
+    const draft = panel.getByRole('checkbox', {name: 'コミットに含める: notes.txt', exact: true});
+    await draft.check();await panel.getByLabel('コミットメッセージ').fill('次のコミットの下書き');
+    await fresh.focus();await page.keyboard.press('Home');
+    assert.equal(await page.evaluate(() => document.activeElement.dataset.timelineOid), initial.initialHead);
+    await timeline.locator(`[data-timeline-oid="${initial.initialHead}"]`).click();
+    await expect(timeline.locator(`[data-timeline-oid="${initial.initialHead}"]`)).toHaveAttribute('aria-pressed', 'true');
+    await expect(panel.locator('.twgit-timeline-preview-changes')).toBeVisible();
+    await expect(panel.locator('.twgit-diff-content')).toContainText('project.source.json');
+    await expect.poll(() => panel.locator('aside').evaluate(element => element.scrollTop)).toBe(0);
+    await expect(panel.locator('aside .twgit-commit-log').getByRole('heading', {name: 'コミットログ', exact: true})).toBeInViewport();
+    await expect(panel.locator('.twgit-branches')).toHaveCount(0);
+    await expect(panel.getByRole('button', {name: 'コミットの実行', exact: true})).toHaveCount(0);
+    const afterPreview = await page.evaluate(() => inspectCommitSelection());
+    assert.equal(afterPreview.head, committed.head);
+    assert.deepEqual(afterPreview.index, committed.index);
+    assert.deepEqual(afterPreview.changes, committed.changes);
+    if (process.env.TWGIT_SCREENSHOTS)
+        await page.screenshot({path: process.env.TWGIT_SCREENSHOTS + '/timeline-past-commit.png'});
+    await timeline.getByRole('button', {name: '作業中の変更へ戻る', exact: true}).click();
+    await expect(draft).toBeChecked();
+    await expect(panel.getByLabel('コミットメッセージ')).toHaveValue('次のコミットの下書き');
+    while (await zoom.getByRole('button', {name: '縮小', exact: true}).isEnabled())
+        await zoom.getByRole('button', {name: '縮小', exact: true}).click();
+    await expect(zoom.locator('output')).toHaveText('50%');
+    while (await zoom.getByRole('button', {name: '拡大', exact: true}).isEnabled())
+        await zoom.getByRole('button', {name: '拡大', exact: true}).click();
+    await expect(zoom.locator('output')).toHaveText('300%');
+    await page.setViewportSize({width: 520, height: 420});
+    await zoom.getByRole('button', {name: '縮小', exact: true}).scrollIntoViewIfNeeded();
+    await expect(zoom.getByRole('button', {name: '縮小', exact: true})).toBeInViewport();
+    await zoom.getByRole('button', {name: '縮小', exact: true}).click();
+    await expect(zoom.locator('output')).toHaveText('275%');
+});

@@ -26,10 +26,12 @@ export function CommitLog({commit, locale}: {commit: CommitRecord; locale: strin
 }
 
 /** One collapsible record, shared by PR selection and remote PR details. */
-export function CommitAccordion({commit, locale}: {commit: CommitRecord; locale: string}) {
-    return <details className="twgit-commit-accordion">
+export function CommitAccordion({commit, locale, open, children}: {
+    commit: CommitRecord; locale: string; open?: boolean; children?: React.ReactNode;
+}) {
+    return <details className="twgit-commit-accordion" open={open}>
         <summary><span className="twgit-commit-chevron" aria-hidden="true">▸</span>
             <span>{commit.message.split('\n')[0]}</span><code>{commit.oid.slice(0, 8)}</code></summary>
-        <CommitLog commit={commit} locale={locale}/>
+        <CommitLog commit={commit} locale={locale}/>{children}
     </details>;
 }
