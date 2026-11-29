@@ -115,7 +115,7 @@ export function GitConnectionPreferences({view, modes, locale, onClose}: {
     const [mode, setMode] = useState(() => preferredMode(view, modes));
     return <dialog className="twgit-panel twgit-connection-dialog" ref={dialog} aria-label={labels.title} onClose={onClose}>
         <header>
-            <PanelIcon name="globe"/><h2>{labels.title}</h2>
+            <PanelIcon name="github"/><h2>{labels.title}</h2>
             <CloseButton label={locale.startsWith('ja') ? '閉じる' : 'Close'} onClick={() => dialog.current?.close()}/>
         </header>
         <div className="twgit-connection-body">
@@ -217,7 +217,7 @@ export function ConnectionSettings({view, settings, locale, readOrigin, busy, se
     const connected = !!mode && state.status === 'connected';
     return <dialog className="twgit-panel twgit-connection-dialog" ref={dialog} aria-label={labels.repositoryTitle} onClose={onClose}>
         <header>
-            <PanelIcon name="globe"/><h2>{labels.repositoryTitle}</h2>
+            <PanelIcon name="github"/><h2>{labels.repositoryTitle}</h2>
             <CloseButton label={locale.startsWith('ja') ? '閉じる' : 'Close'} onClick={() => dialog.current?.close()}/>
         </header>
         <div className="twgit-connection-body">
@@ -256,7 +256,7 @@ export function ConnectionSettings({view, settings, locale, readOrigin, busy, se
                         onChange={event => setAllowReview(event.currentTarget.checked)}/> {reviewLabelsFor(locale).allowReview}</label>
                     <button disabled={locked || !repository || !desktopReady ||
                         (mode === 'desktop' && auth.method === 'git-credential-helper' && !auth.login)}
-                        onClick={connect}>{labels.connect}</button>
+                        onClick={connect}><PanelIcon name="github"/>{labels.connect}</button>
                     {mode === 'desktop' && settings.canRestoreDesktop && !connected &&
                         <button disabled={locked || !repository} onClick={restore}>{labels.restore}</button>}
                     {authorization && <>

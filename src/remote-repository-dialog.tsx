@@ -291,7 +291,7 @@ function RemoteRepositoryDialog({view, options, onDone}: {
     return <dialog className="twgit-panel twgit-connection-dialog twgit-remote-repository-dialog" ref={dialog}
         aria-label={labels.title} onClose={() => onDone(result.current)}>
         <header>
-            <PanelIcon name="globe"/><h2>{labels.title}</h2>
+            <PanelIcon name="github"/><h2>{labels.title}</h2>
             <CloseButton label={labels.close} onClick={() => close()}/>
         </header>
         <form className="twgit-connection-body" onSubmit={start} noValidate>
