@@ -137,6 +137,7 @@ globalThis.mountCommitSelection = async ({locale = 'ja', writable = true, sync =
             await panel.refresh();
         };
     } else panel.open(locale);
+    globalThis.refreshCommitSelection = () => panel.refresh();
     // Simulate a successful fetch/push observation in the disposable local fixture; no GitHub request is sent.
     globalThis.observeRemoteCommit = async ({oid = initialHead, repository = 'example/commit-selection'} = {}) => {
         await write('.git/refs/remotes/origin/main', encode(oid + '\n'));

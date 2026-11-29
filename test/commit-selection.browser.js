@@ -18,6 +18,21 @@ async function open(t, options) {
     return {page, panel: page.getByRole('dialog', {name: options.locale === 'ja' ? 'ローカル Git' : 'Local Git'})};
 }
 
+test('host refresh preserves a commit snackbar until its own dismissal timeout', async t => {
+    const {page, panel} = await open(t, {locale: 'ja'});
+    await page.clock.install();
+    await panel.getByRole('list', {name: 'ローカル Git の表示'}).getByRole('button', {name: 'コミット', exact: true}).click();
+    await panel.locator('[data-git-element="code"]').locator('..').getByRole('checkbox').check();
+    await panel.getByLabel('コミットメッセージ').fill('更新通知を保持');
+    await panel.getByRole('button', {name: 'コミットの実行', exact: true}).click();
+    const snack = panel.locator('[data-git-snackbar]');
+    await expect(snack.getByRole('status')).toHaveText('コミット「更新通知を保持」を履歴に追加しました。');
+    await page.evaluate(() => refreshCommitSelection());
+    await expect(snack.getByRole('status')).toHaveText('コミット「更新通知を保持」を履歴に追加しました。');
+    await page.clock.runFor(5000); await expect(snack).toBeVisible();
+    await page.clock.runFor(1100); await expect(snack).toHaveCount(0);
+});
+
 test('shows the host repository title, refreshes renamed titles and reuses its artwork for the tab', async t => {
     const {page, panel} = await open(t, {locale: 'ja', displayName: 'ブラウザーに保存した作品'});
     const identity = panel.locator('.twgit-context-item').filter({hasText: 'リポジトリ:'});
