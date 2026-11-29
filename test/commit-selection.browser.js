@@ -33,6 +33,39 @@ test('host refresh preserves a commit snackbar until its own dismissal timeout',
     await page.clock.runFor(1100); await expect(snack).toHaveCount(0);
 });
 
+test('timeline zoom stays at the chart bottom right beside remote counts without repeated captions', async t => {
+    const {page, panel} = await open(t, {locale: 'ja', sync: true, displayName: 'タイムライン配置の検証作品'});
+    await page.evaluate(() => configureSendPreview({kind: 'same', connected: false}));
+    const workflow = panel.getByRole('list', {name: 'ローカル Git の表示'});
+    const timeline = panel.getByRole('region', {name: 'コミット履歴のタイムライン', exact: true});
+    for (const view of ['コミット', 'GitHubへ送る', 'PRを作成', 'マージ']) {
+        await workflow.getByRole('button', {name: view, exact: true}).click();
+        await expect(timeline.getByRole('heading', {name: 'コミット履歴', exact: true})).toHaveCount(0);
+        await expect(timeline.locator('.twgit-timeline-remote-check')).toHaveCount(0);
+        const legend = timeline.getByRole('group', {name: 'GitHubへの反映状況', exact: true});
+        await expect(legend).toHaveAttribute('title', /取得済み origin\/\* との比較/);
+        const chart = await timeline.locator('.twgit-timeline-chart').boundingBox();
+        const remote = await timeline.locator('.twgit-timeline-remote').boundingBox();
+        const zoom = timeline.getByRole('group', {name: 'タイムラインの拡大率', exact: true});
+        const controls = await zoom.boundingBox();
+        assert.ok(chart.x + chart.width <= remote.x + 1);
+        assert.ok(controls.x + controls.width <= chart.x + chart.width);
+        assert.ok(controls.x + controls.width > chart.x + chart.width - 20);
+        assert.ok(controls.y + controls.height > chart.y + chart.height - 12);
+        assert.ok(controls.x + controls.width < remote.x, 'zoom stays outside the remote-count column');
+        if (process.env.TWGIT_SCREENSHOTS && view === 'コミット') {
+            await mkdir(process.env.TWGIT_SCREENSHOTS, {recursive: true});
+            await page.screenshot({path: process.env.TWGIT_SCREENSHOTS + '/timeline-chart-controls.png'});
+        }
+    }
+    await page.setViewportSize({width: 520, height: 420});
+    const zoom = timeline.getByRole('group', {name: 'タイムラインの拡大率', exact: true});
+    await zoom.scrollIntoViewIfNeeded();
+    await expect(zoom.getByRole('button', {name: '拡大', exact: true})).toBeInViewport();
+    const controls = await zoom.boundingBox(), remote = await timeline.locator('.twgit-timeline-remote').boundingBox();
+    assert.ok(controls.x + controls.width <= remote.x);
+});
+
 test('shows the host repository title, refreshes renamed titles and reuses its artwork for the tab', async t => {
     const {page, panel} = await open(t, {locale: 'ja', displayName: 'ブラウザーに保存した作品'});
     const identity = panel.locator('.twgit-context-item').filter({hasText: 'リポジトリ:'});
@@ -251,7 +284,8 @@ test('the commit timeline grows after a commit, zooms and previews history witho
     const positions = await timeline.locator('[data-timeline-oid]').evaluateAll(elements => elements.map(el => el.getBoundingClientRect().x));
     assert.ok(positions[1] - positions[0] > originalPositions[1] - originalPositions[0]);
     const controlsBounds = await zoom.boundingBox();
-    assert.ok(controlsBounds.x + controlsBounds.width > timeBounds.x + timeBounds.width - 20);
+    const chartBounds = await timeline.locator('.twgit-timeline-chart').boundingBox();
+    assert.ok(controlsBounds.x + controlsBounds.width > chartBounds.x + chartBounds.width - 20);
     assert.ok(controlsBounds.y + controlsBounds.height > timeBounds.y + timeBounds.height - 20);
     await zoom.getByRole('button', {name: '縮小', exact: true}).click();
     await expect(zoom.locator('output')).toHaveText('100%');
@@ -514,11 +548,12 @@ test('timeline points distinguish observed pushed commits, local commits and unk
     const old = timeline.locator(`[data-timeline-oid="${initial.head}"]`);
     await expect(old).toHaveAttribute('data-push-state', 'unknown');
     await expect(old.locator('.twgit-timeline-push-state')).toHaveText('未確認');
-    await expect(timeline.locator('.twgit-timeline-remote-check')).toContainText('fetchで確認');
+    const legend = timeline.getByRole('group', {name: 'GitHubへの反映状況', exact: true});
+    await expect(legend).toHaveAttribute('title', /fetchで確認/);
     await page.evaluate(() => observeRemoteCommit());
     await expect(old).toHaveAttribute('data-push-state', 'pushed');
-    await expect(timeline.locator('.twgit-timeline-remote-check')).toContainText('origin/main');
-    await expect(timeline.locator('.twgit-timeline-remote-check')).toContainText('2026/11/29');
+    await expect(legend).toHaveAttribute('title', /origin\/main/);
+    await expect(legend).toHaveAccessibleDescription(/2026\/11\/29/);
     await panel.locator('[data-git-element="code"]').locator('..').getByRole('checkbox').check();
     await panel.getByLabel('コミットメッセージ').fill('歩数を20歩に変更\n\n未pushの状態を確認する。');
     await panel.getByRole('button', {name: 'コミットの実行', exact: true}).click();
