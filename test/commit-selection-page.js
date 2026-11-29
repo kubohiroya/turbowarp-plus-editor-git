@@ -22,7 +22,7 @@ const before = {targets: [{...target, isStage: true, name: 'Stage'}, {...target,
         move: {opcode: 'motion_movesteps', next: null, parent: 'flag', inputs: {STEPS: [1, [4, '10']]}, fields: {}, shadow: false, topLevel: false}
     }}]};
 
-globalThis.mountCommitSelection = async ({locale = 'ja', writable = true, sync = false, displayName, sideHistory = false} = {}) => {
+globalThis.mountCommitSelection = async ({locale = 'ja', writable = true, sync = false, displayName, sideHistory = false, pr = false} = {}) => {
     document.head.append(Object.assign(document.createElement('style'), {textContent: style}));
     const storage = await navigator.storage.getDirectory();
     const root = await storage.getDirectoryHandle(crypto.randomUUID(), {create: true});
@@ -61,6 +61,43 @@ globalThis.mountCommitSelection = async ({locale = 'ja', writable = true, sync =
     let connection = {status: 'connected', write: true};
     globalThis.remoteCalls = [];
     globalThis.setRepositoryDisplayName = name => {displayName = name;};
+    let prMode = pr;
+    const prState = {source: initialHead, base: initialHead, capability: true};
+    globalThis.publicationCalls = [];
+    const publicationProgress = {job: null, running: false};
+    const publicationListeners = new Set();
+    const advertised = () => [{name: 'main', oid: prState.base}, {name: 'feature', oid: prState.source}, {name: 'release', oid: initialHead}];
+    const publicationSession = async () => ({connection: {mode: 'cloudflare', proxyOrigin: 'https://commit-log.fixture'},
+        bearer: 'fixture-read', expiresAt: Date.now() + 600_000});
+    const nativeFetch = globalThis.fetch;
+    const packet = text => (new TextEncoder().encode(text).length + 4).toString(16).padStart(4, '0') + text;
+    globalThis.fetch = (url, init) => {
+        if (new URL(url).origin !== 'https://commit-log.fixture') return nativeFetch(url, init);
+        publicationCalls.push(['read-refs', String(url)]);
+        return Promise.resolve(new Response(packet('# service=git-upload-pack\n') + '0000' +
+            packet(prState.base + ' HEAD\0multi_ack symref=HEAD:refs/heads/main\n') +
+            advertised().map(branch => packet(branch.oid + ' refs/heads/' + branch.name + '\n')).join('') + '0000',
+            {headers: {'content-type': 'application/x-git-upload-pack-advertisement'}}));
+    };
+    const publication = {prepare: async options => {
+        options.guard();publicationCalls.push(['prepare', options.commit.commitOid, options.commit.message]);
+        return {remote: 'https://github.com/example/commit-selection.git', defaultBranch: 'main', branches: advertised(),
+            head: 'tw-plus/pr-fixture', capabilities: prState.capability ? ['pulls-write'] : [],
+            progress: () => publicationProgress, subscribe(listener) {publicationListeners.add(listener);return () => publicationListeners.delete(listener);},
+            async submit(draft, current) {
+                if (!current()) throw new Error('changed');
+                publicationCalls.push(['submit', draft]);publicationProgress.job = {status: 'done', pullNumber: 7};
+                for (const listener of publicationListeners) listener();return true;
+            }, resume() {publicationCalls.push(['resume']);}};
+    }};
+    const switchToFeature = async () => {
+        const {head} = await repository.read('');
+        await write('.git/refs/heads/feature', encode(head + '\n'));
+        await write('.git/refs/heads/main', encode(initialHead + '\n'));
+        await write('.git/HEAD', encode('ref: refs/heads/feature\n'));
+        return head;
+    };
+    if (pr) await switchToFeature();
     const vm = {};
     const panel = mountGitPanel({vm, document, host: {
         openProject: async () => 'cancelled', isProjectDirty: () => false, isProjectRunning: () => false,
@@ -69,9 +106,10 @@ globalThis.mountCommitSelection = async ({locale = 'ja', writable = true, sync =
         ...sync ? {connectionSettings: {
             modes: ['cloudflare'], getView: () => ({mode: 'cloudflare', write: connection.write,
                 state: {status: connection.status, account: {login: 'fixture'}}}),
-            getSession: async (remote, write) => {remoteCalls.push({remote, write}); return null;}, select: async () => {}, connect: async () => {},
+            getSession: async (remote, write) => {remoteCalls.push({remote, write}); return prMode ? publicationSession() : null;}, select: async () => {}, connect: async () => {},
             disconnect: async () => {}, refresh: async () => {}
         }} : {},
+        ...pr ? {pullRequestPublication: () => publication} : {},
         ...writable ? {localWrite: {}} : {}
     }});
     await panel.selectRepository(root, root);
@@ -139,30 +177,25 @@ globalThis.mountCommitSelection = async ({locale = 'ja', writable = true, sync =
         }
         await panel.refresh();
     };
-    globalThis.openPullRequestLog = async () => {
+    globalThis.configurePRFixture = async ({published = true, base = initialHead, capability = true} = {}) => {
         const {head} = await repository.read('');
+        prState.source = published ? head : initialHead;prState.base = base;prState.capability = capability;
+        await write('.git/refs/remotes/origin/feature', encode(prState.source + '\n'));
+        await write('.git/tw-plus-remote-check.json', encode(JSON.stringify({version: 1, repository: 'example/commit-selection',
+            ref: 'refs/remotes/origin/feature', oid: prState.source, checkedAt: Date.UTC(2026, 10, 29, 8)}) + '\n'));
+        await panel.refresh();
+    };
+    globalThis.changeAdvertisedPRSource = published => {prState.source = published ? prState.source : initialHead;};
+    globalThis.openPullRequestLog = async () => {
         panel.dispose();
-        const host = document.createElement('div');
-        host.className = 'twgit-panel';
-        host.style.cssText = 'position:fixed;inset:20px;width:auto;height:auto;padding:12px;overflow:auto';
+        prMode = true;prState.source = await switchToFeature();
+        const snapshot = await repository.read('');
+        const host = document.createElement('div');host.className = 'twgit-panel';
+        host.style.cssText = 'position:fixed;inset:20px;width:auto;height:auto;container-type:inline-size;--twgit-border:GrayText;--twgit-accent:#5746bd';
         document.body.append(host);
-        const nativeFetch = globalThis.fetch;
-        const packet = text => (new TextEncoder().encode(text).length + 4).toString(16).padStart(4, '0') + text;
-        globalThis.publicationCalls = [];
-        globalThis.fetch = (url, init) => {
-            if (new URL(url).origin !== 'https://commit-log.fixture') return nativeFetch(url, init);
-            publicationCalls.push(['read-refs', String(url)]);
-            return Promise.resolve(new Response(packet('# service=git-upload-pack\n') + '0000' +
-                packet(initialHead + ' HEAD\0multi_ack symref=HEAD:refs/heads/main\n') +
-                packet(initialHead + ' refs/heads/main\n') + '0000',
-                {headers: {'content-type': 'application/x-git-upload-pack-advertisement'}}));
-        };
-        render(React.createElement(PullRequestCreation, {repository, head, branch: 'main', locale,
-            connected: true, isCurrent: () => true,
-            getSession: async () => ({connection: {mode: 'cloudflare', proxyOrigin: 'https://commit-log.fixture'},
-                bearer: 'fixture-read', expiresAt: Date.now() + 600_000}),
-            publication: {prepare: async () => {publicationCalls.push(['prepare']); throw new Error('Not submitted by this test');}}
-        }), host);
+        const draw = selected => render(React.createElement(PullRequestCreation, {repository, snapshot, branch: 'feature', locale,
+            connected: true, isCurrent: () => true, selected, onSelect: draw, getSession: publicationSession, publication}), host);
+        draw(null);
     };
     globalThis.openRemoteCommitLog = () => {
         panel.dispose();

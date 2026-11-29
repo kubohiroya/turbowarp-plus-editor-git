@@ -465,6 +465,27 @@
 .twgit-scope-note { margin: 0 0 6px; font-size: 12px; opacity: .8; }
 .twgit-scope-flow { display: block; font-weight: 600; }
 .twgit-pr-create { display: grid; gap: 8px; margin-block: 4px 12px; }
+.twgit-pr-create.twgit-pr-layout { grid-template-columns: minmax(200px, 25%) minmax(0, 1fr) minmax(240px, 28%);
+    grid-template-areas: "commits inspect form"; grid-template-rows: minmax(0, 1fr); gap: 0; margin: 0; flex: 1; min-height: 260px; overflow: hidden; }
+.twgit-pr-layout > aside, .twgit-pr-layout > main { min-width: 0; min-height: 0; overflow: auto; padding: 10px 14px; }
+.twgit-pr-commits { grid-area: commits; border-inline-end: 1px solid var(--twgit-border); }
+.twgit-pr-inspection { grid-area: inspect; }
+.twgit-pr-form { grid-area: form; border-inline-start: 1px solid var(--twgit-border); }
+.twgit-pr-commits > ul { list-style: none; margin: 0; padding: 0; }
+.twgit-pr-create.twgit-pr-layout .twgit-pr-commit { display: grid; gap: 4px; width: 100%; text-align: start; font: inherit; }
+.twgit-pr-layout .twgit-pr-commit > span { font-size: 11px; }
+.twgit-pr-layout p, .twgit-pr-layout code, .twgit-pr-layout a { overflow-wrap: anywhere; }
+.twgit-pr-form label { display: grid; gap: 3px; }
+.twgit-pr-form .twgit-primary { min-height: 42px; text-align: center; font-weight: 600; }
+@container (max-width: 850px) {
+    .twgit-pr-create.twgit-pr-layout { grid-template-columns: minmax(180px, 35%) minmax(0, 1fr);
+        grid-template-areas: "commits inspect" "form form"; grid-template-rows: minmax(0, 1fr) minmax(120px, 45%); }
+    .twgit-pr-form { border-inline-start: 0; border-top: 1px solid var(--twgit-border); }
+}
+@container (max-width: 450px) {
+    .twgit-pr-create.twgit-pr-layout { grid-template-columns: minmax(0, 1fr); grid-template-areas: "commits" "inspect" "form";
+        grid-template-rows: minmax(60px, 1fr) minmax(80px, 2fr) minmax(120px, 45%); }
+}
 .twgit-pr-create form, .twgit-pr-create fieldset { display: grid; gap: 6px; min-width: 0; }
 .twgit-pr-create fieldset { margin: 0; border: 1px solid var(--twgit-border); border-radius: 4px; }
 .twgit-pr-create label { display: grid; gap: 2px; }

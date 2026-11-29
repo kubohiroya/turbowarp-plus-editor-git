@@ -167,35 +167,24 @@ test('sending to GitHub is a separate step with a shared timeline and a primary 
 });
 
 
-test('PR commit accordions preserve full logs and keep expansion separate from selection', async t => {
+test('PR commit rows preview full logs without changing the branch scope', async t => {
     const {page, panel} = await open(t, {locale: 'ja', displayName: 'ログ表示の検証作品'});
     await panel.getByRole('list', {name: 'ローカル Git の表示'}).getByRole('button', {name: 'コミット', exact: true}).click();
     await panel.locator('[data-git-element="code"]').locator('..').getByRole('checkbox').check();
     await panel.getByLabel('コミットメッセージ').fill('歩数を変更\n\n10歩から20歩へ変更。\n緑の旗で確認する。');
     await panel.getByRole('button', {name: 'コミットの実行', exact: true}).click();
-    await expect(panel.locator('[data-git-snackbar]').getByText('コミット「歩数を変更」を履歴に追加しました。', {exact: true})).toBeVisible();
+    await expect(panel.locator('[data-git-snackbar]')).toContainText('歩数を変更');
     await page.evaluate(() => openPullRequestLog());
-    await page.setViewportSize({width: 760, height: 720});
-    const selection = page.getByRole('region', {name: 'PRに含めるコミット', exact: true});
-    const checkbox = selection.getByRole('checkbox', {name: '歩数を変更 をPRに含める', exact: true});
-    const summary = selection.locator('.twgit-commit-accordion > summary');
-    await expect(checkbox).not.toBeChecked();
-    await expect(summary).toContainText('歩数を変更');
-    await expect(selection.locator('.twgit-commit-message')).toBeHidden();
-    await summary.focus();await page.keyboard.press('Enter');
-    await expect(selection.locator('.twgit-commit-message')).toHaveText('歩数を変更\n\n10歩から20歩へ変更。\n緑の旗で確認する。');
-    await expect(checkbox).not.toBeChecked();
-    await checkbox.check();
-    await summary.click();await expect(selection.locator('.twgit-commit-message')).toBeHidden();
-    await expect(checkbox).toBeChecked();
-    await summary.click();
+    const selection = page.getByRole('region', {name: 'PRの対象コミット', exact: true});
+    const list = selection.getByRole('complementary', {name: 'PRの対象コミット', exact: true});
+    await expect(list.getByRole('button')).toHaveCount(1);
+    await list.getByRole('button', {name: /歩数を変更/}).click();
+    const center = selection.getByRole('main', {name: 'コミットのログ・差分', exact: true});
+    await expect(center.locator('.twgit-commit-message')).toHaveText('歩数を変更\n\n10歩から20歩へ変更。\n緑の旗で確認する。');
+    await expect(selection.getByRole('checkbox')).toHaveCount(0);
     await selection.getByLabel('PRのタイトル', {exact: true}).fill('歩数の更新');
     await expect(selection.getByRole('button', {name: 'PRの内容を確認', exact: true})).toBeEnabled();
     assert.equal((await page.evaluate(() => publicationCalls)).filter(call => call[0] !== 'read-refs').length, 0);
-    if (process.env.TWGIT_SCREENSHOTS) {
-        await mkdir(process.env.TWGIT_SCREENSHOTS, {recursive: true});
-        await selection.locator('.twgit-pr-commit').screenshot({path: process.env.TWGIT_SCREENSHOTS + '/pr-commit-log.png'});
-    }
 });
 
 test('remote commit logs preserve literal message text and tolerate an unknown date', async t => {
@@ -661,4 +650,101 @@ test('receive controls respect a read-only host and push respects the connection
     await expect(push).toBeDisabled();
     await page.evaluate(() => configureSendPreview({kind: 'unknown', write: true}));
     await expect(push).toBeEnabled();
+});
+
+test('PR creation uses the shared timeline and three columns, preserves its draft and publishes the entire source head', async t => {
+    const {page, panel} = await open(t, {locale: 'ja', sync: true, pr: true, displayName: 'PR作成3カラムの検証作品'});
+    const workflow = panel.getByRole('list', {name: 'ローカル Git の表示'});
+    await workflow.getByRole('button', {name: 'コミット', exact: true}).click();
+    await panel.locator('[data-git-element="code"]').locator('..').getByRole('checkbox').check();
+    await panel.getByLabel('コミットメッセージ').fill('歩数を20歩に変更\n\n差分と全文ログを確認する。');
+    await panel.getByRole('button', {name: 'コミットの実行', exact: true}).click();
+    await expect(panel.locator('[data-git-snackbar]')).toContainText('歩数を20歩に変更');
+    await panel.getByRole('checkbox', {name: 'コミットに含める: notes.txt', exact: true}).check();
+    await panel.getByLabel('コミットメッセージ').fill('メモを更新');
+    await panel.getByRole('button', {name: 'コミットの実行', exact: true}).click();
+    await expect(panel.locator('[data-git-snackbar]')).toContainText('メモを更新');
+    await page.evaluate(() => configurePRFixture());
+    const before = await page.evaluate(() => inspectCommitSelection());
+    const timeline = panel.getByRole('region', {name: 'コミット履歴のタイムライン', exact: true});
+    await timeline.getByRole('button', {name: '拡大', exact: true}).click();
+    await workflow.getByRole('button', {name: 'PRを作成', exact: true}).click();
+    await expect(timeline.locator('output')).toHaveText('125%');
+    const region = panel.getByRole('region', {name: 'PRを作成', exact: true});
+    const list = region.getByRole('complementary', {name: 'PRの対象コミット', exact: true});
+    const center = region.getByRole('main', {name: 'コミットのログ・差分', exact: true});
+    const form = region.getByRole('complementary', {name: 'PRの送信先と内容', exact: true});
+    await expect(list.getByRole('button')).toHaveCount(2);
+    await list.getByRole('button', {name: /歩数を20歩に変更/}).click();
+    await expect(center.locator('.twgit-commit-message')).toContainText('差分と全文ログを確認する。');
+    await expect(center.getByRole('list', {name: '変更ファイル', exact: true})).toContainText('project.source.json');
+    await expect(region.getByRole('checkbox')).toHaveCount(0);
+    await timeline.locator(`[data-timeline-oid="${before.initialHead}"]`).click();
+    await expect(center).toContainText('このコミットは現在のPR対象に含まれません');
+    await expect(list.getByRole('button')).toHaveCount(2);
+    await list.getByRole('button', {name: /歩数を20歩に変更/}).click();
+    await expect(form.getByLabel('取り込み先ブランチ', {exact: true})).toHaveValue('main');
+    await form.getByLabel('PRのタイトル', {exact: true}).fill('歩数とメモを更新');
+    await form.getByLabel('PRの説明', {exact: true}).fill('20歩への変更とメモの更新です。');
+    const boxes = await Promise.all([list, center, form].map(element => element.boundingBox()));
+    assert.ok(boxes[0].x + boxes[0].width <= boxes[1].x + 1 && boxes[1].x + boxes[1].width <= boxes[2].x + 1);
+    assert.equal(boxes[0].y, boxes[1].y);assert.equal(boxes[1].y, boxes[2].y);
+    await workflow.getByRole('button', {name: 'GitHubへ送る', exact: true}).click();
+    await workflow.getByRole('button', {name: 'PRを作成', exact: true}).click();
+    await expect(form.getByLabel('PRのタイトル', {exact: true})).toHaveValue('歩数とメモを更新');
+    await expect(form.getByLabel('PRの説明', {exact: true})).toHaveValue('20歩への変更とメモの更新です。');
+    await form.getByLabel('取り込み先ブランチ', {exact: true}).selectOption('feature');
+    await expect(list.getByRole('button')).toHaveCount(0);
+    await expect(form.getByRole('button', {name: 'PRの内容を確認', exact: true})).toBeDisabled();
+    await form.getByLabel('取り込み先ブランチ', {exact: true}).selectOption('main');
+    await expect(list.getByRole('button')).toHaveCount(2);
+    await expect(form.getByLabel('PRの説明', {exact: true})).toHaveValue('20歩への変更とメモの更新です。');
+    await timeline.getByRole('button', {name: '縮小', exact: true}).click();
+    if (process.env.TWGIT_SCREENSHOTS) {
+        await mkdir(process.env.TWGIT_SCREENSHOTS, {recursive: true});
+        await page.screenshot({path: process.env.TWGIT_SCREENSHOTS + '/pr-three-columns.png'});
+    }
+    await page.setViewportSize({width: 520, height: 420});
+    const prepare = form.getByRole('button', {name: 'PRの内容を確認', exact: true});
+    await prepare.scrollIntoViewIfNeeded();await expect(prepare).toBeInViewport();
+    await page.setViewportSize({width: 1280, height: 900});
+    await prepare.click();
+    await expect(form).toContainText('PRの送信元ブランチ: tw-plus/pr-fixture');
+    assert.equal((await page.evaluate(() => publicationCalls.find(call => call[0] === 'prepare')))[1], before.head);
+    const afterPrepare = await page.evaluate(() => inspectCommitSelection());
+    assert.equal(afterPrepare.head, before.head);assert.deepEqual(afterPrepare.index, before.index);assert.deepEqual(afterPrepare.changes, before.changes);
+    await form.getByRole('button', {name: 'PRを作成', exact: true}).click();
+    await expect(form.getByRole('link', {name: 'GitHubでPR #7を開く', exact: true})).toHaveAttribute('href', 'https://github.com/example/commit-selection/pull/7');
+    const submits = await page.evaluate(() => publicationCalls.filter(call => call[0] === 'submit'));
+    assert.equal(submits.length, 1);
+    assert.deepEqual(submits[0][1], {base: 'main', title: '歩数とメモを更新', body: '20歩への変更とメモの更新です。', goal: 'pr'});
+});
+
+test('PR creation blocks unsent source commits, refreshes after sending and rechecks the source before preparing', async t => {
+    const {page, panel} = await open(t, {locale: 'ja', sync: true, pr: true});
+    const workflow = panel.getByRole('list', {name: 'ローカル Git の表示'});
+    await workflow.getByRole('button', {name: 'コミット', exact: true}).click();
+    await panel.locator('[data-git-element="code"]').locator('..').getByRole('checkbox').check();
+    await panel.getByLabel('コミットメッセージ').fill('未送信の変更');
+    await panel.getByRole('button', {name: 'コミットの実行', exact: true}).click();
+    await expect(panel.locator('[data-git-snackbar]')).toContainText('未送信の変更');
+    await workflow.getByRole('button', {name: 'PRを作成', exact: true}).click();
+    const form = panel.getByRole('complementary', {name: 'PRの送信先と内容', exact: true});
+    await form.getByLabel('PRのタイトル', {exact: true}).fill('PRの下書き');
+    const prepare = form.getByRole('button', {name: 'PRの内容を確認', exact: true});
+    await expect(form).toContainText('この作業ブランチをGitHubへ送ってください');
+    await expect(prepare).toBeDisabled();
+    await form.getByRole('button', {name: 'GitHubへ送る画面へ', exact: true}).click();
+    await page.evaluate(() => configurePRFixture());
+    await workflow.getByRole('button', {name: 'PRを作成', exact: true}).click();
+    await expect(form.getByLabel('PRのタイトル', {exact: true})).toHaveValue('PRの下書き');
+    await expect(prepare).toBeEnabled();
+    await page.evaluate(() => changeAdvertisedPRSource(false));
+    await prepare.click();
+    await expect(form.getByRole('alert')).toContainText('ブランチが変更されました');
+    assert.equal((await page.evaluate(() => publicationCalls.filter(call => call[0] === 'prepare'))).length, 0);
+    await page.evaluate(() => configurePRFixture());
+    await page.evaluate(() => configureSendPreview({write: false}));
+    await expect(prepare).toBeDisabled();
+    await expect(form).toContainText('書き込みを許可してGitHubに接続してください');
 });

@@ -40,6 +40,7 @@ import {PullRequestReviewPanel} from './pull-request-panel.js';
 import {createGitHubPullRequests, gitHubRepositoryFromOrigin} from './github-pull-requests.js';
 import {ReleaseDialog} from './release-menu.js';
 import {PullRequestCreation} from './pull-request-creation.js';
+import type {PullRequestDraft} from './pull-request-creation.js';
 import type {PullRequestPublication} from './publication-ui-port.js';
 import {openProjectSourceTabs} from './project-source-tabs.js';
 import type {ProjectSourceTabsFile} from './project-source-tabs.js';
@@ -336,6 +337,9 @@ function GitPanel({vm, document, host, controller}: {vm: object; document: Docum
     const [timelineShare, setTimelineShare] = useState(100 / 3);
     const [timelineZoom, setTimelineZoom] = useState(1);
     const [sendSelection, setSendSelection] = useState<string | null>(null);
+    const [prSelection, setPrSelection] = useState<string | null>(null);
+    const [prOpened, setPrOpened] = useState(false);
+    const [prDraft, setPrDraft] = useState<PullRequestDraft>({base: '', title: '', body: ''});
     const [, updateConnection] = useState(0);
     const [connectionBusy, setConnectionBusy] = useState(false);
     const [connectionOpen, setConnectionOpen] = useState(false);
@@ -375,7 +379,10 @@ function GitPanel({vm, document, host, controller}: {vm: object; document: Docum
     useEffect(() => {
         if (!shown && state.notice) setState(previous => ({...previous, notice: undefined}));
     }, [shown, state.notice]);
-    useEffect(() => {setTimelinePreview(false); setOnlySelectedFiles(false);}, [state.repository]);
+    useEffect(() => {
+        setTimelinePreview(false);setOnlySelectedFiles(false);setPrSelection(null);setPrOpened(false);
+        setPrDraft({base: '', title: '', body: ''});
+    }, [state.repository]);
     useEffect(() => {
         if (timelinePreview && !state.busy && !state.commit) setTimelinePreview(false);
     }, [timelinePreview, state.busy, state.commit]);
@@ -701,9 +708,10 @@ function GitPanel({vm, document, host, controller}: {vm: object; document: Docum
         // Read a deferred refresh together with the commit so reopening cannot clear the new selection.
         const refresh = deferred.current;
         deferred.current = false;
-        setActiveView('history');
+        setActiveView('changes');
+        setTimelinePreview(true);
         controller.open(language);
-        void selectCommit(oid, {repository, refresh});
+        void selectCommit(oid, {repository, refresh, preview: true});
     };
     const remoteOperation = async (operation: RemoteOperation) => {
         const repository = current.current.repository;
@@ -1251,7 +1259,9 @@ function GitPanel({vm, document, host, controller}: {vm: object; document: Docum
                 {!slot && <CloseButton label={labels.close} onClick={closePanel}/>}
             </header>
             <GitWorkflow id={panelId} snapshot={state.snapshot}
-                labels={labels} active={activeView} unsavedFiles={filesToSave.length} savedFiles={savedFiles.length} onSelect={view => {setActiveView(view); if (view === 'changes') setTimelinePreview(false);}}/>
+                labels={labels} active={activeView} unsavedFiles={filesToSave.length} savedFiles={savedFiles.length} onSelect={view => {
+                    setActiveView(view);if (view === 'history') setPrOpened(true);if (view === 'changes') setTimelinePreview(false);
+                }}/>
             {state.error && <p className="twgit-error" role="alert">{state.error}</p>}
             {snapshot && <div className="twgit-context twgit-current-branch" role="group" aria-label={labels.branch}>
                 <BranchIcon/><span>{snapshot.branch ? labels.branch : labels.detached}:</span>
@@ -1269,7 +1279,7 @@ function GitPanel({vm, document, host, controller}: {vm: object; document: Docum
             {state.busy && <p className="twgit-status" role="status">{labels.loading}</p>}
             {panelViews.map(section => <div key={section} className="twgit-workflow-view" role="region"
                 id={`${panelId}-view-${section}`} aria-labelledby={`${panelId}-step-${section}`}
-                style={section === 'changes' || section === 'sync' ? {'--twgit-timeline-share': timelineShare / 100} as React.CSSProperties : undefined}
+                style={section === 'changes' || section === 'sync' || section === 'history' ? {'--twgit-timeline-share': timelineShare / 100} as React.CSSProperties : undefined}
                 hidden={activeView !== section}>
                 {activeView === section && !state.repository &&
                     <p className="twgit-status">{host.openFolder ? labels.setupFolder : labels.empty}</p>}
@@ -1283,11 +1293,11 @@ function GitPanel({vm, document, host, controller}: {vm: object; document: Docum
                         unsavedPaths={unsavedPaths} paths={filesToSave} busy={state.busy} locale={locale} labels={labels}
                         readUnsaved={host.readUnsavedProjectFile} renderBlock={host.renderReviewBlock}
                         onSave={host.saveProjectFiles ? saveFiles : undefined}/>}
-                {(section === 'changes' || section === 'sync') && activeView === section && state.repository && <CommitTimeline
+                {(section === 'changes' || section === 'sync' || section === 'history') && activeView === section && state.repository && <CommitTimeline
                     id={`${panelId}-timeline`}
                     publication={commitPublication?.repository === state.repository && commitPublication.snapshot === snapshot &&
                         commitPublication.commits === history.commits ? commitPublication.value : undefined}
-                    commits={graphCommits} head={snapshot?.head ?? null} selected={section === 'sync' ? sendSelection : timelinePreview ? commit?.oid ?? null : null}
+                    commits={graphCommits} head={snapshot?.head ?? null} selected={section === 'sync' ? sendSelection : section === 'history' ? prSelection : timelinePreview ? commit?.oid ?? null : null}
                     zoom={timelineZoom} onZoomChange={setTimelineZoom}
                     showWorkingButton={section === 'changes'}
                     remoteControls={host.connectionSettings && <ReceiveControls {...transferControls}/>}
@@ -1296,16 +1306,24 @@ function GitPanel({vm, document, host, controller}: {vm: object; document: Docum
                     onWorkingChanges={() => setTimelinePreview(false)} onShowMore={showMoreHistory}
                     onSelect={oid => {
                         if (section === 'sync') {setSendSelection(oid); return;}
+                        if (section === 'history') {setPrSelection(oid); return;}
                         setTimelinePreview(true);
                         void selectCommit(oid, {repository: state.repository!, refresh: false, preview: true});
                     }}/>}
-                {(section === 'changes' || section === 'sync') && activeView === section && state.repository &&
+                {(section === 'changes' || section === 'sync' || section === 'history') && activeView === section && state.repository &&
                     <CommitSplitter value={timelineShare} onChange={setTimelineShare} locale={locale} controls={`${panelId}-timeline`}/>}
                 {section === 'sync' && activeView === section && state.repository && snapshot &&
                     <GitHubSendPanel {...transferControls} repository={state.repository} snapshot={snapshot}
-                        selected={sendSelection} onSelect={setSendSelection} onCreatePR={() => setActiveView('history')}
+                        selected={sendSelection} onSelect={setSendSelection} onCreatePR={() => {setPrOpened(true);setActiveView('history');}}
                         renderBlock={host.renderReviewBlock}/>}
-                {(section === 'changes' || section === 'history') && activeView === section && state.repository &&
+                {section === 'history' && (activeView === section || prOpened) && state.repository && snapshot && publication &&
+                    <PullRequestCreation repository={state.repository} snapshot={snapshot} branch={snapshot.branch} locale={locale}
+                        publication={publication} getSession={host.connectionSettings?.getSession} connected={pullRequestConnection?.connected() === true}
+                        canWrite={host.connectionSettings?.getView().write === true} selected={prSelection} onSelect={setPrSelection}
+                        draft={prDraft} onDraftChange={setPrDraft} onSend={() => setActiveView('sync')} renderBlock={host.renderReviewBlock}
+                        isCurrent={() => current.current.repository === state.repository && current.current.snapshot?.head === snapshot.head &&
+                            current.current.snapshot?.branch === snapshot.branch}/>}
+                {(section === 'changes' || section === 'history' && !publication) && activeView === section && state.repository &&
                     <div className="twgit-content" data-commit-view={commitView ? undefined : ''}>
                 <aside className={commitView ? undefined : 'twgit-commit-changes'}>
                 {!commitView ? <>
@@ -1331,11 +1349,7 @@ function GitPanel({vm, document, host, controller}: {vm: object; document: Docum
                     commit ? <CommitAccordion key={commit.oid} commit={commit.info} locale={locale} open>
                         <div className="twgit-timeline-preview-changes">{commitChanges}</div>
                     </CommitAccordion> : <p>{labels.loading}</p> : <>
-                    {state.repository && snapshot && <PullRequestCreation repository={state.repository} head={snapshot.head}
-                        branch={snapshot.branch} locale={locale} publication={publication} getSession={host.connectionSettings?.getSession}
-                        connected={pullRequestConnection?.connected() === true}
-                        isCurrent={() => current.current.repository === state.repository &&
-                            current.current.snapshot?.head === snapshot.head && current.current.snapshot?.branch === snapshot.branch}/>}
+                    <p>{labels.prUnavailable}</p>
                     <h3 className="twgit-section-heading">{labels.history}</h3>
                     {state.snapshot && <HistoryScope branch={state.snapshot.branch} head={state.snapshot.head} locale={locale}/>}
                     {state.snapshot && <HistoryGraph commits={graphCommits} selected={state.commit?.oid ?? null}

@@ -338,7 +338,7 @@ test('the branch button shares the panel\'s repository, switches as the panel do
             assert.equal(await github.getAttribute('aria-expanded'), 'true');
             await history.press('Space');
             assert.equal(await history.getAttribute('aria-expanded'), 'true');
-            await panel.getByRole('button', {name: /^first, /}).click();
+            await panel.locator('.twgit-graph-commit').filter({hasText: 'first'}).click();
             const committedNotes = panel.locator('[data-git-group="commit"]').filter({hasText: 'notes.txt'});
             await committedNotes.locator('[data-git-status="commit"]').getByText('Committed').waitFor();
             await committedNotes.click();

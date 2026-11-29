@@ -78,7 +78,7 @@ export function ReceiveControls({settings, status, locale, busy, canPull, dirty,
     </div>;
 }
 
-function CommitInspection({repository, snapshot, oid, locale, busy, renderBlock}: {
+export function CommitInspection({repository, snapshot, oid, locale, busy, renderBlock}: {
     repository: Repository; snapshot: Snapshot; oid: string | null; locale: string; busy: boolean; renderBlock?: ProjectBlockRenderer;
 }) {
     const labels = words(locale), gitLabels = labelsFor(locale);
