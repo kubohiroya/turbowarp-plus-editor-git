@@ -12,7 +12,7 @@ document.body.append(host);
 
 globalThis.mountConnectionSettings = ({dialog, modes = ['desktop', 'cloudflare'],
     methods = ['fine-grained-pat', 'git-credential-helper'], connected = false,
-    status = connected ? 'connected' : 'disconnected', locale = 'en', authorize = false} = {}) => {
+    status = connected ? 'connected' : 'disconnected', locale = 'en', authorize = false, projectName} = {}) => {
     const calls = [];
     let remainingFailures = 0;
     let methodList = methods;
@@ -76,7 +76,7 @@ globalThis.mountConnectionSettings = ({dialog, modes = ['desktop', 'cloudflare']
         const onClose = () => setOpen(false);
         return dialog === 'preferences' ?
             React.createElement(GitConnectionPreferences, {view: window, modes, locale, onClose}) :
-            React.createElement(ConnectionSettings, {view: window, settings, locale, readOrigin,
+            React.createElement(ConnectionSettings, {view: window, settings, locale, readOrigin, projectName,
                 busy, setBusy, onChange: redraw, onClose});
     }
     render(React.createElement(Harness), host);

@@ -148,8 +148,9 @@ export function GitConnectionPreferences({view, modes, locale, onClose}: {
     </dialog>;
 }
 
-export function ConnectionSettings({view, settings, locale, readOrigin, busy, setBusy, onChange, onClose}: {
+export function ConnectionSettings({view, settings, locale, readOrigin, projectName, busy, setBusy, onChange, onClose}: {
     view: Window; settings: GitConnectionSettings; locale: string; readOrigin?: () => Promise<string | undefined>;
+    projectName?: string;
     busy: boolean; setBusy(busy: boolean): void; onChange(): void; onClose(): void;
 }) {
     const labels = locale.startsWith('ja') ? ja : en;
@@ -282,7 +283,7 @@ export function ConnectionSettings({view, settings, locale, readOrigin, busy, se
         <div className="twgit-connection-body">
             {!settings.modes.length ? <p>{labels.unavailable}</p> : <>
                 <ConnectionRoute state={state} mode={mode ?? undefined} repository={repository} locale={locale}
-                    proxyOrigin={sessionMode === mode ? proxyOrigin : undefined}/>
+                    projectName={projectName} proxyOrigin={sessionMode === mode ? proxyOrigin : undefined}/>
                 {origin === null && <p>{labels.noRemote}</p>}
                 {mode === 'desktop' && methods && <>
                     {methods.length === 0 && <p>{labels.noDesktopMethod}</p>}

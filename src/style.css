@@ -228,10 +228,10 @@
     border-radius: 10px; background: color-mix(in srgb, var(--twgit-auth-color) 5%, Canvas);
 }
 .twgit-connection-node:not(:last-child)::after {
-    content: ''; position: absolute; left: calc(100% + 1px); top: 50px;
+    content: ''; position: absolute; left: calc(100% + 1px); top: 62px;
     width: calc(var(--twgit-route-gap) + 1px); height: 6px; background: var(--twgit-auth-color);
 }
-.twgit-connection-node-caption { display: block; font-size: 11px; color: GrayText; }
+.twgit-connection-node-caption { display: flex; align-items: center; justify-content: center; min-height: 28px; font-size: 11px; line-height: 1.25; color: GrayText; }
 .twgit-connection-node-icon {
     display: grid; place-items: center; height: 56px;
     color: color-mix(in srgb, var(--twgit-auth-color) 85%, CanvasText);
@@ -239,13 +239,12 @@
 .twgit-connection-node-icon > svg { width: 54px; height: 48px; }
 .twgit-connection-node-icon img { width: 44px; height: 44px; border-radius: 50%; object-fit: cover; border: 2px solid var(--twgit-auth-color); }
 .twgit-connection-node > strong { display: block; font-size: 14px; overflow-wrap: anywhere; }
-.twgit-connection-folder {
-    display: flex; align-items: center; justify-content: center; gap: 4px; margin-block-start: 4px;
-    font-size: 11px; line-height: 1.4;
+.twgit-connection-node > .twgit-connection-folder {
+    display: flex; align-items: start; justify-content: center; gap: 4px; line-height: 1.4;
 }
 .twgit-connection-repository {
-    display: flex; align-items: start; justify-content: center; gap: 5px; margin-block-start: 6px;
-    font-size: 12px; line-height: 1.4; color: LinkText; overflow-wrap: anywhere; text-decoration: underline;
+    display: flex; align-items: start; justify-content: center; gap: 5px;
+    font-size: 14px; font-weight: 600; line-height: 1.4; color: LinkText; overflow-wrap: anywhere; text-decoration: underline;
 }
 .twgit-connection-repository svg { flex: none; margin-block-start: 1px; }
 .twgit-connection-visual .twgit-connection-status { margin: 0; font-size: 13px; font-weight: 600; white-space: nowrap; }

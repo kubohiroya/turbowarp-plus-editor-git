@@ -223,11 +223,14 @@ test('the visual route shows four nodes, authentication colors, the avatar and r
         await page.context().route('https://github.com/fixture.png?size=128', route => route.fulfill({
             contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64"><rect width="64" height="64" fill="#c7e0ff"/><circle cx="32" cy="24" r="11" fill="#27517c"/><path d="M10 64v-8a22 22 0 0 1 44 0v8" fill="#27517c"/></svg>'
         }));
-        const dialog = await mount(page, {modes: ['cloudflare'], status: state, locale: 'ja'});
+        const dialog = await mount(page, {modes: ['cloudflare'], status: state, locale: 'ja', projectName: '保存した作品名'});
         const route = dialog.getByRole('list', {name: 'GitHub の認証経路'});
         const nodes = route.locator(':scope > li');
         await expect(nodes).toHaveCount(4);
-        await expect(nodes.nth(1)).toContainText('Web ブラウザー');
+        await expect(nodes.locator('.twgit-connection-node-caption')).toHaveText([
+            'GitHubアカウント', 'Webブラウザー内の作品フォルダ', '認証の中継', 'GitHubリポジトリ'
+        ]);
+        await expect(nodes.nth(1).locator('strong')).toHaveText('📁保存した作品名');
         await expect(nodes.nth(2)).toContainText('Cloudflare');
         await expect(nodes.nth(3)).toContainText('GitHub');
         for (let index = 0; index < 3; index++) {

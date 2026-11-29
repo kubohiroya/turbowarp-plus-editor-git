@@ -980,6 +980,7 @@ function GitPanel({vm, document, host, controller}: {vm: object; document: Docum
         [published, state.repository, state.snapshot, folderOpen, connectionStatus]);
     const connectionDialog = connectionOpen && host.connectionSettings && <ConnectionSettings
         view={document.defaultView!} settings={host.connectionSettings}
+        projectName={state.repositoryName}
         locale={locale} readOrigin={readOrigin} busy={connectionBusy} setBusy={setConnectionBusy}
         onChange={() => updateConnection(value => value + 1)} onClose={() => setConnectionOpen(false)}/>;
     const releaseDialog = release && <ReleaseDialog locale={locale} repository={state.repository}

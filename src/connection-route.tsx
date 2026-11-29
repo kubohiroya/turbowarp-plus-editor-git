@@ -24,8 +24,9 @@ function AccountAvatar({login}: {login: string}) {
 }
 
 /** The host exposes one end-to-end authentication state, not separate reachability results for each hop. */
-export function ConnectionRoute({state, mode, repository, proxyOrigin, locale}: {
-    state: GitAuthState; mode?: GitConnectionMode; repository?: string | null; proxyOrigin?: string; locale: string;
+export function ConnectionRoute({state, mode, repository, projectName, proxyOrigin, locale}: {
+    state: GitAuthState; mode?: GitConnectionMode; repository?: string | null; projectName?: string;
+    proxyOrigin?: string; locale: string;
 }) {
     const ja = locale.startsWith('ja');
     const account = state.status === 'connected' ? state.account : null;
@@ -33,19 +34,18 @@ export function ConnectionRoute({state, mode, repository, proxyOrigin, locale}: 
         <ol className="twgit-connection-route" data-auth-state={state.status}
             aria-label={ja ? 'GitHub の認証経路' : 'GitHub authentication route'}>
             <li className="twgit-connection-node">
-                <span className="twgit-connection-node-caption">{ja ? 'アカウント' : 'Account'}</span>
+                <span className="twgit-connection-node-caption">{ja ? 'GitHubアカウント' : 'GitHub account'}</span>
                 <div className="twgit-connection-node-icon">
                     {account ? <AccountAvatar key={account.login} login={account.login}/> : <RouteIcon name="account"/>}
                 </div>
                 <strong>{account?.login ?? (ja ? '未認証' : 'Not signed in')}</strong>
             </li>
             <li className="twgit-connection-node">
-                <span className="twgit-connection-node-caption">{ja ? 'この端末' : 'This device'}</span>
+                <span className="twgit-connection-node-caption">{ja ? 'Webブラウザー内の作品フォルダ' : 'Project folder in this browser'}</span>
                 <div className="twgit-connection-node-icon"><RouteIcon name="browser"/></div>
-                <strong>{ja ? 'Web ブラウザー' : 'Web browser'}</strong>
-                <span className="twgit-connection-folder">
-                    <span aria-hidden="true">📁</span><span>{ja ? '作品フォルダ' : 'Project folder'}</span>
-                </span>
+                <strong className="twgit-connection-folder"><span aria-hidden="true">📁</span>
+                    <span>{projectName || repository?.split('/')[1] || (ja ? '作品フォルダ' : 'Project folder')}</span>
+                </strong>
             </li>
             <li className="twgit-connection-node" title={proxyOrigin}>
                 <span className="twgit-connection-node-caption">{ja ? '認証の中継' : 'Authentication relay'}</span>
@@ -53,13 +53,12 @@ export function ConnectionRoute({state, mode, repository, proxyOrigin, locale}: 
                 <strong>{mode === 'desktop' ? (ja ? 'Desktop ローカル' : 'Desktop local') : 'Cloudflare'}</strong>
             </li>
             <li className="twgit-connection-node">
-                <span className="twgit-connection-node-caption">{ja ? '接続先' : 'Destination'}</span>
+                <span className="twgit-connection-node-caption">{ja ? 'GitHubリポジトリ' : 'GitHub repository'}</span>
                 <div className="twgit-connection-node-icon"><RouteIcon name="cloud"/></div>
-                <strong>GitHub</strong>
-                {repository && <a className="twgit-connection-repository" href={`https://github.com/${repository}`}
+                {repository ? <a className="twgit-connection-repository" href={`https://github.com/${repository}`}
                     target="_blank" rel="noopener noreferrer">
                     <PanelIcon name="repository"/><span>{repository}</span>
-                </a>}
+                </a> : <strong>{ja ? '未設定' : 'Not configured'}</strong>}
             </li>
         </ol>
     </div>;
