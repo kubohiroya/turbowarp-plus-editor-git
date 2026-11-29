@@ -153,33 +153,40 @@ export function CommitFileSections({locale, project, other}: {
 
 /** The change list arranged by the project's stage, sprites and elements, followed by the remaining files. */
 export function ProjectChangeListView({changes, selected, selectedFile, locale, busy, onSelect, onSelectFile,
-    renderOtherFile, fileList, fileListOpen, setFileListOpen, commitSelection, accordion = false}: {
+    renderOtherFile, fileList, fileListOpen, setFileListOpen, commitSelection, accordion = false, filterPaths}: {
     changes: ProjectChanges; selected: string | null; selectedFile?: ChangedFile | null; locale: string; busy: boolean;
     onSelect(key: string): void; onSelectFile(file: ChangedFile): void; fileList: React.ReactNode;
     fileListOpen: boolean; setFileListOpen(open: boolean): void;
     renderOtherFile?(file: ChangedFile): React.ReactNode;
     commitSelection?: CommitSelection; accordion?: boolean;
+    filterPaths?: ReadonlySet<string>;
 }) {
     const labels = projectChangeLabels(locale);
     const gitLabels = labelsFor(locale);
     const {list, loadAsset} = changes;
+    const matches = (file: ChangedFile) => !filterPaths || filterPaths.has(file.path);
+    // Keep the original rows and their complete file sets for selection and diff actions.
+    const targets = filterPaths ? list.targets.map(target => ({...target,
+        elements: target.elements.filter(element => element.files.some(matches))})).filter(target => target.elements.length) : list.targets;
+    const projectElements = filterPaths ? list.project.filter(element => element.files.some(matches)) : list.project;
+    const otherFiles = filterPaths ? list.other.filter(matches) : list.other;
     const project = <>
-        {list.targets.map(target => <section key={target.key}>
+        {targets.map(target => <section key={target.key}>
             <TargetHeading target={target} labels={labels} loadAsset={loadAsset}/>
             <ul>{target.elements.map(element => <ElementRow key={element.key} element={element} target={target} labels={labels}
                 locale={locale} loadAsset={loadAsset} selected={selected === element.key} busy={busy} onSelect={() => onSelect(element.key)}
                 commitSelection={commitSelection}/>)}</ul>
         </section>)}
-        {list.project.length > 0 && <section>
+        {projectElements.length > 0 && <section>
             <h4 className="twgit-element-target"><span>{labels.project}</span></h4>
-            <ul>{list.project.map(element => <ElementRow key={element.key} element={element} target={null} labels={labels}
+            <ul>{projectElements.map(element => <ElementRow key={element.key} element={element} target={null} labels={labels}
                 locale={locale} loadAsset={loadAsset} selected={selected === element.key} busy={busy} onSelect={() => onSelect(element.key)}
                 commitSelection={commitSelection}/>)}</ul>
         </section>}
     </>;
-    const other = list.other.length > 0 && <section>
+    const other = otherFiles.length > 0 && <section>
             {!accordion && <h4 className="twgit-element-target"><span>{labels.other}</span></h4>}
-            <ul className={renderOtherFile ? 'twgit-file-state-list' : undefined}>{list.other.map(file =>
+            <ul className={renderOtherFile ? 'twgit-file-state-list' : undefined}>{otherFiles.map(file =>
                 renderOtherFile ? renderOtherFile(file) : <li key={file.group + ':' + file.path}>
                 <button className="twgit-file twgit-file-entry" data-git-other={file.group} disabled={busy}
                     aria-pressed={selectedFile?.path === file.path && selectedFile.group === file.group} onClick={() => onSelectFile(file)}>
@@ -192,7 +199,7 @@ export function ProjectChangeListView({changes, selected, selectedFile, locale, 
             <summary>{labels.fileList}</summary>{fileList}</details>;
     return <section className="twgit-element-list" aria-label={labels.title}>
         {accordion ? <CommitFileSections locale={locale}
-            project={list.targets.length || list.project.length ? project : null} other={<>{other}{files}</>}/> :
+            project={targets.length || projectElements.length ? project : null} other={<>{other}{files}</>}/> :
             <>{project}{other}{files}</>}
     </section>;
 }

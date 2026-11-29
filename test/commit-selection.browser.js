@@ -434,3 +434,68 @@ test('the commit editor puts selection, diff and commit form in three columns an
     if (process.env.TWGIT_SCREENSHOTS)
         await page.screenshot({path: process.env.TWGIT_SCREENSHOTS + '/commit-three-columns-compact.png'});
 });
+
+test('the selected-files filter toggles without changing selection and commits only the displayed selected files', async t => {
+    const {page, panel} = await open(t, {locale: 'ja', displayName: '選択済みフィルターの検証作品'});
+    const workflow = panel.getByRole('list', {name: 'ローカル Git の表示'});
+    await workflow.getByRole('button', {name: 'コミット', exact: true}).click();
+    const left = panel.locator('.twgit-commit-changes');
+    const filter = left.getByRole('button', {name: '選択したファイルのみを表示', exact: true});
+    await expect(filter).toHaveAttribute('aria-pressed', 'false');
+    const offIcon = await filter.locator('path').getAttribute('d');
+    const heading = await left.getByRole('heading', {name: 'コミットするファイルの選択', exact: true}).boundingBox();
+    const icon = await filter.boundingBox();
+    assert.ok(icon.x >= heading.x + heading.width && Math.abs(icon.y - heading.y) < 10);
+    const before = await page.evaluate(() => inspectCommitSelection());
+    const message = panel.getByLabel('コミットメッセージ');
+    await message.fill('コードだけをコミット');
+    if (process.env.TWGIT_SCREENSHOTS) {
+        await mkdir(process.env.TWGIT_SCREENSHOTS, {recursive: true});
+        await page.screenshot({path: process.env.TWGIT_SCREENSHOTS + '/selected-files-filter-off.png'});
+    }
+    await filter.click();
+    await expect(filter).toHaveAttribute('aria-pressed', 'true');
+    assert.notEqual(await filter.locator('path').getAttribute('d'), offIcon);
+    await expect(left.getByRole('status')).toHaveText('選択したファイルはありません。');
+    await expect(left.getByRole('checkbox')).toHaveCount(0);
+    await filter.focus();await page.keyboard.press('Space');
+    await expect(filter).toHaveAttribute('aria-pressed', 'false');
+    const notes = left.getByRole('checkbox', {name: 'コミットに含める: notes.txt', exact: true});
+    await notes.check();await filter.click();
+    await expect(notes).toBeChecked();
+    await expect(left.locator('[data-git-element]')).toHaveCount(0);
+    await notes.click(); // Filtering removes the row before uncheck's postcondition could inspect it.
+    await expect(left.getByRole('status')).toHaveText('選択したファイルはありません。');
+    await filter.click();
+    const code = left.locator('[data-git-element="code"]').locator('..');
+    await code.getByRole('checkbox').check();await filter.click();
+    await expect(code.getByRole('checkbox')).toBeChecked();
+    await expect(notes).toHaveCount(0);
+    // Shared project.source.json remains selected, while its unselected asset stays out of the file list.
+    await expect(left.locator('[data-git-element="costumes"]').locator('..').getByRole('checkbox')).toHaveAttribute('aria-checked', 'mixed');
+    await left.locator('.twgit-file-list > summary').click();
+    await expect(left.locator('.twgit-file-list')).toContainText('project.source.json');
+    await expect(left.locator('.twgit-file-list')).not.toContainText('assets/new.svg');
+    await expect(message).toHaveValue('コードだけをコミット');
+    if (process.env.TWGIT_SCREENSHOTS) {
+        await mkdir(process.env.TWGIT_SCREENSHOTS, {recursive: true});
+        await page.screenshot({path: process.env.TWGIT_SCREENSHOTS + '/selected-files-filter-on.png'});
+    }
+    const afterFilter = await page.evaluate(() => inspectCommitSelection());
+    assert.equal(afterFilter.head, before.head);
+    assert.deepEqual(afterFilter.index, before.index);
+    assert.deepEqual(afterFilter.changes, before.changes);
+    await workflow.getByRole('button', {name: 'PRを作成', exact: true}).click();
+    await expect(panel.getByRole('button', {name: '選択したファイルのみを表示', exact: true})).toHaveCount(0);
+    await workflow.getByRole('button', {name: 'コミット', exact: true}).click();
+    await expect(filter).toHaveAttribute('aria-pressed', 'true');
+    await expect(code.getByRole('checkbox')).toBeChecked();
+    await panel.getByRole('button', {name: 'コミットの実行', exact: true}).click();
+    await expect(panel.locator('[data-git-snackbar]').getByRole('status')).toHaveText('コミット「コードだけをコミット」を履歴に追加しました。');
+    const committed = await page.evaluate(() => inspectCommitSelection());
+    assert.deepEqual(committed.committedPaths, ['project.source.json']);
+    await expect(left.getByRole('status')).toHaveText('選択したファイルはありません。');
+    await filter.click();
+    await expect(filter.locator('path')).toHaveAttribute('d', offIcon);
+    await expect(notes).not.toBeChecked();
+});

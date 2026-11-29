@@ -135,6 +135,10 @@
 .twgit-diff-actions .twgit-file-identity { font-size: 12px; }
 .twgit-diff-actions button { display: inline-flex; align-items: center; gap: 6px; }
 .twgit-selection-section { margin-block: 6px 10px; }
+.twgit-selection-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.twgit-selection-heading > h3 { min-width: 0; }
+.twgit-panel .twgit-selection-filter { display: inline-flex; align-items: center; justify-content: center;
+    flex: none; width: 30px; height: 30px; padding: 5px; }
 .twgit-selection-section > summary { padding: 6px; background: var(--twgit-tint); font-weight: 600; cursor: pointer; }
 .twgit-selection-section > section { margin-block: 6px 10px; }
 .twgit-file-identity, .twgit-file-heading,

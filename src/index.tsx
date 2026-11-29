@@ -328,6 +328,7 @@ function GitPanel({vm, document, host, controller}: {vm: object; document: Docum
         vm: vm as LocatorVM, openTargetCode: host.openTargetCode, getWorkspace: host.getWorkspace}) : undefined, [slot !== null, host, vm]);
     const [activeView, setActiveView] = useState<PanelView>('changes');
     const [timelinePreview, setTimelinePreview] = useState(false);
+    const [onlySelectedFiles, setOnlySelectedFiles] = useState(false);
     const [timelineShare, setTimelineShare] = useState(100 / 3);
     const [, updateConnection] = useState(0);
     const [connectionBusy, setConnectionBusy] = useState(false);
@@ -352,7 +353,7 @@ function GitPanel({vm, document, host, controller}: {vm: object; document: Docum
     useEffect(() => {
         if (!shown && state.notice) setState(previous => ({...previous, notice: undefined}));
     }, [shown, state.notice]);
-    useEffect(() => setTimelinePreview(false), [state.repository]);
+    useEffect(() => {setTimelinePreview(false); setOnlySelectedFiles(false);}, [state.repository]);
     useEffect(() => {
         if (timelinePreview && !state.busy && !state.commit) setTimelinePreview(false);
     }, [timelinePreview, state.busy, state.commit]);
@@ -1036,6 +1037,8 @@ function GitPanel({vm, document, host, controller}: {vm: object; document: Docum
         const change = pending.get(path);
         return change && !unsaved.has(path) ? [{path, oid: change.after}] : [];
     });
+    const filteredPaths = !commitView && onlySelectedFiles ? new Set(filesToCommit.map(file => file.path)) : undefined;
+    const visibleSavedFiles = filteredPaths ? savedFiles.filter(file => filteredPaths.has(file.path)) : savedFiles;
     const toggleCommitFiles = (selected: readonly string[], included: boolean) => {
         if (!state.repository || !snapshot?.branch) return;
         const paths = new Set(selectedPaths);
@@ -1095,7 +1098,7 @@ function GitPanel({vm, document, host, controller}: {vm: object; document: Docum
     const savedFileList = (files: readonly FileChange[]) =>
         <ul className="twgit-file-state-list">{files.map(savedFileRow)}</ul>;
     const otherPaths = new Set(projectList?.list.other.map(file => file.path));
-    const projectFiles = savedFiles.filter(change => !otherPaths.has(change.path));
+    const projectFiles = visibleSavedFiles.filter(change => !otherPaths.has(change.path));
     const fileDetails = commitView && commit ? <section>
         <h3>{labels.commit}: {changes.length}</h3>
         <ul>{changes.map(change => <li key={change.path}>
@@ -1114,6 +1117,7 @@ function GitPanel({vm, document, host, controller}: {vm: object; document: Docum
         {!changes.length && <p>{labels.clean}</p>}
     </div>;
     const projectChangeList = projectList && <ProjectChangeListView changes={projectList} accordion={!commitView}
+        filterPaths={filteredPaths}
         selected={selection ? element : null} selectedFile={selected} locale={locale} busy={state.busy}
         onSelect={openElement} onSelectFile={openFile} fileListOpen={fileListOpen} setFileListOpen={setFileListOpen}
         fileList={commitView ? fileDetails : projectFiles.length > 0 && savedFileList(projectFiles)}
@@ -1266,15 +1270,24 @@ function GitPanel({vm, document, host, controller}: {vm: object; document: Docum
                     <div className="twgit-content" data-commit-view={commitView ? undefined : ''}>
                 <aside className={commitView ? undefined : 'twgit-commit-changes'}>
                 {!commitView ? <>
-                    <h3 className="twgit-section-heading">{labels.selectCommitFiles}</h3>
+                    <div className="twgit-selection-heading">
+                        <h3 className="twgit-section-heading">{labels.selectCommitFiles}</h3>
+                        <button type="button" className="twgit-selection-filter" aria-label={labels.selectedFilesOnly}
+                            title={labels.selectedFilesOnly} aria-pressed={onlySelectedFiles} disabled={!writable}
+                            aria-controls={`${panelId}-commit-files`} onClick={() => setOnlySelectedFiles(value => !value)}>
+                            <PanelIcon name={onlySelectedFiles ? 'filter' : 'filterOff'}/>
+                        </button>
+                    </div>
+                    <div id={`${panelId}-commit-files`}>
                     {host.projectDirectory && state.project === null && state.defaultProject === null &&
                         <p>{labels.openProjectFromMenu}</p>}
-                    {snapshot && (savedFiles.length ? <>
+                    {snapshot && (filteredPaths && !visibleSavedFiles.length ? <p role="status">{labels.noSelectedFiles}</p> : savedFiles.length ? <>
                         {projectChangeList ?? <CommitFileSections locale={locale}
                             project={projectChanges === 'loading' ? <p role="status">{projectChangeLabels(locale).loading}</p> :
                                 projectChanges === 'unreadable' ? <p>{projectChangeLabels(locale).unreadable}</p> : null}
-                            other={savedFileList(savedFiles)}/>}
+                            other={savedFileList(visibleSavedFiles)}/>}
                     </> : <p>{labels.noFilesToCommit}</p>)}
+                    </div>
                 </> : activeView === 'changes' && timelinePreview ?
                     commit ? <CommitAccordion key={commit.oid} commit={commit.info} locale={locale} open>
                         <div className="twgit-timeline-preview-changes">{commitChanges}</div>
