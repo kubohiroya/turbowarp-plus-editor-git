@@ -18,6 +18,7 @@ import type {ProjectSourceReviewFile} from './project-source-review.js';
 import {pullRequestBranch} from './local-operations.js';
 import {createGitHubReviewApi, GitHubReviewError} from './github-review-api.js';
 import {PullRequestReviewComposer} from './review-composer.js';
+import {FileIdentity} from './file-presentation.js';
 import {reviewLabelsFor} from './messages.js';
 import {PanelIcon} from './panel-navigation.js';
 
@@ -27,6 +28,9 @@ const detailTabs = ['overview', 'commits', 'checks', 'changes'] as const;
 type DetailTab = typeof detailTabs[number];
 
 const en = {
+    conditions: 'Merge conditions and action', source: 'Source branch', target: 'Target branch',
+    connectMerge: 'Connect to GitHub to check merge conditions.', writeMerge: 'Write permission is required to merge.',
+    textDiffUnavailable: 'A text diff is unavailable for this file.', changesOnly: 'PR changes', noConflicts: 'No merge conflicts', writeReview: 'Write a review',
     details: 'Pull request details', overview: 'Overview', commits: 'Commits', checks: 'Checks',
     noDescription: 'No description was provided.', noCommits: 'This comparison contains no commits.',
     limitedCommits: 'The list is limited to 250 commits.', viewCommits: 'View commits on GitHub', viewChecks: 'View checks on GitHub',
@@ -58,6 +62,9 @@ const en = {
     openLocallyHint: 'Creates the local branch {branch} at this version, switches to it and opens the project, so it can be run. Unsaved edits and unrecorded changes stop it. Switch back from the branch menu.'
 };
 const ja: typeof en = {
+    conditions: 'マージ条件と実行', source: '送信元ブランチ', target: '取り込み先ブランチ',
+    connectMerge: 'マージ条件を確認するにはGitHubに接続してください。', writeMerge: 'マージするには書き込みの許可が必要です。',
+    textDiffUnavailable: 'このファイルのテキスト差分は表示できません。', changesOnly: 'PRの変更内容', noConflicts: '競合なし', writeReview: 'レビューを書く',
     details: 'PRの詳細', overview: '概要', commits: 'コミット', checks: 'チェック',
     noDescription: 'PR の説明はありません。', noCommits: '比較対象のコミットはありません。',
     limitedCommits: 'この一覧には最大 250 件を表示します。', viewCommits: 'GitHub でコミットを確認', viewChecks: 'GitHub でチェックを確認',
@@ -115,6 +122,8 @@ export interface PullRequestConnection {
     connected(): boolean;
     /** Whether the connection was made with the grant to send reviews; then a review can be sent through it. */
     reviewGranted?(): boolean;
+    /** Optional for older hosts; the merge endpoint remains authoritative. */
+    writeGranted?(): boolean;
 }
 
 type Result<T> = {data: T; error?: never} | {data?: never; error: string};
@@ -149,11 +158,12 @@ type Pull = {
 
 let nextDetailTabsId = 0;
 
-function PullRequests({name, remote, labels, locale, renderBlock, locateFor, openTabs, repository, connection, openLocally, publication}: {
-    name: string; remote?: string; labels: typeof en; locale: string; renderBlock: ProjectBlockRenderer;
+function PullRequests({name, remote, labels, locale, renderBlock, locateFor, openTabs, repository, connection, openLocally, publication, layout}: {
+    name: string; remote?: string; labels: typeof en; locale: string; renderBlock?: ProjectBlockRenderer;
     locateFor?(path: string, headSha: string): ProjectBlockLocator | undefined;
     openTabs?: OpenTabs; repository: Repository; connection?: PullRequestConnection; openLocally?: PullRequestOpenLocally;
     publication?: PullRequestMergePort;
+    layout: 'review' | 'merge';
 }) {
     const client = useMemo(() => createGitHubPullRequests(name), [name]);
     // Reviews go through the connection's proxy, which keeps the GitHub token.
@@ -177,6 +187,7 @@ function PullRequests({name, remote, labels, locale, renderBlock, locateFor, ope
     const [mergeStatus, setMergeStatus] = useState<{number: number; version: number; observation: PullRequestObservation}>();
     const [mergeError, setMergeError] = useState<{number: number; version: number}>();
     const mergeLabels = pullRequestMergeLabels(locale);
+    const mergeLayout = layout === 'merge';
     const refreshMerge = () => {
         fetched.current = undefined;
         setMergeVersion(version => version + 1);
@@ -334,12 +345,29 @@ function PullRequests({name, remote, labels, locale, renderBlock, locateFor, ope
         }, unavailable);
         return () => controller.abort();
     }, [remote, pr, publication, connected, mergeVersion]);
-    const observation = mergeStatus && mergeStatus.number === pr?.number && mergeStatus.version === mergeVersion &&
+    const observation = connected && mergeStatus && mergeStatus.number === pr?.number && mergeStatus.version === mergeVersion &&
         mergeStatus.observation.headOid === pr.head.sha && mergeStatus.observation.baseOid === pr.base.sha ?
         mergeStatus.observation : undefined;
+    const actionObservation = observation && pr?.state === 'draft' ? {...observation, mergeable: 'blocked' as const} :
+        observation && (pr?.state === 'closed' || pr?.state === 'merged') ? {...observation, state: pr.state} : observation;
+    const canWrite = connection?.writeGranted?.() !== false;
+    const refreshButton = <button type="button" className="twgit-panel-action" title={labels.refreshHint} aria-disabled={!detail}
+        onClick={() => {if (detail) refreshMerge();}}><PanelIcon name="refresh"/>{labels.refresh}</button>;
+    const mergeActions = <>
+        {!connected ? <p role="status">{labels.connectMerge}</p> : !publication?.mergeStatus ? <p role="status">{mergeLabels.unavailable}</p> :
+            !actionObservation ? <p role="status">{mergeError?.number === pr?.number && mergeError?.version === mergeVersion ?
+                mergeLabels.unavailable : labels.loading}</p> : remote &&
+                <PullRequestMerge key={pr!.number + ':' + mergeVersion} remote={remote} observation={actionObservation}
+                    publication={canWrite ? publication : undefined} locale={locale}/>}
+        {connected && !canWrite && <p>{labels.writeMerge}</p>}
+    </>;
     // A review is written and sent for contents read over the connection, when it was made with the review grant.
     const reviewing = !!pr?.git && !!reviewApi && !!connection?.connected() && !!connection.reviewGranted?.();
-    return <div className="twgit-content twgit-pr-content">
+    const itemStatus = (item: PullRequestListItem & {checks?: PullRequestObservation['checks']}) =>
+        mergeLayout && item.status === 'mergeable' && item.checks && item.checks !== 'passed' && item.checks !== 'absent' ? 'blocked' : item.status;
+    const reviewComposer = reviewing && reviewApi && pr && <PullRequestReviewComposer key={`${name}#${pr.number}`} api={reviewApi} name={`${name}#${pr.number}`}
+        number={pr.number} head={pr.head.sha} changedFiles={pr.files.map(file => file.path)} url={pr.url} locale={locale}/>;
+    return <div className={`twgit-content twgit-pr-content${mergeLayout ? ' twgit-pr-merge-layout' : ''}`}>
         <aside className="twgit-pr-picker" aria-label={labels.choose}>
             <h3>{labels.choose}</h3>
             {!list && <p role="status">{labels.loading}</p>}
@@ -347,18 +375,19 @@ function PullRequests({name, remote, labels, locale, renderBlock, locateFor, ope
             {listed && <>
                 {!listed.items.length && <p>{labels.empty}</p>}
                 {!!listed.items.length && <ul className="twgit-pr-list">{listed.items.map(item => <li key={item.number}>
-                    <button className="twgit-pr-option" type="button" data-status={item.status}
+                    <button className="twgit-pr-option" type="button" data-status={itemStatus(item)}
                         aria-pressed={selection?.number === item.number}
                         onClick={() => {
                             if (selection?.number === item.number) return;
-                            setActiveTab('overview');
+                            setActiveTab(mergeLayout ? 'changes' : 'overview');
                             setSelection({number: item.number, source: listed.source});
                         }}>
-                        <span className="twgit-pr-icon"><PullRequestIcon status={item.status}/></span>
+                        <span className="twgit-pr-icon"><PullRequestIcon status={itemStatus(item)}/></span>
                         <span className="twgit-pr-item">
                             <span className="twgit-pr-item-title"><strong>#{item.number}</strong> {item.title}</span>
-                            <span className="twgit-pr-item-status">{item.status === 'open' ? labels.mergeUnknown : labels[item.status]}</span>
-                            {item.checks && item.checks !== 'absent' && <span className="twgit-pr-item-status">{mergeLabels[item.checks]}</span>}
+                            <span className="twgit-pr-item-status">{itemStatus(item) === 'open' ? labels.mergeUnknown :
+                                mergeLayout && itemStatus(item) === 'mergeable' ? labels.noConflicts : labels[itemStatus(item)]}</span>
+                            {item.checks && item.checks !== 'absent' && <span className="twgit-pr-item-status" data-check-state={item.checks}>{mergeLabels[item.checks]}</span>}
                         </span>
                     </button>
                 </li>)}</ul>}
@@ -369,15 +398,12 @@ function PullRequests({name, remote, labels, locale, renderBlock, locateFor, ope
                 <button type="button" disabled={!listed?.more} onClick={() => setPage(page + 1)}>{labels.next}</button>
             </div>}
         </aside>
-        <main className="twgit-diff">
+        <main className="twgit-diff" aria-label={labels.changesOnly}>
             {!selection && <p>{labels.select}</p>}
             {selection && <header className="twgit-pr-heading">
                 {pr && <h2><a href={pr.url} target="_blank" rel="noreferrer">#{pr.number} {pr.title}</a></h2>}
                 <div className="twgit-pr-header-actions">
-                    <button type="button" className="twgit-panel-action" title={labels.refreshHint} aria-disabled={!detail}
-                        onClick={() => {if (detail) refreshMerge();}}>
-                        <PanelIcon name="refresh"/>{labels.refresh}
-                    </button>
+                    {!mergeLayout && refreshButton}
                     {pr && openTabs && <button type="button" className="twgit-open-pr-tabs" data-git-open-tabs=""
                         aria-label={labels.openTabs} title={labels.openTabs} onClick={() => openTabs(`${name}#${pr.number}@${pr.head.sha}`,
                         pr.files.flatMap(file => {
@@ -426,12 +452,7 @@ function PullRequests({name, remote, labels, locale, renderBlock, locateFor, ope
                 </div>
                 <div role="tabpanel" id={tabId + '-panel-overview'} aria-labelledby={tabId + '-overview'}
                     hidden={activeTab !== 'overview'} tabIndex={0}>
-                    {observation && remote && <PullRequestMerge key={pr.number + ':' + mergeVersion}
-                        remote={remote} observation={observation} publication={publication} locale={locale}/>}
-                    {mergeError?.number === pr.number && mergeError.version === mergeVersion && !observation &&
-                        <div className="twgit-merge-actions">
-                            <p role="status">{mergeLabels.unavailable}</p>
-                        </div>}
+                    {!mergeLayout && (observation || mergeError?.number === pr.number) && mergeActions}
                     <div className="twgit-pr-description">
                         <h3>{labels.overview}</h3>
                         <p>{pr.description || labels.noDescription}</p>
@@ -471,21 +492,37 @@ function PullRequests({name, remote, labels, locale, renderBlock, locateFor, ope
                 <div role="tabpanel" id={tabId + '-panel-changes'} aria-labelledby={tabId + '-changes'}
                     hidden={activeTab !== 'changes'} tabIndex={0}>
                     {pr.git && <p className="twgit-context" role="status">{labels.viaConnection}</p>}
-                    {pr.git && connection?.connected() && !connection.reviewGranted?.() &&
+                    {!mergeLayout && pr.git && connection?.connected() && !connection.reviewGranted?.() &&
                         <p className="twgit-context" role="status">{reviewLabelsFor(locale).needsGrant}</p>}
-                    <ProjectSourceReview showFileCount={false} files={locateFor ? pr.files.map(file => 'patch' in file ? {...file, locateBlock: locateFor(file.path, pr.head.sha)} : file) : pr.files}
+                    {renderBlock ? <ProjectSourceReview showFileCount={false} files={locateFor ? pr.files.map(file => 'patch' in file ? {...file, locateBlock: locateFor(file.path, pr.head.sha)} : file) : pr.files}
                         renderBlock={renderBlock} locale={locale} rememberAs={`${name}#${pr.number}`}
-                        commentAs={reviewing ? `${name}#${pr.number}` : undefined}/>
-                    {reviewing && reviewApi && <PullRequestReviewComposer key={`${name}#${pr.number}`} api={reviewApi} name={`${name}#${pr.number}`}
-                        number={pr.number} head={pr.head.sha} changedFiles={pr.files.map(file => file.path)} url={pr.url} locale={locale}/>}
+                        commentAs={reviewing ? `${name}#${pr.number}` : undefined}/> :
+                        <div className="twgit-merge-text-files">{pr.files.map(file => <section key={file.path}>
+                            <h3><FileIdentity path={file.path}/></h3>
+                            {'patch' in file ? <pre>{file.patch}</pre> : <p>{labels.textDiffUnavailable}</p>}
+                        </section>)}</div>}
+                    {reviewComposer && (mergeLayout ? <details><summary>{labels.writeReview}</summary>{reviewComposer}</details> : reviewComposer)}
                 </div>
             </>}
         </main>
+        {mergeLayout && <aside className="twgit-pr-merge-actions" aria-label={labels.conditions}>
+            <h3>{labels.conditions}</h3>
+            {!selection ? <p>{labels.select}</p> : !pr ? <p role="status">{detail?.error ?? labels.loading}</p> : <>
+                <p><a href={pr.url} target="_blank" rel="noreferrer">#{pr.number} {pr.title}</a></p>
+                {pr.state && <p>{labels[pr.state]}</p>}
+                <dl className="twgit-merge-targets">
+                    <div><dt>{labels.source}</dt><dd><code>{pr.head.ref}</code><small title={pr.head.sha}>{pr.head.sha.slice(0, 12)}</small></dd></div>
+                    <div><dt>{labels.target}</dt><dd><code>{pr.base.ref ?? '—'}</code><small title={pr.base.sha}>{pr.base.sha.slice(0, 12)}</small></dd></div>
+                </dl>
+                {mergeActions}
+                {refreshButton}
+            </>}
+        </aside>}
     </div>;
 }
 
-export function PullRequestReviewPanel({repository, locale, renderBlock, locateFor, openTabs, connection, openLocally, publication}: {
-    repository: Repository; locale: string; renderBlock: ProjectBlockRenderer;
+export function PullRequestReviewPanel({repository, locale, renderBlock, locateFor, openTabs, connection, openLocally, publication, layout = 'review'}: {
+    repository: Repository; locale: string; renderBlock?: ProjectBlockRenderer; layout?: 'review' | 'merge';
     /**
      * While connected, pull request contents are fetched over Git Smart HTTP (`refs/pull/<number>/head`) and compared
      * from local Git objects, so private repositories can be reviewed. Without it, the public GitHub API is read.
@@ -516,5 +553,5 @@ export function PullRequestReviewPanel({repository, locale, renderBlock, locateF
     if (origin?.repository !== repository) return <p role="status" className="twgit-context">{labels.loading}</p>;
     if (!origin.name) return <p className="twgit-context" role="status">{origin.failed ? labels.failed : labels.noOrigin}</p>;
     return <PullRequests key={origin.name} name={origin.name} remote={origin.remote} labels={labels} locale={locale} renderBlock={renderBlock} locateFor={locateFor} openTabs={openTabs}
-        repository={repository} connection={connection} openLocally={openLocally} publication={publication}/>;
+        repository={repository} connection={connection} openLocally={openLocally} publication={publication} layout={layout}/>;
 }

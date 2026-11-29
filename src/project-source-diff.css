@@ -144,6 +144,7 @@ body.twgit-review-window { margin: 0; padding: 16px; color: CanvasText; backgrou
 .twgit-pr-item-title { font-weight: 600; overflow-wrap: anywhere; }
 .twgit-pr-item-title strong { color: var(--pr-color); white-space: nowrap; font-variant-numeric: tabular-nums; }
 .twgit-pr-item-status { color: var(--pr-color); font-size: 12px; }
+.twgit-pr-item-status[data-check-state="failed"] { color: light-dark(#a92a3c, #ffa5b1); }
 @container (max-width: 530px) {
     .twgit-pr-content > .twgit-pr-picker { grid-column: 1 / -1; max-height: 38dvh; min-height: 0;
         border-inline-end: 0; border-bottom: 1px solid color-mix(in srgb, CanvasText 20%, Canvas); }
@@ -160,6 +161,30 @@ body.twgit-review-window { margin: 0; padding: 16px; color: CanvasText; backgrou
 .twgit-panel .twgit-pr-tabs button { border: 0; border-radius: 0; padding: 8px 10px; border-bottom: 2px solid transparent; }
 .twgit-panel .twgit-pr-tabs button[aria-selected="true"] { border-bottom-color: var(--twgit-accent); font-weight: 650; }
 .twgit-pr-tabs span { margin-inline-start: 5px; border-radius: 1em; padding: 1px 7px; background: color-mix(in srgb, CanvasText 9%, Canvas); }
+.twgit-pr-content.twgit-pr-merge-layout { display: grid; grid-template-columns: minmax(200px, 25%) minmax(0, 1fr) minmax(240px, 26%);
+    grid-template-areas: "picker inspection action"; grid-template-rows: minmax(0, 1fr); min-height: 260px; overflow: hidden; }
+.twgit-pr-content.twgit-pr-merge-layout > .twgit-pr-picker { grid-area: picker; grid-column: auto; min-width: 0; max-height: none; }
+.twgit-pr-content.twgit-pr-merge-layout > .twgit-diff { grid-area: inspection; grid-column: auto; min-width: 0; }
+.twgit-pr-merge-actions { grid-area: action; min-width: 0; min-height: 0; overflow: auto; padding: 12px 14px;
+    border-inline-start: 1px solid var(--twgit-border); }
+.twgit-pr-merge-actions p, .twgit-pr-merge-actions a, .twgit-pr-merge-actions code { overflow-wrap: anywhere; }
+.twgit-merge-targets { margin-block: 8px; }
+.twgit-merge-targets > div + div { margin-top: 6px; }
+.twgit-merge-targets dt { font-weight: 600; }
+.twgit-merge-targets dd { margin: 0; }
+.twgit-merge-targets small { display: block; font-size: 11px; }
+.twgit-pr-merge-actions .twgit-merge-summary { gap: 8px; }
+.twgit-panel .twgit-pr-merge-actions button.twgit-merge-submit { min-height: 42px; width: 100%; text-align: center; }
+.twgit-merge-text-files pre { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12px; }
+@container (max-width: 850px) {
+    .twgit-pr-content.twgit-pr-merge-layout { grid-template-columns: minmax(180px, 35%) minmax(0, 1fr);
+        grid-template-areas: "picker inspection" "action action"; grid-template-rows: minmax(0, 1fr) minmax(120px, 45%); }
+    .twgit-pr-merge-actions { border-inline-start: 0; border-top: 1px solid var(--twgit-border); }
+}
+@container (max-width: 450px) {
+    .twgit-pr-content.twgit-pr-merge-layout { grid-template-columns: minmax(0, 1fr); grid-template-areas: "picker" "inspection" "action";
+        grid-template-rows: minmax(60px, 1fr) minmax(80px, 2fr) minmax(120px, 45%); }
+}
 .twgit-pr-description { border: 1px solid var(--twgit-border); border-radius: 6px; padding: 12px; }
 .twgit-pr-description h3 { margin: 0 0 8px; }
 .twgit-pr-description p { white-space: pre-wrap; overflow-wrap: anywhere; margin: 0; }

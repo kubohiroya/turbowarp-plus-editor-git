@@ -748,3 +748,32 @@ test('PR creation blocks unsent source commits, refreshes after sending and rech
     await expect(prepare).toBeDisabled();
     await expect(form).toContainText('書き込みを許可してGitHubに接続してください');
 });
+
+test('merge step shares the timeline and splitter, and history selection opens a read-only commit preview', async t => {
+    const {page, panel} = await open(t, {locale: 'ja', displayName: 'マージ画面の共通履歴検証'});
+    const workflow = panel.getByRole('list', {name: 'ローカル Git の表示'});
+    await workflow.getByRole('button', {name: 'コミット', exact: true}).click();
+    const timeline = panel.getByRole('region', {name: 'コミット履歴のタイムライン', exact: true});
+    await expect(timeline.locator('[data-timeline-oid]')).toHaveCount(1);
+    await timeline.getByRole('button', {name: '拡大', exact: true}).click();
+    const splitter = panel.getByRole('separator');
+    await splitter.focus();await page.keyboard.press('ArrowDown');
+    const ratio = await splitter.getAttribute('aria-valuenow');
+    const before = await page.evaluate(() => inspectCommitSelection());
+    await workflow.getByRole('button', {name: 'マージ', exact: true}).click();
+    const region = panel.getByRole('region', {name: 'マージ', exact: true});
+    await expect(timeline.locator('output')).toHaveText('125%');
+    await expect(splitter).toHaveAttribute('aria-valuenow', ratio);
+    await expect(region.getByRole('complementary', {name: 'PR一覧', exact: true})).toBeVisible();
+    await expect(region.getByRole('complementary', {name: 'マージ条件と実行', exact: true})).toBeVisible();
+    await expect(region.getByRole('button', {name: 'スカッシュしてマージ', exact: true})).toHaveCount(0);
+    if (process.env.TWGIT_SCREENSHOTS) {
+        await mkdir(process.env.TWGIT_SCREENSHOTS, {recursive: true});
+        await page.screenshot({path: process.env.TWGIT_SCREENSHOTS + '/merge-common-timeline.png'});
+    }
+    await timeline.locator('[data-timeline-oid]').first().click();
+    await expect(workflow.locator('[aria-current="step"]')).toContainText('コミット');
+    await expect(panel.locator('.twgit-timeline-preview-changes')).toBeVisible();
+    const after = await page.evaluate(() => inspectCommitSelection());
+    assert.equal(after.head, before.head);assert.deepEqual(after.index, before.index);assert.deepEqual(after.changes, before.changes);
+});

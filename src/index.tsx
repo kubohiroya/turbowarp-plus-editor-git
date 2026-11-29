@@ -758,7 +758,7 @@ function GitPanel({vm, document, host, controller}: {vm: object; document: Docum
         const settings = host.connectionSettings;
         const getSession = settings?.getSession;
         return getSession ? {getSession, connected: () => settings.getView().state.status === 'connected',
-            reviewGranted: () => settings.getView().review === true} : undefined;
+            reviewGranted: () => settings.getView().review === true, writeGranted: () => settings.getView().write === true} : undefined;
     }, [host]);
     const [message, setMessage] = useState('');
     const [recentCommit, setRecentCommit] = useState<{repository: Repository; oid: string} | null>(null);
@@ -1279,25 +1279,20 @@ function GitPanel({vm, document, host, controller}: {vm: object; document: Docum
             {state.busy && <p className="twgit-status" role="status">{labels.loading}</p>}
             {panelViews.map(section => <div key={section} className="twgit-workflow-view" role="region"
                 id={`${panelId}-view-${section}`} aria-labelledby={`${panelId}-step-${section}`}
-                style={section === 'changes' || section === 'sync' || section === 'history' ? {'--twgit-timeline-share': timelineShare / 100} as React.CSSProperties : undefined}
+                style={section !== 'save' ? {'--twgit-timeline-share': timelineShare / 100} as React.CSSProperties : undefined}
                 hidden={activeView !== section}>
                 {activeView === section && !state.repository &&
                     <p className="twgit-status">{host.openFolder ? labels.setupFolder : labels.empty}</p>}
-                {section === 'github' && activeView === section && state.repository && host.renderReviewBlock &&
-                        <PullRequestReviewPanel repository={state.repository} locale={locale} renderBlock={host.renderReviewBlock}
-                            locateFor={reviewLocator} openTabs={openTabs} connection={pullRequestConnection}
-                            publication={publication}
-                            openLocally={branching ? {open: openPullRequest, busy: state.busy} : undefined}/>}
                 {section === 'save' && activeView === section && snapshot && state.repository &&
                     <SaveFilesView repository={state.repository} snapshot={snapshot} project={state.project}
                         unsavedPaths={unsavedPaths} paths={filesToSave} busy={state.busy} locale={locale} labels={labels}
                         readUnsaved={host.readUnsavedProjectFile} renderBlock={host.renderReviewBlock}
                         onSave={host.saveProjectFiles ? saveFiles : undefined}/>}
-                {(section === 'changes' || section === 'sync' || section === 'history') && activeView === section && state.repository && <CommitTimeline
+                {section !== 'save' && activeView === section && state.repository && <CommitTimeline
                     id={`${panelId}-timeline`}
                     publication={commitPublication?.repository === state.repository && commitPublication.snapshot === snapshot &&
                         commitPublication.commits === history.commits ? commitPublication.value : undefined}
-                    commits={graphCommits} head={snapshot?.head ?? null} selected={section === 'sync' ? sendSelection : section === 'history' ? prSelection : timelinePreview ? commit?.oid ?? null : null}
+                    commits={graphCommits} head={snapshot?.head ?? null} selected={section === 'sync' ? sendSelection : section === 'history' ? prSelection : section === 'github' ? null : timelinePreview ? commit?.oid ?? null : null}
                     zoom={timelineZoom} onZoomChange={setTimelineZoom}
                     showWorkingButton={section === 'changes'}
                     remoteControls={host.connectionSettings && <ReceiveControls {...transferControls}/>}
@@ -1307,11 +1302,16 @@ function GitPanel({vm, document, host, controller}: {vm: object; document: Docum
                     onSelect={oid => {
                         if (section === 'sync') {setSendSelection(oid); return;}
                         if (section === 'history') {setPrSelection(oid); return;}
+                        if (section === 'github') setActiveView('changes');
                         setTimelinePreview(true);
                         void selectCommit(oid, {repository: state.repository!, refresh: false, preview: true});
                     }}/>}
-                {(section === 'changes' || section === 'sync' || section === 'history') && activeView === section && state.repository &&
+                {section !== 'save' && activeView === section && state.repository &&
                     <CommitSplitter value={timelineShare} onChange={setTimelineShare} locale={locale} controls={`${panelId}-timeline`}/>}
+                {section === 'github' && activeView === section && state.repository &&
+                    <PullRequestReviewPanel repository={state.repository} locale={locale} renderBlock={host.renderReviewBlock} layout="merge"
+                        locateFor={reviewLocator} openTabs={openTabs} connection={pullRequestConnection} publication={publication}
+                        openLocally={branching ? {open: openPullRequest, busy: state.busy} : undefined}/>}
                 {section === 'sync' && activeView === section && state.repository && snapshot &&
                     <GitHubSendPanel {...transferControls} repository={state.repository} snapshot={snapshot}
                         selected={sendSelection} onSelect={setSendSelection} onCreatePR={() => {setPrOpened(true);setActiveView('history');}}

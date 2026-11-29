@@ -72,6 +72,8 @@ globalThis.mountCommitSelection = async ({locale = 'ja', writable = true, sync =
     const nativeFetch = globalThis.fetch;
     const packet = text => (new TextEncoder().encode(text).length + 4).toString(16).padStart(4, '0') + text;
     globalThis.fetch = (url, init) => {
+        if (new URL(url).origin === 'https://api.github.com')
+            return Promise.resolve(Response.json([], {status: new URL(url).pathname.endsWith('/pulls') ? 200 : 404}));
         if (new URL(url).origin !== 'https://commit-log.fixture') return nativeFetch(url, init);
         publicationCalls.push(['read-refs', String(url)]);
         return Promise.resolve(new Response(packet('# service=git-upload-pack\n') + '0000' +
