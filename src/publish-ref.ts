@@ -16,33 +16,45 @@ export interface PublicationRepository {
 
 export interface PublicationBase {name: string; oid: string}
 
+async function loadPublicationBase(root: FileSystemDirectoryHandle, base: PublicationBase, getSession: GetRemoteSession, guard: () => void) {
+    const transaction = createMutationFs(root, false);
+    const options = {fs: transaction.fs, dir: '/', gitdir: '/.git', cache: {}};
+    try {
+        await git.readCommit({...options, oid: base.oid});
+    } catch (error) {
+        if (errorCode(error) !== 'NotFoundError') throw error;
+        const remote = await git.getConfig({...options, path: 'remote.origin.url'});
+        if (!remote) throw new GitPanelError('session');
+        const session = await getSession(remote, false);
+        if (!session) throw new GitPanelError('session');
+        const transport = createGitSmartHttp({remote, connection: session.connection, getSession: () => getSession(remote, false)});
+        const ref = 'refs/heads/' + base.name;
+        const fetched = await git.fetch({...options, ...transport, remote: 'origin', ref, remoteRef: ref, tags: false});
+        if (fetched.fetchHead !== base.oid) throw new GitPanelError('changed');
+        await transaction.commit(guard, true);
+    }
+    return options;
+}
+
+/** Fetch a missing base object without updating HEAD, the index or branch refs. */
+export async function ensurePublicationBase(root: FileSystemDirectoryHandle, base: PublicationBase,
+    getSession: GetRemoteSession, guard: () => void) {
+    const execute = async () => {guard(); await loadPublicationBase(root, base, getSession, guard); guard();};
+    return globalThis.navigator?.locks ? navigator.locks.request('tw-plus-git-mutation', execute) : execute();
+}
+
 /** Read the local branch's first-parent commits outside the chosen remote base. */
 export async function publicationCommits(root: FileSystemDirectoryHandle, head: string, base: PublicationBase,
     getSession: GetRemoteSession, guard: () => void): Promise<Commit[]> {
     const execute = async () => {
-        const transaction = createMutationFs(root, false);
-        const options = {fs: transaction.fs, dir: '/', gitdir: '/.git', cache: {}};
-        try {
-            await git.readCommit({...options, oid: base.oid});
-        } catch (error) {
-            if (errorCode(error) !== 'NotFoundError') throw error;
-            const remote = await git.getConfig({...options, path: 'remote.origin.url'});
-            if (!remote) throw new GitPanelError('session');
-            const session = await getSession(remote, false);
-            if (!session) throw new GitPanelError('session');
-            const transport = createGitSmartHttp({remote, connection: session.connection, getSession: () => getSession(remote, false)});
-            const ref = 'refs/heads/' + base.name;
-            const fetched = await git.fetch({...options, ...transport, remote: 'origin', ref, remoteRef: ref, tags: false});
-            if (fetched.fetchHead !== base.oid) throw new GitPanelError('changed');
-            await transaction.commit(guard, true);
-        }
+        const options = await loadPublicationBase(root, base, getSession, guard);
         if (head === base.oid) return [];
         const commits: Commit[] = [];
         for (let oid = head; oid !== base.oid;) {
             guard();
             if (await git.isDescendent({...options, oid: base.oid, ancestor: oid})) break;
             const {commit} = await git.readCommit({...options, oid});
-            if (commit.parent.length === 1) commits.push({oid, message: commit.message.split('\n')[0],
+            if (commit.parent.length === 1) commits.push({oid, message: commit.message.split('\n')[0], fullMessage: commit.message,
                 author: commit.author.name, timestamp: commit.author.timestamp});
             if (!commit.parent.length) break;
             oid = commit.parent[0];

@@ -1,5 +1,11 @@
+import React from 'react';
+import {render} from 'react-dom';
+import {PullRequestCreation} from '../src/pull-request-creation.tsx';
+import {CommitAccordion} from '../src/commit-log.tsx';
 import {Buffer} from 'buffer';
-import {mountGitPanel} from '../dist/index.js';
+import * as git from 'isomorphic-git';
+import {createMutationFs} from '../src/mutation-fs.ts';
+import {mountGitPanel, renderHistoryView} from '../dist/index.js';
 import {prepareInitialRepository} from '../dist/initial-commit.js';
 import {openRepository} from '../dist/repository.js';
 import style from '../dist/style.css';
@@ -16,7 +22,7 @@ const before = {targets: [{...target, isStage: true, name: 'Stage'}, {...target,
         move: {opcode: 'motion_movesteps', next: null, parent: 'flag', inputs: {STEPS: [1, [4, '10']]}, fields: {}, shadow: false, topLevel: false}
     }}]};
 
-globalThis.mountCommitSelection = async ({locale = 'ja', writable = true, sync = false, displayName} = {}) => {
+globalThis.mountCommitSelection = async ({locale = 'ja', writable = true, sync = false, displayName, sideHistory = false, pr = false} = {}) => {
     document.head.append(Object.assign(document.createElement('style'), {textContent: style}));
     const storage = await navigator.storage.getDirectory();
     const root = await storage.getDirectoryHandle(crypto.randomUUID(), {create: true});
@@ -52,21 +58,156 @@ globalThis.mountCommitSelection = async ({locale = 'ja', writable = true, sync =
     const initialIndex = Array.from(new Uint8Array(await read('.git/index')));
     const repository = await openRepository(root);
     const initialHead = (await repository.read('')).head;
+    let connection = {status: 'connected', write: true};
+    globalThis.remoteCalls = [];
     globalThis.setRepositoryDisplayName = name => {displayName = name;};
-    const panel = mountGitPanel({vm: {}, document, host: {
+    let prMode = pr;
+    const prState = {source: initialHead, base: initialHead, capability: true};
+    globalThis.publicationCalls = [];
+    const publicationProgress = {job: null, running: false};
+    const publicationListeners = new Set();
+    const advertised = () => [{name: 'main', oid: prState.base}, {name: 'feature', oid: prState.source}, {name: 'release', oid: initialHead}];
+    const publicationSession = async () => ({connection: {mode: 'cloudflare', proxyOrigin: 'https://commit-log.fixture'},
+        bearer: 'fixture-read', expiresAt: Date.now() + 600_000});
+    const nativeFetch = globalThis.fetch;
+    const packet = text => (new TextEncoder().encode(text).length + 4).toString(16).padStart(4, '0') + text;
+    globalThis.fetch = (url, init) => {
+        if (new URL(url).origin === 'https://api.github.com')
+            return Promise.resolve(Response.json([], {status: new URL(url).pathname.endsWith('/pulls') ? 200 : 404}));
+        if (new URL(url).origin !== 'https://commit-log.fixture') return nativeFetch(url, init);
+        publicationCalls.push(['read-refs', String(url)]);
+        return Promise.resolve(new Response(packet('# service=git-upload-pack\n') + '0000' +
+            packet(prState.base + ' HEAD\0multi_ack symref=HEAD:refs/heads/main\n') +
+            advertised().map(branch => packet(branch.oid + ' refs/heads/' + branch.name + '\n')).join('') + '0000',
+            {headers: {'content-type': 'application/x-git-upload-pack-advertisement'}}));
+    };
+    const publication = {prepare: async options => {
+        options.guard();publicationCalls.push(['prepare', options.commit.commitOid, options.commit.message]);
+        return {remote: 'https://github.com/example/commit-selection.git', defaultBranch: 'main', branches: advertised(),
+            head: 'tw-plus/pr-fixture', capabilities: prState.capability ? ['pulls-write'] : [],
+            progress: () => publicationProgress, subscribe(listener) {publicationListeners.add(listener);return () => publicationListeners.delete(listener);},
+            async submit(draft, current) {
+                if (!current()) throw new Error('changed');
+                publicationCalls.push(['submit', draft]);publicationProgress.job = {status: 'done', pullNumber: 7};
+                for (const listener of publicationListeners) listener();return true;
+            }, resume() {publicationCalls.push(['resume']);}};
+    }};
+    const switchToFeature = async () => {
+        const {head} = await repository.read('');
+        await write('.git/refs/heads/feature', encode(head + '\n'));
+        await write('.git/refs/heads/main', encode(initialHead + '\n'));
+        await write('.git/HEAD', encode('ref: refs/heads/feature\n'));
+        return head;
+    };
+    if (pr) await switchToFeature();
+    const vm = {};
+    const panel = mountGitPanel({vm, document, host: {
         openProject: async () => 'cancelled', isProjectDirty: () => false, isProjectRunning: () => false,
         repositoryName: async () => displayName,
         openPanel(request) {globalThis.gitTabIcon = request.icon; return false;},
         ...sync ? {connectionSettings: {
-            modes: ['cloudflare'], getView: () => ({mode: 'cloudflare', write: true,
-                state: {status: 'connected', account: {login: 'fixture'}}}),
-            getSession: async () => null, select: async () => {}, connect: async () => {},
+            modes: ['cloudflare'], getView: () => ({mode: 'cloudflare', write: connection.write,
+                state: {status: connection.status, account: {login: 'fixture'}}}),
+            getSession: async (remote, write) => {remoteCalls.push({remote, write}); return prMode ? publicationSession() : null;}, select: async () => {}, connect: async () => {},
             disconnect: async () => {}, refresh: async () => {}
         }} : {},
+        ...pr ? {pullRequestPublication: () => publication} : {},
         ...writable ? {localWrite: {}} : {}
     }});
     await panel.selectRepository(root, root);
-    panel.open(locale);
+    if (sideHistory) {
+        const side = document.createElement('aside');
+        side.id = 'external-history';
+        side.style.cssText = 'width:280px;height:420px;overflow:auto;border:1px solid GrayText;position:relative';
+        document.body.append(side);
+        globalThis.renderSideHistory = (query = '') => render(renderHistoryView(React.createElement, {vm, locale, query}), side);
+        renderSideHistory();
+        globalThis.populateSideHistory = async (count = 60) => {
+            const transaction = createMutationFs(root, false);
+            const options = {fs: transaction.fs, dir: '/', gitdir: '/.git'};
+            let head = (await repository.read('')).head;
+            const {commit} = await git.readCommit({...options, oid: head});
+            for (let index = 1; index <= count; index++) {
+                const author = {name: 'Fixture', email: 'fixture@example.invalid', timestamp: 1_700_000_000 + index * 60, timezoneOffset: 0};
+                head = await git.writeCommit({...options, commit: {tree: commit.tree, parent: [head], author, committer: author,
+                    message: `履歴ズーム ${index}\n\n全文ログ ${index}\n`}});
+            }
+            await git.writeRef({...options, ref: 'refs/heads/main', value: head, force: true});
+            await transaction.commit(() => {});
+            await panel.refresh();
+        };
+    } else panel.open(locale);
+    // Simulate a successful fetch/push observation in the disposable local fixture; no GitHub request is sent.
+    globalThis.observeRemoteCommit = async ({oid = initialHead, repository = 'example/commit-selection'} = {}) => {
+        await write('.git/refs/remotes/origin/main', encode(oid + '\n'));
+        await write('.git/tw-plus-remote-check.json', encode(JSON.stringify({version: 1, repository,
+            ref: 'refs/remotes/origin/main', oid, checkedAt: Date.parse('2026-11-29T08:00:00Z')})));
+        await panel.refresh();
+    };
+    globalThis.configureSendPreview = async ({kind = 'same', clean = false, connected = true, write: allowWrite = true} = {}) => {
+        connection = {status: connected ? 'connected' : 'disconnected', write: allowWrite};
+        const {head} = await repository.read('');
+        let remoteHead = head;
+        if (kind === 'ahead') remoteHead = initialHead;
+        if (kind === 'behind' || kind === 'diverged') {
+            const transaction = createMutationFs(root, false);
+            const options = {fs: transaction.fs, dir: '/', gitdir: '/.git'};
+            const parent = kind === 'diverged' ? initialHead : head;
+            const {commit} = await git.readCommit({...options, oid: parent});
+            const author = {name: 'Remote fixture', email: 'fixture@example.invalid', timestamp: 1_800_000_000, timezoneOffset: 0};
+            remoteHead = await git.writeCommit({...options, commit: {tree: commit.tree, parent: [parent], author, committer: author,
+                message: 'GitHub側の追加コミット\n'}});
+            await transaction.commit(() => {});
+        }
+        if (clean) {
+            const transaction = createMutationFs(root, true);
+            await git.checkout({fs: transaction.fs, dir: '/', gitdir: '/.git', ref: 'main', force: true});
+            await transaction.commit(() => {});
+            const assets = await root.getDirectoryHandle('assets');
+            try {await assets.removeEntry('new.svg');} catch {}
+        }
+        if (kind === 'unknown') {
+            try {
+                let folder = root;
+                for (const part of ['.git', 'refs', 'remotes', 'origin']) folder = await folder.getDirectoryHandle(part);
+                await folder.removeEntry('main');
+            } catch {}
+        } else {
+            await write('.git/refs/remotes/origin/main', encode(remoteHead + '\n'));
+            await write('.git/tw-plus-remote-check.json', encode(JSON.stringify({version: 1, repository: 'example/commit-selection',
+                ref: 'refs/remotes/origin/main', oid: remoteHead, checkedAt: Date.UTC(2026, 10, 29, 8)}) + '\n'));
+        }
+        await panel.refresh();
+    };
+    globalThis.configurePRFixture = async ({published = true, base = initialHead, capability = true} = {}) => {
+        const {head} = await repository.read('');
+        prState.source = published ? head : initialHead;prState.base = base;prState.capability = capability;
+        await write('.git/refs/remotes/origin/feature', encode(prState.source + '\n'));
+        await write('.git/tw-plus-remote-check.json', encode(JSON.stringify({version: 1, repository: 'example/commit-selection',
+            ref: 'refs/remotes/origin/feature', oid: prState.source, checkedAt: Date.UTC(2026, 10, 29, 8)}) + '\n'));
+        await panel.refresh();
+    };
+    globalThis.changeAdvertisedPRSource = published => {prState.source = published ? prState.source : initialHead;};
+    globalThis.openPullRequestLog = async () => {
+        panel.dispose();
+        prMode = true;prState.source = await switchToFeature();
+        const snapshot = await repository.read('');
+        const host = document.createElement('div');host.className = 'twgit-panel';
+        host.style.cssText = 'position:fixed;inset:20px;width:auto;height:auto;container-type:inline-size;--twgit-border:GrayText;--twgit-accent:#5746bd';
+        document.body.append(host);
+        const draw = selected => render(React.createElement(PullRequestCreation, {repository, snapshot, branch: 'feature', locale,
+            connected: true, isCurrent: () => true, selected, onSelect: draw, getSession: publicationSession, publication}), host);
+        draw(null);
+    };
+    globalThis.openRemoteCommitLog = () => {
+        panel.dispose();
+        const host = document.createElement('div');
+        host.className = 'twgit-panel';
+        host.style.cssText = 'position:fixed;inset:20px;width:auto;height:auto;padding:12px;overflow:auto';
+        document.body.append(host);
+        render(React.createElement(CommitAccordion, {locale, commit: {oid: 'a'.repeat(40), author: 'remote author',
+            timestamp: NaN, message: 'Remote subject\n\n<script>window.unexpected = true</script>\nAnother line'}}), host);
+    };
     globalThis.inspectCommitSelection = async () => {
         const snapshot = await repository.read('');
         const changes = snapshot.head ? await repository.historyChanges(snapshot, snapshot.head) : [];

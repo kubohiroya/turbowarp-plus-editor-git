@@ -1,4 +1,5 @@
 import React, {useEffect, useMemo, useRef, useState} from 'react';
+import {CommitLog} from './commit-log.js';
 import {layoutHistory} from './history-graph.js';
 import type {GraphRow} from './history-graph.js';
 import {labelsFor} from './messages.js';
@@ -15,6 +16,7 @@ export function HistoryScope({branch, head, locale = 'en'}: {branch: string | un
 /** How a write action ended: `error` is the message to show when it did not run to the end. */
 export type HistoryActionResult = {done: true} | {done: false; error?: string};
 export interface HistoryGraphProps {
+    renderCommit?(commit: HistoryCommit): React.ReactNode;
     onShowWork?(oid: string): void;
     workLabel?: string;
     /** Commits newest first, each child above its parents, as `Repository.history` returns them page by page. */
@@ -46,6 +48,7 @@ export interface HistoryGraphProps {
 
 /** Lane colors that read on light and dark backgrounds. */
 export const laneColors = ['#2f7ed8', '#d9480f', '#2b9348', '#9c36b5', '#c2255c', '#0c8599', '#b7791f', '#5c7cfa'];
+let graphSequence = 0;
 const column = 14, rowHeight = 44, middle = rowHeight / 2;
 const x = (index: number) => column / 2 + index * column;
 
@@ -79,6 +82,9 @@ export function HistoryGraph(props: HistoryGraphProps) {
     const menuButtons = useRef<(HTMLButtonElement | null)[]>([]);
     const popup = useRef<HTMLDivElement>(null);
     const [active, setActive] = useState<string | null>(null);
+    const [id] = useState(() => `twgit-graph-${++graphSequence}`);
+    const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => new Set(selected ? [selected] : []));
+    useEffect(() => {if (selected) setExpanded(previous => new Set([...previous, selected]));}, [selected]);
     const [menu, setMenu] = useState<Menu | null>(null);
     const [branchName, setBranchName] = useState('');
     const [checkout, setCheckout] = useState(true);
@@ -93,7 +99,7 @@ export function HistoryGraph(props: HistoryGraphProps) {
     useEffect(() => {
         const element = popup.current;
         if (!element) return;
-        element.querySelector<HTMLElement>(menu?.mode === 'create' ? 'input' : '[role="menuitem"]')?.focus();
+        element.querySelector<HTMLElement>(menu?.mode === 'create' ? 'input' : '[role="menuitem"]:not(:disabled)')?.focus();
     }, [menu?.oid, menu?.mode]);
     // After a refused create, the name is selected for correcting.
     useEffect(() => {
@@ -204,6 +210,8 @@ export function HistoryGraph(props: HistoryGraphProps) {
     return <div className="twgit-graph">
         <ol className="twgit-graph-list">{commits.map((commit, index) => {
             const refs = commit.refs.map(refName);
+            const isExpanded = expanded.has(commit.oid);
+            const logId = `${id}-${commit.oid}`;
             const name = [commit.message, commit.author, date(commit.timestamp),
                 ...(refs.length ? [`${labels.historyRefs}: ${refs.join(', ')}`] : [])].join(', ');
             const open = menu?.oid === commit.oid ? menu : null;
@@ -212,10 +220,19 @@ export function HistoryGraph(props: HistoryGraphProps) {
                 {layout ? <Lanes row={layout.rows[index]} width={layout.width}/> : <span aria-hidden="true"/>}
                 <button type="button" className="twgit-graph-commit" ref={element => {rows.current[index] = element;}}
                     tabIndex={index === focusIndex ? 0 : -1} aria-pressed={selected === commit.oid} aria-disabled={busy || undefined}
+                    aria-expanded={isExpanded} aria-controls={logId}
                     aria-label={name} title={commit.oid} data-oid={commit.oid}
                     onFocus={() => setActive(commit.oid)} onKeyDown={event => onRowKey(event, index)}
-                    onClick={() => {if (!busy) onSelect(commit.oid);}}>
-                    <span className="twgit-graph-subject">{commit.refs.map(ref => <span key={ref.kind + ref.name}
+                    onClick={() => {
+                        if (busy) return;
+                        setExpanded(previous => {
+                            const next = new Set(previous);
+                            if (next.has(commit.oid)) next.delete(commit.oid); else next.add(commit.oid);
+                            return next;
+                        });
+                        onSelect(commit.oid);
+                    }}>
+                    <span className="twgit-graph-subject"><span className="twgit-commit-chevron" aria-hidden="true">▸</span>{commit.refs.map(ref => <span key={ref.kind + ref.name}
                         className={`twgit-graph-ref twgit-graph-ref-${ref.kind}${ref.current ? ' twgit-graph-ref-current' : ''}`}>
                         {refName(ref)}</span>)}{commit.message}</span>
                     <span className="twgit-graph-meta">{commit.author} · {date(commit.timestamp)}</span>
@@ -230,6 +247,13 @@ export function HistoryGraph(props: HistoryGraphProps) {
                             setMenu({oid: commit.oid, mode: 'menu'});
                         }
                     }}>⋯</button>
+                <div id={logId} className="twgit-graph-record" hidden={!isExpanded}>
+                    <CommitLog commit={commit} locale={locale}/>{isExpanded && props.renderCommit?.(commit)}
+                </div>
+                {isExpanded && layout && <span className="twgit-graph-continuation" aria-hidden="true"
+                    style={{width: layout.width * column}}>{layout.rows[index].segments.filter(segment => segment.part === 'bottom')
+                        .map((segment, i) => <span key={i} style={{left: x(segment.to) - 1,
+                            background: laneColors[segment.color % laneColors.length]}}/>)}</span>}
                 {open?.mode === 'menu' && <div ref={popup} className="twgit-graph-popup" role="menu" aria-label={labels.historyActions}
                     onKeyDown={onMenuKey} onBlur={onMenuBlur}>
                     {actions.map(action => <button key={action.id} type="button" role="menuitem" tabIndex={-1} data-action={action.id}

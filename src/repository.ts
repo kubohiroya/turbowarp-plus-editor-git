@@ -3,6 +3,9 @@ import {createTwoFilesPatch} from 'diff';
 import {createReadOnlyFs, errorCode, GitPanelError, pathParts, readOptional, sameBytes} from './filesystem.js';
 import {runPullRequestFetch, runRemoteOperation} from './remote-operations.js';
 import {readRemoteCheck} from './remote-check.js';
+import {classifyCommitPublication} from './commit-publication.js';
+import type {CommitPublication} from './commit-publication.js';
+import {gitHubRepositoryFromOrigin} from './github-pull-requests.js';
 import {createProjectSourceDiff} from './project-source-patch.js';
 import type {ProjectSourceReviewFile} from './project-source-review.js';
 import {runLocalOperation} from './local-operations.js';
@@ -52,6 +55,7 @@ export interface PullRequestFiles {
 export interface Commit {
     oid: string;
     message: string;
+    fullMessage?: string;
     author: string;
     timestamp: number;
 }
@@ -76,6 +80,8 @@ export interface HistoryCommit {
     parents: string[];
     /** The first line of the message. */
     message: string;
+    /** Complete message, including its body, for the expanded log. */
+    fullMessage?: string;
     author: string;
     /** Author time in seconds. */
     timestamp: number;
@@ -279,14 +285,17 @@ export async function openRepository(root: FileSystemDirectoryHandle) {
      * `git rev-list --left-right --count`, reading at most `upstreamWalkLimit` commits.
      */
     const upstreamRelation = async (branch: string | undefined, head: string | null,
-        configuredRef?: string | null): Promise<UpstreamRelation> => {
+        configuredRef?: string | null, outgoing?: {commits: HistoryCommit[]; complete: boolean}): Promise<UpstreamRelation> => {
         const unknown: UpstreamRelation = {state: 'unknown', ahead: 0, behind: 0};
         const ref = configuredRef === undefined && branch ? trackingRef('refs/heads/' + branch) : configuredRef;
         if (!branch || !head || !ref) return unknown;
         pathParts(ref);
         try {
             const remote = await git.resolveRef({...options, ref});
-            if (remote === head) return {state: 'same', ahead: 0, behind: 0};
+            if (remote === head) {
+                if (outgoing) outgoing.complete = true;
+                return {state: 'same', ahead: 0, behind: 0};
+            }
             const bases = await git.findMergeBase({...options, cache, oids: [head, remote]}) as string[];
             const hasAhead = !bases.includes(head), hasBehind = !bases.includes(remote);
             const local = 1, tracking = 2, both = 3;
@@ -320,6 +329,15 @@ export async function openRepository(root: FileSystemDirectoryHandle) {
             if (!complete) {
                 ahead = hasAhead ? upstreamWalkLimit : 0;
                 behind = hasBehind ? upstreamWalkLimit : 0;
+            }
+            if (outgoing) {
+                outgoing.complete = complete;
+                // Only a completed reachability walk can classify every local-only commit safely.
+                if (complete) for (const [oid, flag] of flags) if (flag === local) {
+                    const commit = await time(oid);
+                    outgoing.commits.push({oid, parents: commit.parent, message: commit.message.split('\n')[0],
+                        fullMessage: commit.message, author: commit.author.name, timestamp: commit.author.timestamp, refs: []});
+                }
             }
             return {state: hasAhead && hasBehind ? 'diverged' : hasAhead ? 'ahead' : hasBehind ? 'behind' : 'same',
                 ahead: hasAhead ? Math.max(ahead, 1) : 0, behind: hasBehind ? Math.max(behind, 1) : 0};
@@ -569,7 +587,7 @@ export async function openRepository(root: FileSystemDirectoryHandle) {
         const readNode = async (oid: string): Promise<HistoryNode | null> => {
             try {
                 const {commit} = await git.readCommit({...options, cache, oid});
-                return {commit: {oid, parents: commit.parent, message: commit.message.split('\n')[0], author: commit.author.name,
+                return {commit: {oid, parents: commit.parent, message: commit.message.split('\n')[0], fullMessage: commit.message, author: commit.author.name,
                     timestamp: commit.author.timestamp, refs: []}, time: commit.committer.timestamp, children: 0, expanded: false};
             } catch (error) {
                 // A shallow clone stops before the parents it does not have.
@@ -988,6 +1006,36 @@ export async function openRepository(root: FileSystemDirectoryHandle) {
             if (!sameMetadata(before, await metadata(true))) throw new GitPanelError('changed');
             return {origin, branch, trackingBranch: ref?.replace(/^refs\/remotes\//, ''), upstream, checkedAt};
         }),
+        /** Read every source commit outside a specific PR base, without changing branches or replaying commits. */
+        readPullRequestComparison: (base: string) => serial(async () => {
+            if (!isSha(base)) throw new GitPanelError('invalid');
+            fs.clearReads();
+            cache = {};
+            const before = await metadata(true);
+            const {branch, head} = await readHead();
+            const outgoing = {commits: [] as HistoryCommit[], complete: false};
+            const relation = await upstreamRelation(branch, head, base, outgoing);
+            await fs.checkReads();
+            if (!sameMetadata(before, await metadata(true))) throw new GitPanelError('changed');
+            return {branch, head, base, relation, commits: outgoing.commits, complete: outgoing.complete};
+        }),
+        /** Local-only preview of the complete branch push, including commits on merged parent paths. */
+        readSendStatus: () => serial(async () => {
+            fs.clearReads();
+            cache = {};
+            const before = await metadata(true);
+            const {branch, head} = await readHead();
+            const ref = branch ? await statusTrackingRef(branch) : undefined;
+            const outgoing = {commits: [] as HistoryCommit[], complete: false};
+            const upstream = await upstreamRelation(branch, head, ref ?? null, outgoing);
+            const origin = await git.getConfig({...options, path: 'remote.origin.url'});
+            const remoteHead = ref && upstream.state !== 'unknown' ? await git.resolveRef({...options, ref}) : undefined;
+            const checkedAt = remoteHead ? await readRemoteCheck(fs, origin, ref!, remoteHead) : undefined;
+            await fs.checkReads();
+            if (!sameMetadata(before, await metadata(true))) throw new GitPanelError('changed');
+            return {origin, branch, head, trackingBranch: ref?.replace(/^refs\/remotes\//, ''), upstream, checkedAt,
+                commits: outgoing.commits, complete: outgoing.complete};
+        }),
         remoteOperation: (operation: RemoteOperation, getSession: GetRemoteSession, guard: () => void, signal?: AbortSignal,
             offerMergePlan = false) =>
             serial(async () => {
@@ -1063,6 +1111,50 @@ export async function openRepository(root: FileSystemDirectoryHandle) {
             serial(() => planMerge(folder, expected, from)),
         prepareMergeCommit: (plan: MergePlan, files: MergePlanFiles, validate: ValidateMergeProject) =>
             serial(() => prepareMergeCommit({...options, fs: createReadOnlyFs(root), cache: {}}, plan, files, validate)),
+        /** Compare commits with observed origin branches, without fetching or modifying Git data. */
+        readCommitPublication: (oids: readonly string[]) => serial(async (): Promise<CommitPublication> => {
+            if (!oids.every(isSha)) throw new GitPanelError('invalid');
+            fs.clearReads();
+            cache = {};
+            const unknown = Object.fromEntries(oids.map(oid => [oid, 'unknown' as const]));
+            const readTips = async () => {
+                const tips: {ref: string; oid: string}[] = [];
+                for (const name of (await git.listBranches({...options, remote: 'origin'})).sort()) {
+                    if (name === 'HEAD') continue;
+                    const ref = 'refs/remotes/origin/' + name;
+                    try {tips.push({ref, oid: await git.resolveRef({...options, ref})});}
+                    catch (error) {if (errorCode(error) !== 'NotFoundError') throw error;}
+                }
+                return tips;
+            };
+            const origin = await git.getConfig({...options, path: 'remote.origin.url'});
+            const tips = await readTips();
+            const result: CommitPublication = {states: unknown, refs: tips.map(tip => tip.ref.replace('refs/remotes/', ''))};
+            if (origin && gitHubRepositoryFromOrigin(origin) && !pushNeedsFetch) {
+                for (const tip of tips) {
+                    const checkedAt = await readRemoteCheck(fs, origin, tip.ref, tip.oid);
+                    if (checkedAt) {result.checkedAt = checkedAt; result.checkedBranch = tip.ref.replace('refs/remotes/', ''); break;}
+                }
+                // A valid receipt ties the observed refs to this GitHub origin. Old folders need a fetch first.
+                if (result.checkedAt) result.states = await classifyCommitPublication(oids, tips.map(tip => tip.oid), async oid => {
+                    try {return (await git.readCommit({...options, cache, oid})).commit.parent;}
+                    catch (error) {if (errorCode(error) === 'NotFoundError') return null; throw error;}
+                });
+            }
+            if (origin !== await git.getConfig({...options, path: 'remote.origin.url'}) ||
+                JSON.stringify(tips) !== JSON.stringify(await readTips())) throw new GitPanelError('changed');
+            await fs.checkReads();
+            return result;
+        }),
+        /** Read a selected commit even when it is outside the loaded history page. */
+        readCommitInfo: (oid: string) => serial(async (): Promise<HistoryCommit> => {
+            if (!isSha(oid)) throw new GitPanelError('invalid');
+            fs.clearReads();
+            const {commit} = await git.readCommit({...options, cache, oid});
+            await fs.checkReads();
+            return {oid, message: commit.message.split('\n')[0], fullMessage: commit.message,
+                author: commit.author.name, timestamp: commit.author.timestamp, parents: commit.parent, refs: []};
+        }),
         historyChanges: (snapshot: Snapshot, oid: string) => serial(() => historyChanges(snapshot, oid)),
         /**
          * Reads one page of the commits reachable from the local branches, `origin/*` and a detached HEAD, newest first

@@ -1,0 +1,100 @@
+import assert from 'node:assert/strict';
+import {test} from 'node:test';
+import {mkdir} from 'node:fs/promises';
+import {fileURLToPath} from 'node:url';
+import {chromium, expect} from '@playwright/test';
+import {serveEditorRuntime} from '@kubohiroya/turbowarp-plus-editor-test-runtime';
+
+async function open(t, locale = 'ja') {
+    const server = await serveEditorRuntime({script: fileURLToPath(new URL('./commit-selection-page.js', import.meta.url))});
+    const browser = await chromium.launch({headless: true});
+    t.after(async () => {await browser.close(); await server.close();});
+    const page = await browser.newPage({viewport: {width: 780, height: 620}});
+    const errors = [];
+    page.on('pageerror', error => errors.push(error.message));
+    t.after(() => assert.deepEqual(errors, []));
+    await page.goto(server.url);
+    await page.evaluate(locale => mountCommitSelection({locale, sideHistory: true, displayName: '履歴ズームの検証作品'}), locale);
+    const side = page.locator('#external-history');
+    return {page, side};
+}
+
+test('external history zoom scales rows and lanes, keeps the visible commit anchored and respects limits', async t => {
+    const {page, side} = await open(t);
+    await page.evaluate(() => populateSideHistory());
+    const rows = side.locator('.twgit-graph-commit');
+    await expect(rows).toHaveCount(50);
+    const controls = side.getByRole('group', {name: '履歴の拡大率', exact: true});
+    const plus = controls.getByRole('button', {name: '履歴を拡大', exact: true});
+    const minus = controls.getByRole('button', {name: '履歴を縮小', exact: true});
+    await expect(controls.locator('output')).toHaveText('100%');
+    const before = await page.evaluate(() => inspectCommitSelection());
+    const originalRow = await rows.first().boundingBox(), originalLane = await side.locator('.twgit-graph-lanes').first().boundingBox();
+    await side.evaluate(element => {element.scrollTop = 500;});
+    const anchor = await side.evaluate(element => {
+        const top = element.querySelector('.twgit-history-zoom-toolbar').getBoundingClientRect().bottom;
+        const bottom = element.getBoundingClientRect().bottom;
+        const row = [...element.querySelectorAll('[data-oid]')].find(row => {
+            const box = row.getBoundingClientRect();return box.bottom > top && box.top < bottom;
+        });
+        return {oid: row.dataset.oid, top: row.getBoundingClientRect().top};
+    });
+    await plus.click();
+    await expect(controls.locator('output')).toHaveText('125%');
+    assert.ok(Math.abs((await rows.first().boundingBox()).height / originalRow.height - 1.25) < .02);
+    assert.ok(Math.abs((await side.locator('.twgit-graph-lanes').first().boundingBox()).height / originalLane.height - 1.25) < .02);
+    assert.ok(Math.abs((await side.locator(`[data-oid="${anchor.oid}"]`).boundingBox()).y - anchor.top) < 3);
+    await expect(plus).toBeInViewport();
+    assert.equal(await plus.evaluate(element => element === document.activeElement), true);
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await minus.focus();await page.keyboard.press('Enter');
+    await expect(controls.locator('output')).toHaveText('100%');
+    while (await minus.isEnabled()) await minus.click();
+    await expect(controls.locator('output')).toHaveText('50%');
+    while (await plus.isEnabled()) await plus.click();
+    await expect(controls.locator('output')).toHaveText('300%');
+    await expect(minus).toBeInViewport();
+    const after = await page.evaluate(() => inspectCommitSelection());
+    assert.equal(after.head, before.head);assert.deepEqual(after.index, before.index);assert.deepEqual(after.changes, before.changes);
+});
+
+test('external history zoom preserves expanded logs, selection, search and pagination and remains keyboard usable', async t => {
+    const {page, side} = await open(t, 'en');
+    await page.evaluate(() => populateSideHistory());
+    const rows = side.locator('.twgit-graph-commit');
+    await expect(rows).toHaveCount(50);
+    await rows.first().click();
+    const panel = page.getByRole('dialog', {name: 'Local Git', exact: true});
+    await expect(panel).toBeVisible();
+    await panel.locator(':scope > header').getByRole('button', {name: 'Close', exact: true}).click();
+    const first = rows.first();
+    const oid = await first.getAttribute('data-oid');
+    const controls = side.getByRole('group', {name: 'History zoom', exact: true});
+    const plus = controls.getByRole('button', {name: 'Zoom history in', exact: true});
+    await plus.focus();await page.keyboard.press('Space');
+    await expect(controls.locator('output')).toHaveText('125%');
+    await expect(first).toHaveAttribute('aria-pressed', 'true');
+    await expect(first).toHaveAttribute('aria-expanded', 'true');
+    await expect(side.locator('.twgit-graph-record .twgit-commit-message').first()).toContainText('全文ログ 60');
+    await page.evaluate(() => renderSideHistory('履歴ズーム 60'));
+    await expect(rows).toHaveCount(1);
+    await expect(controls.locator('output')).toHaveText('125%');
+    await expect(rows.first()).toHaveAttribute('data-oid', oid);
+    await page.evaluate(() => renderSideHistory());
+    await side.locator('.twgit-graph-more').click();
+    await expect(rows).toHaveCount(61);
+    await expect(controls.locator('output')).toHaveText('125%');
+    await side.evaluate(element => {element.scrollTop = 0;});
+    await side.locator('.twgit-graph-menu-button').first().click();
+    await expect(side.getByRole('menu')).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(side.getByRole('menu')).toHaveCount(0);
+    if (process.env.TWGIT_SCREENSHOTS) {
+        await mkdir(process.env.TWGIT_SCREENSHOTS, {recursive: true});
+        await side.screenshot({path: process.env.TWGIT_SCREENSHOTS + '/external-history-zoom-125.png'});
+    }
+    await side.evaluate(element => {element.style.width = '220px';});
+    await expect(plus).toBeInViewport();
+    await controls.getByRole('button', {name: 'Zoom history out', exact: true}).click();
+    await expect(controls.locator('output')).toHaveText('100%');
+});

@@ -302,11 +302,11 @@ test('the branch button shares the panel\'s repository, switches as the panel do
             const workflow = panel.getByRole('list', {name: 'Local Git views'});
             const changes = workflow.getByRole('button', {name: 'Commit', exact: true});
             const history = workflow.getByRole('button', {name: 'Create PR', exact: true});
-            const sync = workflow.getByRole('button', {name: 'Sync with GitHub', exact: true});
+            const sync = workflow.getByRole('button', {name: 'Send to GitHub', exact: true});
             const github = workflow.getByRole('button', {name: 'Merge', exact: true});
             const fileCount = (count) => changes.locator('.twgit-count').filter({hasText: new RegExp(`^${count}$`)});
             assert.deepEqual(await workflow.getByRole('button').evaluateAll(buttons => buttons.map(button => button.getAttribute('aria-label'))),
-                ['Save files', 'Commit', 'Sync with GitHub', 'Create PR', 'Merge']);
+                ['Save files', 'Commit', 'Send to GitHub', 'Create PR', 'Merge']);
             assert.equal(await panel.getByRole('tablist').count(), 0);
             await workflow.getByRole('button', {name: 'Save files'}).press('Enter');
             await panel.getByRole('region', {name: 'Save files'}).getByText('No unsaved files.').waitFor();
@@ -333,12 +333,12 @@ test('the branch button shares the panel\'s repository, switches as the panel do
             assert.equal(await panel.getByRole('button', {name: 'Switch: jump'}).count(), 0);
             await sync.press('Enter');
             assert.equal(await sync.getAttribute('aria-expanded'), 'true');
-            await panel.getByRole('region', {name: 'Sync with GitHub'}).getByText('GitHub sync is unavailable in this Editor.').waitFor();
+            await panel.getByRole('region', {name: 'Send to GitHub'}).getByText('GitHub sync is unavailable in this Editor.').waitFor();
             await github.press('Enter');
             assert.equal(await github.getAttribute('aria-expanded'), 'true');
             await history.press('Space');
             assert.equal(await history.getAttribute('aria-expanded'), 'true');
-            await panel.getByRole('button', {name: /^first, /}).click();
+            await panel.locator('.twgit-graph-commit').filter({hasText: 'first'}).click();
             const committedNotes = panel.locator('[data-git-group="commit"]').filter({hasText: 'notes.txt'});
             await committedNotes.locator('[data-git-status="commit"]').getByText('Committed').waitFor();
             await committedNotes.click();
@@ -352,7 +352,7 @@ test('the branch button shares the panel\'s repository, switches as the panel do
             await panel.getByRole('checkbox', {name: 'Include in commit: notes.txt'}).check();
             await panel.getByLabel('Commit message').fill('Record the saved notes');
             await panel.getByRole('button', {name: 'Run commit', exact: true}).click();
-            await panel.getByText('Recorded the changes (commit).').waitFor();
+            await panel.getByText('Added commit “Record the saved notes” to the history.', {exact: true}).waitFor();
             await fileCount(0).waitFor();
             assert.equal(git('log', '-1', '--format=%s'), 'Record the saved notes');
             await history.click();
@@ -360,6 +360,7 @@ test('the branch button shares the panel\'s repository, switches as the panel do
             // A switch from the panel moves the button.
             await panel.getByRole('button', {name: 'Switch: jump'}).click();
             await page.getByRole('button', {name: 'Branch: jump', exact: true}).waitFor();
+            await expect(panel.getByRole('group', {name: 'Branch', exact: true}).locator('code')).toHaveText('jump');
             assert.equal(git('branch', '--show-current'), 'jump');
             await panel.getByRole('button', {name: 'Close', exact: true}).click();
             await panel.waitFor({state: 'detached'});

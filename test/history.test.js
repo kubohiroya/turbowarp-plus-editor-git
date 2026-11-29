@@ -65,8 +65,49 @@ const assertTopological = commits => {
     }
 };
 
+async function observeRemote({root, git}, oid, checkedAt = Date.parse('2026-11-29T08:00:00Z')) {
+    git(['config', 'remote.origin.url', 'https://github.com/fixture/history.git']);
+    await fs.writeFile(path.join(root, '.git/tw-plus-remote-check.json'), JSON.stringify({
+        version: 1, repository: 'fixture/history', ref: 'refs/remotes/origin/main', oid, checkedAt
+    }));
+}
+
+test('commit publication uses observed remote ancestry across branches and preserves HEAD and index', async t => {
+    const data = await fixture(t), {root, git, c, repository} = data;
+    const oids = Object.values(c);
+    assert.ok(Object.values((await repository.readCommitPublication(oids)).states).every(value => value === 'unknown'));
+    await observeRemote(data, c.c);
+    const beforeIndex = await fs.readFile(path.join(root, '.git/index')), head = git(['rev-parse', 'HEAD']);
+    const result = await repository.readCommitPublication(oids);
+    const remote = new Set(git(['rev-list', '--remotes=origin']).split('\n'));
+    for (const oid of oids) assert.equal(result.states[oid], remote.has(oid) ? 'pushed' : 'unpushed');
+    assert.equal(result.checkedAt, Date.parse('2026-11-29T08:00:00Z'));
+    assert.equal(result.checkedBranch, 'origin/main');
+    assert.deepEqual(result.refs, ['origin/extra', 'origin/main']);
+    assert.equal(git(['rev-parse', 'HEAD']), head);
+    assert.deepEqual(await fs.readFile(path.join(root, '.git/index')), beforeIndex);
+    await assert.rejects(repository.readCommitPublication(['../HEAD']), {code: 'invalid'});
+    git(['config', 'remote.origin.url', 'https://github.com/fixture/changed.git']);
+    const stale = await repository.readCommitPublication(oids);
+    assert.equal(stale.checkedAt, undefined);
+    assert.ok(Object.values(stale.states).every(value => value === 'unknown'));
+    await observeRemote(data, c.c);
+    git(['update-ref', 'refs/remotes/origin/main', c.m]);
+    assert.ok(Object.values((await repository.readCommitPublication(oids)).states).every(value => value === 'unknown'));
+    await observeRemote(data, c.m, Date.parse('2026-11-29T09:00:00Z'));
+    assert.equal((await repository.readCommitPublication(oids)).states[c.f1], 'pushed', 'merged feature ancestry is reflected');
+});
+
+test('incomplete remote history never marks an unproven commit unpushed', async t => {
+    const data = await fixture(t), {root, c, repository} = data;
+    await observeRemote(data, c.c);
+    await fs.rm(path.join(root, '.git/objects', c.b.slice(0, 2), c.b.slice(2)));
+    const result = await repository.readCommitPublication([c.c, c.x, c.m, c.a]);
+    assert.deepEqual(result.states, {[c.c]: 'pushed', [c.x]: 'pushed', [c.m]: 'unknown', [c.a]: 'unknown'});
+});
+
 test('history lists every commit reachable from the branches, origin and HEAD once, children above parents', async t => {
-    const {git, c, repository} = await fixture(t);
+    const {root, git, c, repository} = await fixture(t);
     const [commits] = await readAll(repository, 100);
     const expected = git(['rev-list', '--branches', '--remotes=origin', 'HEAD']).split('\n').sort();
     assert.deepEqual(commits.map(commit => commit.oid).sort(), expected);
@@ -80,6 +121,13 @@ test('history lists every commit reachable from the branches, origin and HEAD on
     assert.deepEqual(byOid.get(c.m).parents, [c.c, c.f2]);
     assert.equal(byOid.get(c.m).message, 'merge feature');
     assert.equal(byOid.get(c.a).message, 'a', 'only the first line of the message');
+    assert.equal(byOid.get(c.a).fullMessage.trimEnd(), 'a\n\nBody line');
+    const beforeIndex = await fs.readFile(path.join(root, '.git/index'));
+    const info = await repository.readCommitInfo(c.a);
+    assert.equal(info.fullMessage.trimEnd(), 'a\n\nBody line');
+    assert.equal(info.oid, c.a);
+    await assert.rejects(repository.readCommitInfo('../HEAD'), {code: 'invalid'});
+    assert.deepEqual(await fs.readFile(path.join(root, '.git/index')), beforeIndex);
     assert.equal(byOid.get(c.a).author, 'Fixture');
     assert.deepEqual(byOid.get(c.a).parents, []);
     assert.equal(byOid.get(c.b).timestamp, Number(git(['log', '-1', '--format=%at', c.b])));
