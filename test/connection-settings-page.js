@@ -8,12 +8,13 @@ const host = document.createElement('div');
 document.body.append(host);
 
 globalThis.mountConnectionSettings = ({dialog, modes = ['desktop', 'cloudflare'],
-    methods = ['fine-grained-pat', 'git-credential-helper'], connected = false} = {}) => {
+    methods = ['fine-grained-pat', 'git-credential-helper'], connected = false,
+    status = connected ? 'connected' : 'disconnected', locale = 'en'} = {}) => {
     const calls = [];
     let remainingFailures = 0;
     let methodList = methods;
-    let mode = connected ? 'desktop' : null;
-    let state = connected ? {status: 'connected', account: {login: 'fixture'}} : {status: 'disconnected'};
+    let mode = status === 'disconnected' ? null : modes[0];
+    let state = status === 'connected' ? {status, account: {login: 'fixture'}} : {status};
     const readOrigin = async () => origin;
     const port = {
         modes,
@@ -56,8 +57,8 @@ globalThis.mountConnectionSettings = ({dialog, modes = ['desktop', 'cloudflare']
         if (!open) return null;
         const onClose = () => setOpen(false);
         return dialog === 'preferences' ?
-            React.createElement(GitConnectionPreferences, {view: window, modes, locale: 'en', onClose}) :
-            React.createElement(ConnectionSettings, {view: window, settings, locale: 'en', readOrigin,
+            React.createElement(GitConnectionPreferences, {view: window, modes, locale, onClose}) :
+            React.createElement(ConnectionSettings, {view: window, settings, locale, readOrigin,
                 busy, setBusy, onChange: redraw, onClose});
     }
     render(React.createElement(Harness), host);
