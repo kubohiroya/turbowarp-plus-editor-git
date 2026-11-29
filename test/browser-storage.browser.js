@@ -18,7 +18,7 @@ test('without the folder picker, the panel commits in a repository the host choo
         if (profile) await fs.rm(profile, {recursive: true, force: true});
     });
     profile = await fs.mkdtemp(path.join(os.tmpdir(), 'twgit-webkit-'));
-    context = await webkit.launchPersistentContext(profile, {viewport: {width: 900, height: 700}});
+    context = await webkit.launchPersistentContext(profile, {headless: true, viewport: {width: 900, height: 700}});
     const page = context.pages()[0] ?? await context.newPage();
     const errors = [];
     page.on('pageerror', error => errors.push(error.message));
@@ -38,6 +38,6 @@ test('without the folder picker, the panel commits in a repository the host choo
     await panelDialog.getByRole('checkbox', {name: 'Include in commit: notes.txt'}).check();
     await panelDialog.getByLabel('Commit message').fill('Record the notes in the browser');
     await panelDialog.getByRole('button', {name: 'Run commit', exact: true}).click();
-    await panelDialog.getByText('Recorded the changes (commit).').waitFor();
+    await panelDialog.locator('[data-git-snackbar]').getByText('Added commit “Record the notes in the browser” to the history.', {exact: true}).waitFor();
     assert.deepEqual(errors, []);
 });
