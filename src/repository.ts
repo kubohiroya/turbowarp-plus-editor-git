@@ -52,6 +52,7 @@ export interface PullRequestFiles {
 export interface Commit {
     oid: string;
     message: string;
+    fullMessage?: string;
     author: string;
     timestamp: number;
 }
@@ -76,6 +77,8 @@ export interface HistoryCommit {
     parents: string[];
     /** The first line of the message. */
     message: string;
+    /** Complete message, including its body, for the expanded log. */
+    fullMessage?: string;
     author: string;
     /** Author time in seconds. */
     timestamp: number;
@@ -569,7 +572,7 @@ export async function openRepository(root: FileSystemDirectoryHandle) {
         const readNode = async (oid: string): Promise<HistoryNode | null> => {
             try {
                 const {commit} = await git.readCommit({...options, cache, oid});
-                return {commit: {oid, parents: commit.parent, message: commit.message.split('\n')[0], author: commit.author.name,
+                return {commit: {oid, parents: commit.parent, message: commit.message.split('\n')[0], fullMessage: commit.message, author: commit.author.name,
                     timestamp: commit.author.timestamp, refs: []}, time: commit.committer.timestamp, children: 0, expanded: false};
             } catch (error) {
                 // A shallow clone stops before the parents it does not have.
@@ -1063,6 +1066,15 @@ export async function openRepository(root: FileSystemDirectoryHandle) {
             serial(() => planMerge(folder, expected, from)),
         prepareMergeCommit: (plan: MergePlan, files: MergePlanFiles, validate: ValidateMergeProject) =>
             serial(() => prepareMergeCommit({...options, fs: createReadOnlyFs(root), cache: {}}, plan, files, validate)),
+        /** Read a selected commit even when it is outside the loaded history page. */
+        readCommitInfo: (oid: string) => serial(async (): Promise<HistoryCommit> => {
+            if (!isSha(oid)) throw new GitPanelError('invalid');
+            fs.clearReads();
+            const {commit} = await git.readCommit({...options, cache, oid});
+            await fs.checkReads();
+            return {oid, message: commit.message.split('\n')[0], fullMessage: commit.message,
+                author: commit.author.name, timestamp: commit.author.timestamp, parents: commit.parent, refs: []};
+        }),
         historyChanges: (snapshot: Snapshot, oid: string) => serial(() => historyChanges(snapshot, oid)),
         /**
          * Reads one page of the commits reachable from the local branches, `origin/*` and a detached HEAD, newest first

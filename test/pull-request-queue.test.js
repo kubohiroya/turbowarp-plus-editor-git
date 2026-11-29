@@ -276,13 +276,15 @@ test('publishes just the selected commits without changing HEAD, the worktree or
     const base = await add('base.txt', 'base\n', 'Base');
     const first = await add('one.txt', 'one\n', 'First');
     const skipped = await add('skip.txt', 'skipped\n', 'Skipped');
-    const last = await add('two.txt', 'two\n', 'Last');
+    const last = await add('two.txt', 'two\n', 'Last\n\nExplain the selected change');
     await writeFile(join(folder, 'skip.txt'), 'modified locally\n');
     run('add', 'skip.txt');
     const index = await readFile(join(folder, '.git', 'index'));
     const root = directoryHandle(folder);
     const commits = await publicationCommits(root, last, {name: 'main', oid: base}, async () => null, () => {});
     assert.deepEqual(commits.map(item => item.oid), [last, skipped, first]);
+    assert.equal(commits[0].message, 'Last');
+    assert.equal(commits[0].fullMessage.trimEnd(), 'Last\n\nExplain the selected change');
     const result = await preparePublicationCommit(root, base, [first, last], () => {});
     assert.equal(run('rev-list', '--count', base + '..' + result), '2');
     assert.equal(run('diff', '--name-only', base, result), 'one.txt\ntwo.txt');

@@ -23,7 +23,7 @@ async function repository(t) {
     const commit = async message => {
         await fs.writeFile(path.join(root, 'notes.txt'), message + '\n');
         git('add', '.');
-        git('commit', '-qm', message);
+        git('commit', '-qm', message + '\n\n変更の理由を記録。\n動作の確認結果を記録。');
         return git('rev-parse', 'HEAD');
     };
     git('init', '-q', '-b', 'main');
@@ -88,6 +88,13 @@ test('the history graph draws lanes, moves with the keyboard and offers each com
     assert.deepEqual(await page.evaluate(() => calls), [['select', commits[2].oid], ['select', commits[1].oid]]);
     assert.equal(await rows.nth(1).getAttribute('aria-pressed'), 'true');
     assert.equal(await rows.nth(2).getAttribute('aria-pressed'), 'false');
+    assert.equal(await rows.nth(1).getAttribute('aria-expanded'), 'true');
+    const log = rows.nth(1).locator('..').locator('.twgit-commit-message');
+    assert.match(await log.textContent(), /変更の理由を記録。\n動作の確認結果を記録。/u);
+    await rows.nth(1).click();
+    assert.equal(await rows.nth(1).getAttribute('aria-expanded'), 'false');
+    await rows.nth(1).press('Space');
+    assert.equal(await rows.nth(1).getAttribute('aria-expanded'), 'true');
     // Only one row and its actions button are in the Tab order.
     assert.equal(await page.locator('.twgit-graph-commit[tabindex="0"]').count(), 1);
 
@@ -182,4 +189,29 @@ test('the history graph draws lanes, moves with the keyboard and offers each com
     await rows.nth(1).focus();
     if (screenshots) await page.screenshot({path: path.join(screenshots, 'history-graph.png')});
     assert.deepEqual(errors, []);
+});
+
+
+test('expanded commit records retain graph lanes and keep their logs inside each commit', async t => {
+    const {commits, branches} = await repository(t);
+    const server = await serveEditorRuntime({script: fileURLToPath(new URL('./history-graph-page.js', import.meta.url))});
+    const browser = await chromium.launch({headless: true});
+    t.after(async () => {await browser.close(); await server.close();});
+    const page = await browser.newPage({viewport: {width: 520, height: 800}});
+    await page.goto(server.url);
+    await page.evaluate(value => mountGraph(value), {commits: commits.slice(0, 3), locale: 'ja', localBranches: branches});
+    const first = page.locator('.twgit-graph-row').first();
+    await first.locator('.twgit-graph-commit').click();
+    await page.waitForFunction(() => document.querySelector('.twgit-graph-commit').getAttribute('aria-expanded') === 'true');
+    const log = first.getByRole('region', {name: 'コミットログ', exact: true});
+    assert.ok(await log.isVisible());
+    assert.ok((await log.textContent()).includes(commits[0].oid));
+    assert.ok((await log.textContent()).includes('変更の理由を記録。'));
+    assert.ok(await first.locator('.twgit-graph-continuation > span').count() > 0);
+    const logBounds = await log.boundingBox(), next = await page.locator('.twgit-graph-row').nth(1).boundingBox();
+    assert.ok(next.y >= logBounds.y + logBounds.height);
+    if (screenshots) {
+        await fs.mkdir(screenshots, {recursive: true});
+        await page.locator('.twgit-graph').screenshot({path: path.join(screenshots, 'history-commit-logs.png')});
+    }
 });

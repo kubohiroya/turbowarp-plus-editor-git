@@ -1,3 +1,7 @@
+import React from 'react';
+import {render} from 'react-dom';
+import {PullRequestCreation} from '../src/pull-request-creation.tsx';
+import {CommitAccordion} from '../src/commit-log.tsx';
 import {Buffer} from 'buffer';
 import {mountGitPanel} from '../dist/index.js';
 import {prepareInitialRepository} from '../dist/initial-commit.js';
@@ -67,6 +71,40 @@ globalThis.mountCommitSelection = async ({locale = 'ja', writable = true, sync =
     }});
     await panel.selectRepository(root, root);
     panel.open(locale);
+    globalThis.openPullRequestLog = async () => {
+        const {head} = await repository.read('');
+        panel.dispose();
+        const host = document.createElement('div');
+        host.className = 'twgit-panel';
+        host.style.cssText = 'position:fixed;inset:20px;width:auto;height:auto;padding:12px;overflow:auto';
+        document.body.append(host);
+        const nativeFetch = globalThis.fetch;
+        const packet = text => (new TextEncoder().encode(text).length + 4).toString(16).padStart(4, '0') + text;
+        globalThis.publicationCalls = [];
+        globalThis.fetch = (url, init) => {
+            if (new URL(url).origin !== 'https://commit-log.fixture') return nativeFetch(url, init);
+            publicationCalls.push(['read-refs', String(url)]);
+            return Promise.resolve(new Response(packet('# service=git-upload-pack\n') + '0000' +
+                packet(initialHead + ' HEAD\0multi_ack symref=HEAD:refs/heads/main\n') +
+                packet(initialHead + ' refs/heads/main\n') + '0000',
+                {headers: {'content-type': 'application/x-git-upload-pack-advertisement'}}));
+        };
+        render(React.createElement(PullRequestCreation, {repository, head, branch: 'main', locale,
+            connected: true, isCurrent: () => true,
+            getSession: async () => ({connection: {mode: 'cloudflare', proxyOrigin: 'https://commit-log.fixture'},
+                bearer: 'fixture-read', expiresAt: Date.now() + 600_000}),
+            publication: {prepare: async () => {publicationCalls.push(['prepare']); throw new Error('Not submitted by this test');}}
+        }), host);
+    };
+    globalThis.openRemoteCommitLog = () => {
+        panel.dispose();
+        const host = document.createElement('div');
+        host.className = 'twgit-panel';
+        host.style.cssText = 'position:fixed;inset:20px;width:auto;height:auto;padding:12px;overflow:auto';
+        document.body.append(host);
+        render(React.createElement(CommitAccordion, {locale, commit: {oid: 'a'.repeat(40), author: 'remote author',
+            timestamp: NaN, message: 'Remote subject\n\n<script>window.unexpected = true</script>\nAnother line'}}), host);
+    };
     globalThis.inspectCommitSelection = async () => {
         const snapshot = await repository.read('');
         const changes = snapshot.head ? await repository.historyChanges(snapshot, snapshot.head) : [];

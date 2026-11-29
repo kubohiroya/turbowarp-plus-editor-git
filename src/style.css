@@ -357,18 +357,18 @@
 .twgit-branches li { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; margin: 2px 0; }
 .twgit-branches form { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; margin: 6px 0; }
 .twgit-graph-list { list-style: none; margin: 0; padding: 0; }
-.twgit-graph-row { position: relative; display: flex; align-items: stretch; gap: 4px; height: 44px; }
+.twgit-graph-row { position: relative; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: start; column-gap: 4px; min-height: 44px; }
 .twgit-graph-lanes { flex: none; display: block; }
 .twgit-panel .twgit-graph-commit, .twgit-graph-commit { flex: 1; min-width: 0; display: flex; flex-direction: column; justify-content: center;
-    gap: 1px; margin: 2px 0; padding: 2px 6px; border: 0; text-align: start; }
+    gap: 1px; min-height: 40px; margin: 2px 0; padding: 2px 6px; border: 0; text-align: start; }
 .twgit-graph-subject, .twgit-graph-meta { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .twgit-graph-meta { font-size: 11px; opacity: .8; }
 .twgit-graph-ref { display: inline-block; margin-inline-end: 4px; padding: 0 5px; font-size: 11px; line-height: 16px; border-radius: 8px;
     border: 1px solid color-mix(in srgb, CanvasText 35%, Canvas); }
 .twgit-graph-ref-current { font-weight: 600; border-color: currentColor; }
 .twgit-graph-ref-remote { border-style: dashed; }
-.twgit-panel .twgit-graph-menu-button, .twgit-graph-menu-button { flex: none; align-self: center; padding: 0 6px; line-height: 22px; }
-.twgit-graph-popup { position: absolute; z-index: 6; top: 100%; right: 0; display: grid; gap: 2px; min-width: 200px; padding: 6px;
+.twgit-panel .twgit-graph-menu-button, .twgit-graph-menu-button { flex: none; align-self: start; margin-top: 10px; padding: 0 6px; line-height: 22px; }
+.twgit-graph-popup { position: absolute; z-index: 6; top: 44px; right: 0; display: grid; gap: 2px; min-width: 200px; padding: 6px;
     background: Canvas; color: CanvasText; border: 1px solid GrayText; border-radius: 6px; box-shadow: 0 8px 24px #0004; }
 .twgit-panel .twgit-graph-popup [role="menuitem"], .twgit-graph-popup [role="menuitem"] { border: 0; text-align: start; }
 .twgit-graph-popup form { display: grid; gap: 6px; font-size: 12px; }
@@ -445,7 +445,8 @@
 .twgit-pr-create form, .twgit-pr-create fieldset { display: grid; gap: 6px; min-width: 0; }
 .twgit-pr-create fieldset { margin: 0; border: 1px solid var(--twgit-border); border-radius: 4px; }
 .twgit-pr-create label { display: grid; gap: 2px; }
-.twgit-pr-create label.twgit-pr-commit { display: flex; align-items: baseline; gap: 5px; overflow-wrap: anywhere; }
+.twgit-pr-create .twgit-pr-commit { display: flex; align-items: baseline; gap: 5px; margin-block: 6px; overflow-wrap: anywhere; }
+.twgit-pr-commit > details { flex: 1; min-width: 0; }
 .twgit-pr-create input, .twgit-pr-create select, .twgit-pr-create textarea { min-width: 0; font: inherit; }
 .twgit-pr-create > p, .twgit-pr-create form p { margin: 0; }
 .twgit-pr-create > button { justify-self: start; }
@@ -577,3 +578,25 @@
 .twgit-remote-repository-dialog .twgit-error { margin: 6px 0; }
 .twgit-remote-repository-dialog progress { vertical-align: middle; }
 .twgit-remote-repository-actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+
+.twgit-graph-record { grid-column: 2 / -1; min-width: 0; padding: 0 6px 8px; }
+.twgit-graph-record[hidden] { display: none; }
+.twgit-graph-continuation { position: absolute; left: 0; top: 44px; bottom: 0; pointer-events: none; }
+.twgit-graph-continuation > span { position: absolute; top: 0; bottom: 0; width: 2px; }
+.twgit-commit-log { min-width: 0; padding: 8px; border: 1px solid var(--twgit-border, GrayText); border-radius: 5px; font-size: 12px; }
+.twgit-commit-log h4 { margin: 0 0 6px; }
+.twgit-commit-log dl { margin: 0; }
+.twgit-commit-log dl > div { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 8px; margin-block: 3px; }
+.twgit-commit-log dt { color: GrayText; }
+.twgit-commit-log dd { margin: 0; overflow-wrap: anywhere; }
+.twgit-commit-log dd > code { display: block; }
+.twgit-commit-message { margin: 8px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; }
+.twgit-commit-accordion { min-width: 0; border: 1px solid var(--twgit-border, GrayText); border-radius: 5px; }
+.twgit-commit-accordion > summary { display: flex; align-items: baseline; gap: 6px; padding: 6px; cursor: pointer; list-style: none; }
+.twgit-commit-accordion > summary::-webkit-details-marker { display: none; }
+.twgit-commit-accordion > summary > span:not(.twgit-commit-chevron) { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.twgit-commit-accordion > summary > code { font-size: 11px; }
+.twgit-commit-accordion > .twgit-commit-log { border: 0; border-top: 1px solid var(--twgit-border, GrayText); border-radius: 0; }
+.twgit-commit-chevron { display: inline-block; flex: none; width: 1em; text-align: center; }
+.twgit-commit-accordion[open] > summary > .twgit-commit-chevron,
+.twgit-graph-commit[aria-expanded="true"] .twgit-commit-chevron { transform: rotate(90deg); }

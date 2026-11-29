@@ -1,3 +1,4 @@
+import {CommitAccordion} from './commit-log.js';
 import React, {useEffect, useMemo, useRef, useState} from 'react';
 import {PullRequestMerge, pullRequestMergeLabels} from './pull-request-merge.js';
 import type {PullRequestMergePort} from './publication-ui-port.js';
@@ -443,9 +444,7 @@ function PullRequests({name, remote, labels, locale, renderBlock, locateFor, ope
                     {commitsLoaded?.data && <>
                         {!commitsLoaded.data.commits.length && <p>{labels.noCommits}</p>}
                         <ol className="twgit-pr-details-list">{commitsLoaded.data.commits.map(commit => <li key={commit.oid}>
-                            <strong>{commit.message.split('\n')[0]}</strong>
-                            <code>{commit.oid.slice(0, 7)}</code>
-                            <small>{commit.author}{Number.isFinite(commit.timestamp) && <> · {new Date(commit.timestamp * 1000).toLocaleString(locale)}</>}</small>
+                            <CommitAccordion commit={commit} locale={locale}/>
                         </li>)}</ol>
                         {commitsLoaded.data.limited && <p>{labels.limitedCommits}</p>}
                     </>}

@@ -42,7 +42,7 @@ export async function publicationCommits(root: FileSystemDirectoryHandle, head: 
             guard();
             if (await git.isDescendent({...options, oid: base.oid, ancestor: oid})) break;
             const {commit} = await git.readCommit({...options, oid});
-            if (commit.parent.length === 1) commits.push({oid, message: commit.message.split('\n')[0],
+            if (commit.parent.length === 1) commits.push({oid, message: commit.message.split('\n')[0], fullMessage: commit.message,
                 author: commit.author.name, timestamp: commit.author.timestamp});
             if (!commit.parent.length) break;
             oid = commit.parent[0];

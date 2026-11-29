@@ -1,3 +1,4 @@
+import {CommitAccordion} from './commit-log.js';
 import React, {useEffect, useRef, useState} from 'react';
 import {GitPanelError} from './filesystem.js';
 import {inspectPublicationRepository, preparePublicationCommit, publicationCommits} from './publish-ref.js';
@@ -156,7 +157,7 @@ export function PullRequestCreation({repository, head, branch: working, locale, 
                         {' → '}<code>{base}</code></span>{labels.scope}</p>
                     {!commits && !error && <p role="status">{labels.loading}</p>}
                     {commits?.length === 0 && <p>{labels.noCommits}</p>}
-                    {commits?.map(commit => <label key={commit.oid} className="twgit-pr-commit" title={commit.oid}>
+                    {commits?.map(commit => <div key={commit.oid} className="twgit-pr-commit">
                         <input type="checkbox" aria-label={labels.select.replace('{commit}', commit.message)}
                             checked={chosen.has(commit.oid)} onChange={event => {
                                 const next = new Set(chosen);
@@ -164,8 +165,8 @@ export function PullRequestCreation({repository, head, branch: working, locale, 
                                 else next.delete(commit.oid);
                                 setChosen(next);
                             }}/>
-                        <span>{commit.message} <small>{commit.oid.slice(0, 8)}</small></span>
-                    </label>)}
+                        <CommitAccordion commit={commit} locale={locale}/>
+                    </div>)}
                     <label>{labels.title}<input required maxLength={256} value={title}
                         onChange={event => setTitle(event.currentTarget.value)}/></label>
                     <label>{labels.description}<textarea rows={3} maxLength={16000} value={body}

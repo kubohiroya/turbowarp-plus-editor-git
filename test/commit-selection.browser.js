@@ -132,6 +132,8 @@ test('runs a commit in English and keeps its history comparison free of selectio
     await panel.locator(`[data-oid="${head}"]`).first().click();
     const list = panel.locator('.twgit-element-list');
     await expect(list.locator('[data-git-element="code"]')).toBeVisible();
+    const record = list.locator('xpath=ancestor::*[contains(@class, "twgit-graph-record")][1]');
+    await expect(record.getByRole('region', {name: 'Commit log', exact: true})).toContainText('Record the code');
     await expect(list.getByRole('checkbox')).toHaveCount(0);
     await expect(list.locator('[data-git-status="commit"]').first()).toBeVisible();
     await expect(list.locator('[data-commit-selection]')).toHaveCount(0);
@@ -160,4 +162,48 @@ test('GitHub synchronization is a separate step between committing and creating 
         await workflow.getByRole('button', {name, exact: true}).click();
         await expect(panel.locator('.twgit-sync')).toHaveCount(0);
     }
+});
+
+
+test('PR commit accordions preserve full logs and keep expansion separate from selection', async t => {
+    const {page, panel} = await open(t, {locale: 'ja', displayName: 'ログ表示の検証作品'});
+    await panel.getByRole('list', {name: 'ローカル Git の表示'}).getByRole('button', {name: 'コミット', exact: true}).click();
+    await panel.locator('[data-git-element="code"]').locator('..').getByRole('checkbox').check();
+    await panel.getByLabel('コミットメッセージ').fill('歩数を変更\n\n10歩から20歩へ変更。\n緑の旗で確認する。');
+    await panel.getByRole('button', {name: 'コミットの実行', exact: true}).click();
+    await expect(panel.getByText('変更をローカルにコミットしました。', {exact: true})).toBeVisible();
+    await page.evaluate(() => openPullRequestLog());
+    await page.setViewportSize({width: 760, height: 720});
+    const selection = page.getByRole('region', {name: 'PRに含めるコミット', exact: true});
+    const checkbox = selection.getByRole('checkbox', {name: '歩数を変更 をPRに含める', exact: true});
+    const summary = selection.locator('.twgit-commit-accordion > summary');
+    await expect(checkbox).not.toBeChecked();
+    await expect(summary).toContainText('歩数を変更');
+    await expect(selection.locator('.twgit-commit-message')).toBeHidden();
+    await summary.focus();await page.keyboard.press('Enter');
+    await expect(selection.locator('.twgit-commit-message')).toHaveText('歩数を変更\n\n10歩から20歩へ変更。\n緑の旗で確認する。');
+    await expect(checkbox).not.toBeChecked();
+    await checkbox.check();
+    await summary.click();await expect(selection.locator('.twgit-commit-message')).toBeHidden();
+    await expect(checkbox).toBeChecked();
+    await summary.click();
+    await selection.getByLabel('PRのタイトル', {exact: true}).fill('歩数の更新');
+    await expect(selection.getByRole('button', {name: 'PRの内容を確認', exact: true})).toBeEnabled();
+    assert.equal((await page.evaluate(() => publicationCalls)).filter(call => call[0] !== 'read-refs').length, 0);
+    if (process.env.TWGIT_SCREENSHOTS) {
+        await mkdir(process.env.TWGIT_SCREENSHOTS, {recursive: true});
+        await selection.locator('.twgit-pr-commit').screenshot({path: process.env.TWGIT_SCREENSHOTS + '/pr-commit-log.png'});
+    }
+});
+
+test('remote commit logs preserve literal message text and tolerate an unknown date', async t => {
+    const {page} = await open(t, {locale: 'ja'});
+    await page.evaluate(() => openRemoteCommitLog());
+    const summary = page.locator('.twgit-commit-accordion > summary');
+    await expect(summary).toContainText('Remote subject');
+    await summary.focus();await page.keyboard.press('Space');
+    await expect(page.getByRole('region', {name: 'コミットログ', exact: true})).toContainText('remote author');
+    await expect(page.locator('.twgit-commit-message')).toContainText('<script>window.unexpected = true</script>');
+    assert.equal(await page.evaluate(() => window.unexpected), undefined);
+    await expect(page.locator('.twgit-commit-log time')).toHaveCount(0);
 });

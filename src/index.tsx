@@ -249,7 +249,7 @@ interface State extends ChangeSelection {
     snapshot: Snapshot | null;
     project: string | null;
     defaultProject: string | null;
-    commit: (ChangeSelection & {oid: string}) | null;
+    commit: (ChangeSelection & {oid: string; info: HistoryCommit}) | null;
     error: string | null;
     notice?: string;
     busy: boolean;
@@ -590,9 +590,15 @@ function GitPanel({vm, document, host, controller}: {vm: object; document: Docum
     const commitChangeList = useRef<HTMLDivElement>(null);
     const revealCommit = useRef<string | null>(null);
     useEffect(() => {
-        if (!shown || !commit || revealCommit.current !== commit.oid || !commitChangeList.current) return;
-        revealCommit.current = null;
-        commitChangeList.current.scrollIntoView({block: 'start'});
+        if (!shown || !commit || revealCommit.current !== commit.oid) return;
+        // The graph expands the selected record before the next frame, including selections from the drawer.
+        const view = document.defaultView!;
+        const frame = view.requestAnimationFrame(() => {
+            if (revealCommit.current !== commit.oid || !commitChangeList.current) return;
+            revealCommit.current = null;
+            commitChangeList.current.scrollIntoView({block: 'start'});
+        });
+        return () => view.cancelAnimationFrame(frame);
     }, [shown, commit]);
     const view = commitView ? 'history' : 'changes';
     const element = elements[view] ?? null;
@@ -646,7 +652,7 @@ function GitPanel({vm, document, host, controller}: {vm: object; document: Docum
         if (request) revealCommit.current = oid;
         return {
             ...(baseline !== snapshot ? {snapshot: baseline, changes: baseline.changes, selected: null, diff: null} : {}),
-            commit: {oid, changes, selected: null, diff: null}
+            commit: {oid, info: await repository.readCommitInfo(oid), changes, selected: null, diff: null}
         };
     });
     controller.openCommit = (language, repository, oid) => {
@@ -1071,6 +1077,12 @@ function GitPanel({vm, document, host, controller}: {vm: object; document: Docum
             </button>
         </li>)}</ul>
     </section> : null;
+    const selectedCommitChanges = commitView && commit && <div ref={commitChangeList}>
+        {projectChanges === 'loading' && <p role="status">{projectChangeLabels(locale).loading}</p>}
+        {projectChanges === 'unreadable' && <p>{projectChangeLabels(locale).unreadable}</p>}
+        {projectList ? null : fileDetails}
+        {!changes.length && <p>{labels.clean}</p>}
+    </div>;
     const projectChangeList = projectList && <ProjectChangeListView changes={projectList} accordion={!commitView}
         selected={selection ? element : null} selectedFile={selected} locale={locale} busy={state.busy}
         onSelect={openElement} onSelectFile={openFile} fileListOpen={fileListOpen} setFileListOpen={setFileListOpen}
@@ -1081,6 +1093,9 @@ function GitPanel({vm, document, host, controller}: {vm: object; document: Docum
             const change = pending.get(file.path);
             return change && !unsaved.has(file.path) ? savedFileRow(change) : null;
         }}/>;
+    const commitChanges = <>{selectedCommitChanges}{projectList && projectChangeList}</>;
+    const graphCommits = commit && !history.commits.some(entry => entry.oid === commit.oid) ?
+        [...history.commits, commit.info] : history.commits;
     const content = <>
             <header>
                 {!slot && <h2>{labels.title}</h2>}
@@ -1219,7 +1234,8 @@ function GitPanel({vm, document, host, controller}: {vm: object; document: Docum
                             current.current.snapshot?.head === snapshot.head && current.current.snapshot?.branch === snapshot.branch}/>}
                     <h3 className="twgit-section-heading">{labels.history}</h3>
                     {state.snapshot && <HistoryScope branch={state.snapshot.branch} head={state.snapshot.head} locale={locale}/>}
-                    {state.snapshot && <HistoryGraph commits={history.commits} selected={state.commit?.oid ?? null} locale={locale} busy={state.busy}
+                    {state.snapshot && <HistoryGraph commits={graphCommits} selected={state.commit?.oid ?? null}
+                        renderCommit={entry => commit?.oid === entry.oid ? commitChanges : null} locale={locale} busy={state.busy}
                         onSelect={oid => void selectCommit(oid)} hasMore={!!history.cursor} loadingMore={history.loading}
                         onShowWork={host.collaboration?.showCommitWork} workLabel={host.collaboration?.workLabel}
                         onShowMore={showMoreHistory} localBranches={state.snapshot.branches} onOpenVersion={controller.openVersion} onRestoreVersion={controller.restoreVersion}
@@ -1233,12 +1249,6 @@ function GitPanel({vm, document, host, controller}: {vm: object; document: Docum
                     {history.failed && <p>{labels.historyFailed}</p>}
                     {state.snapshot && !history.loading && !history.failed && !history.commits.length && <p>{labels.unborn}</p>}
                 </>}
-                {commitView && commit && <div ref={commitChangeList}>
-                    {projectChanges === 'loading' && <p role="status">{projectChangeLabels(locale).loading}</p>}
-                    {projectChanges === 'unreadable' && <p>{projectChangeLabels(locale).unreadable}</p>}
-                    {projectChangeList ?? fileDetails}
-                    {!changes.length && <p>{labels.clean}</p>}
-                </div>}
                     {commitView && branching && state.snapshot && <section className="twgit-branches" aria-label={labels.branches}>
                         <h3>{labels.branches}</h3>
                         <ul>{state.snapshot.branches.map(name => <li key={name}><code>{name}</code>
@@ -1538,7 +1548,7 @@ function HistoryEntry({vm, locale, query}: {vm: object; locale: string; query: s
         return result;
     };
     const term = query.trim().toLowerCase();
-    const matches = term ? history.commits.filter(commit => [commit.message, commit.author, commit.oid, ...commit.refs.map(ref => ref.name)]
+    const matches = term ? history.commits.filter(commit => [commit.message, commit.fullMessage ?? '', commit.author, commit.oid, ...commit.refs.map(ref => ref.name)]
         .some(value => value.toLowerCase().includes(term))) : history.commits;
     return <div className="twgit-history-view" ref={root}>
         {modes.length > 0 && <div className="twgit-history-actions">
