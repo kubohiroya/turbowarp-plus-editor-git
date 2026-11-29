@@ -38,6 +38,12 @@ export interface ProjectChanges {
     loadAsset: ProjectAssetLoader;
 }
 
+export interface CommitSelection {
+    paths: ReadonlySet<string>;
+    availablePaths: ReadonlySet<string>;
+    onChange(paths: readonly string[], included: boolean): void;
+}
+
 /**
  * Reads the selected project folder in the last commit and the working tree (or a commit and its parent) and arranges
  * the changed files by stage, sprite and element. `undefined` while there is no project; `'loading'` and `'unreadable'`
@@ -99,31 +105,45 @@ function elementTitle(element: ProjectElementChange, target: ProjectTargetChange
     }
 }
 
-function ElementRow({element, target, labels, locale, loadAsset, selected, busy, onSelect}: {
+function ElementRow({element, target, labels, locale, loadAsset, selected, busy, onSelect, commitSelection}: {
     element: ProjectElementChange; target: ProjectTargetChanges | null; labels: Labels; locale: string;
     loadAsset: ProjectAssetLoader; selected: boolean; busy: boolean; onSelect(): void;
+    commitSelection?: CommitSelection;
 }) {
     const version: ProjectVersion = element.md5ext?.after ? 'after' : 'before';
     const image = useAssetImage(element.kind === 'costumes' ? element.md5ext?.[version] : undefined, version, loadAsset);
     const kind = {code: 'code', costumes: 'image', sounds: 'audio', data: 'data', settings: 'data'} as const;
     const groups = [...new Set(element.files.map(file => file.group))];
     const gitLabels = labelsFor(locale);
-    return <li><button className="twgit-file twgit-element" data-git-element={element.kind} disabled={busy} aria-pressed={selected}
+    const paths = [...new Set(element.files.map(file => file.path))].filter(path => commitSelection?.availablePaths.has(path));
+    const includedCount = paths.filter(path => commitSelection?.paths.has(path)).length;
+    const included = paths.length > 0 && includedCount === paths.length;
+    const mixed = includedCount > 0 && !included;
+    const title = elementTitle(element, target, labels, locale);
+    const owner = target ? target.isStage ? labels.stage : target.name : labels.project;
+    return <li className={commitSelection ? 'twgit-commit-element-row' : undefined}>
+        {commitSelection && <input type="checkbox" checked={included} aria-checked={mixed ? 'mixed' : included}
+            ref={input => {if (input) input.indeterminate = mixed;}}
+            aria-label={gitLabels.includeFile.replace('{path}', `${owner}: ${title}`)} title={paths.join(', ')}
+            disabled={busy || !paths.length} onChange={event => commitSelection.onChange(paths, event.currentTarget.checked)}/>}
+        <button className="twgit-file twgit-element" data-git-element={element.kind} disabled={busy} aria-pressed={selected}
         onClick={onSelect}>
         {image ? <img src={image} alt=""/> : <FileKindIcon kind={kind[element.kind]}/>}
-        <span className="twgit-element-name">{elementTitle(element, target, labels, locale)}</span>
+        <span className="twgit-element-name">{title}</span>
         {element.status !== 'updated' && <small className="twgit-review-status">{labels[element.status]}</small>}
-        {groups.map(group => <GitStatusBadge key={group} group={group} labels={gitLabels}/>)}
+        {included || mixed ? <GitStatusBadge group={groups[0]} labels={gitLabels} included={mixed ? 'mixed' : true}/> :
+            groups.map(group => <GitStatusBadge key={group} group={group} labels={gitLabels}/>)}
     </button></li>;
 }
 
 /** The change list arranged by the project's stage, sprites and elements, followed by the remaining files. */
 export function ProjectChangeListView({changes, selected, selectedFile, locale, busy, onSelect, onSelectFile,
-    renderOtherFile, fileList, fileListOpen, setFileListOpen}: {
+    renderOtherFile, fileList, fileListOpen, setFileListOpen, commitSelection}: {
     changes: ProjectChanges; selected: string | null; selectedFile?: ChangedFile | null; locale: string; busy: boolean;
     onSelect(key: string): void; onSelectFile(file: ChangedFile): void; fileList: React.ReactNode;
     fileListOpen: boolean; setFileListOpen(open: boolean): void;
     renderOtherFile?(file: ChangedFile): React.ReactNode;
+    commitSelection?: CommitSelection;
 }) {
     const labels = projectChangeLabels(locale);
     const gitLabels = labelsFor(locale);
@@ -132,12 +152,14 @@ export function ProjectChangeListView({changes, selected, selectedFile, locale, 
         {list.targets.map(target => <section key={target.key}>
             <TargetHeading target={target} labels={labels} loadAsset={loadAsset}/>
             <ul>{target.elements.map(element => <ElementRow key={element.key} element={element} target={target} labels={labels}
-                locale={locale} loadAsset={loadAsset} selected={selected === element.key} busy={busy} onSelect={() => onSelect(element.key)}/>)}</ul>
+                locale={locale} loadAsset={loadAsset} selected={selected === element.key} busy={busy} onSelect={() => onSelect(element.key)}
+                commitSelection={commitSelection}/>)}</ul>
         </section>)}
         {list.project.length > 0 && <section>
             <h4 className="twgit-element-target"><span>{labels.project}</span></h4>
             <ul>{list.project.map(element => <ElementRow key={element.key} element={element} target={null} labels={labels}
-                locale={locale} loadAsset={loadAsset} selected={selected === element.key} busy={busy} onSelect={() => onSelect(element.key)}/>)}</ul>
+                locale={locale} loadAsset={loadAsset} selected={selected === element.key} busy={busy} onSelect={() => onSelect(element.key)}
+                commitSelection={commitSelection}/>)}</ul>
         </section>}
         {list.other.length > 0 && <section>
             <h4 className="twgit-element-target"><span>{labels.other}</span></h4>

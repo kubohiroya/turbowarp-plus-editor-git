@@ -1,5 +1,11 @@
 # TurboWarp Plus Editor Git
 
+## Select changes for a commit
+
+In **Commit**, use the checkbox at the left of each changed item. Selected items show **Include in commit** and update the selected file count. Enter a message and press **Run commit** to record only the selected files.
+
+Selection is by file: code and settings stored in the same `project.source.json` stay synchronized. An item spanning several files shows a mixed state when only some are selected. Selecting checkboxes does not itself change the Git index.
+
 [日本語](README.ja.md)
 
 Local Git adds a panel to the TurboWarp Plus Editor. Select the repository root once; its root is the sb3-toolchain v1 project folder. Project editing and saving are supplied by the Editor's project-folder integration.

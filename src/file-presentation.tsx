@@ -49,9 +49,10 @@ export function FileIdentity({path, id}: {path: string; id?: string}) {
 
 const statusMarks: Record<ChangeGroup, string> = {staged: '✓', unstaged: '○', untracked: '+', commit: '◆'};
 
-export function GitStatusBadge({group, labels}: {group: ChangeGroup; labels: Labels}) {
-    return <span className="twgit-status-badge" data-git-status={group}>
-        <span aria-hidden="true" className="twgit-status-mark">{statusMarks[group]}</span>
-        {labels.gitStatus[group]}
+export function GitStatusBadge({group, labels, included}: {group: ChangeGroup; labels: Labels; included?: boolean | 'mixed'}) {
+    const selection = included === 'mixed' ? 'partial' : included ? 'included' : undefined;
+    return <span className="twgit-status-badge" data-git-status={selection ? undefined : group} data-commit-selection={selection}>
+        <span aria-hidden="true" className="twgit-status-mark">{selection ? included === 'mixed' ? '−' : '✓' : statusMarks[group]}</span>
+        {included === 'mixed' ? labels.partiallyIncluded : included ? labels.stage : labels.gitStatus[group]}
     </span>;
 }

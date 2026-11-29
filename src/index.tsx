@@ -983,13 +983,16 @@ function GitPanel({vm, document, host, controller}: {vm: object; document: Docum
         const change = pending.get(path);
         return change && !unsaved.has(path) ? [{path, oid: change.after}] : [];
     });
-    const toggleCommitFile = (path: string, included: boolean) => {
+    const toggleCommitFiles = (selected: readonly string[], included: boolean) => {
         if (!state.repository || !snapshot?.branch) return;
         const paths = new Set(selectedPaths);
-        if (included) paths.add(path);
-        else paths.delete(path);
+        for (const path of selected) {
+            if (included && pending.has(path) && !unsaved.has(path)) paths.add(path);
+            else paths.delete(path);
+        }
         setCommitSelection({repository: state.repository, branch: snapshot.branch, head: snapshot.head, scope: snapshot.scope, paths});
     };
+    const toggleCommitFile = (path: string, included: boolean) => toggleCommitFiles([path], included);
     const saveFiles = () => run(async () => {
         try {await host.saveProjectFiles?.();}
         catch {throw new GitPanelError('saveFilesFailed');}
@@ -1033,7 +1036,7 @@ function GitPanel({vm, document, host, controller}: {vm: object; document: Docum
             aria-pressed={selected?.path === change.path} onClick={() => openDiff(change)}>
             <FileIdentity path={change.path}/>
             <small className="twgit-change-kind">{!change.after ? labels.deleted : !change.before ? labels.added : labels.modified}</small>
-            <GitStatusBadge group={change.group} labels={labels}/>
+            <GitStatusBadge group={change.group} labels={labels} included={writable && selectedPaths.has(change.path)}/>
         </button>
     </li>;
     const savedFileList = (files: readonly FileChange[]) =>
@@ -1055,6 +1058,8 @@ function GitPanel({vm, document, host, controller}: {vm: object; document: Docum
         selected={selection ? element : null} selectedFile={selected} locale={locale} busy={state.busy}
         onSelect={openElement} onSelectFile={openFile} fileListOpen={fileListOpen} setFileListOpen={setFileListOpen}
         fileList={commitView ? fileDetails : projectFiles.length > 0 && savedFileList(projectFiles)}
+        commitSelection={writable ? {paths: selectedPaths, availablePaths: new Set(savedFiles.map(file => file.path)),
+            onChange: toggleCommitFiles} : undefined}
         renderOtherFile={commitView ? undefined : file => {
             const change = pending.get(file.path);
             return change && !unsaved.has(file.path) ? savedFileRow(change) : null;

@@ -1,7 +1,7 @@
 export const messages = {
     en: {
         pullRequests: 'Pull requests',
-        workflow: 'Local Git views', saveStep: 'Save files', reviewStep: 'Commit saved changes',
+        workflow: 'Local Git views', saveStep: 'Save files', reviewStep: 'Commit',
         noUnsavedFiles: 'No unsaved files.', noFilesToCommit: 'No saved changes to commit.',
         saveFiles: 'Save unsaved files', includeFile: 'Include in commit: {path}',
         unsavedComparison: 'HEAD → Unsaved edits', selectUnsaved: 'Select a file to compare its unsaved edits with HEAD.',
@@ -47,7 +47,7 @@ export const messages = {
         remoteFailed: 'Could not complete the GitHub operation. Check the connection and try again.',
         remoteDone: 'The GitHub operation finished.',
         stage: 'Include in commit', unstage: 'Remove from commit',
-        commitLabel: 'Commit message', commitButton: 'Commit', committed: 'Recorded the changes (commit).',
+        commitLabel: 'Commit message', commitButton: 'Run commit', partiallyIncluded: 'Partly included in commit', committed: 'Recorded the changes (commit).',
         commitAuthor: 'Recorded as',
         saveFirst: 'Save the project before adding its changes to the next record.',
         author: 'Set user.name and user.email for this repository in Git before recording. The Editor does not change Git settings.',
@@ -95,7 +95,7 @@ export const messages = {
     },
     ja: {
         pullRequests: 'プルリクエスト',
-        workflow: 'ローカル Git の表示', saveStep: 'ファイルの保存', reviewStep: '保存のコミット',
+        workflow: 'ローカル Git の表示', saveStep: 'ファイルの保存', reviewStep: 'コミット',
         noUnsavedFiles: '未保存のファイルはありません。', noFilesToCommit: 'コミットできる保存済みの変更はありません。',
         saveFiles: '未保存のファイルを保存', includeFile: 'コミットに含める: {path}',
         unsavedComparison: 'HEAD → 未保存の編集', selectUnsaved: 'ファイルを選ぶと、未保存の編集と HEAD の差分が表示されます。',
@@ -141,7 +141,7 @@ export const messages = {
         remoteFailed: 'GitHub との操作を完了できませんでした。接続を確認して、もう一度試してください。',
         remoteDone: 'GitHub との操作が終わりました。',
         stage: 'コミットに含める', unstage: 'コミットから外す',
-        commitLabel: 'コミットメッセージ', commitButton: 'コミット', committed: '変更をローカルにコミットしました。',
+        commitLabel: 'コミットメッセージ', commitButton: 'コミットの実行', partiallyIncluded: '一部をコミットに含める', committed: '変更をローカルにコミットしました。',
         commitAuthor: 'コミットの作者',
         saveFirst: 'コミットに含める前にファイルを保存してください。',
         author: 'コミットする前に、Git でこのリポジトリの user.name と user.email を設定してください。Editor は Git の設定を変えません。',
