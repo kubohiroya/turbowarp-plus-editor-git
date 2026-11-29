@@ -16,7 +16,7 @@ const before = {targets: [{...target, isStage: true, name: 'Stage'}, {...target,
         move: {opcode: 'motion_movesteps', next: null, parent: 'flag', inputs: {STEPS: [1, [4, '10']]}, fields: {}, shadow: false, topLevel: false}
     }}]};
 
-globalThis.mountCommitSelection = async ({locale = 'ja', writable = true} = {}) => {
+globalThis.mountCommitSelection = async ({locale = 'ja', writable = true, displayName} = {}) => {
     document.head.append(Object.assign(document.createElement('style'), {textContent: style}));
     const storage = await navigator.storage.getDirectory();
     const root = await storage.getDirectoryHandle(crypto.randomUUID(), {create: true});
@@ -52,8 +52,11 @@ globalThis.mountCommitSelection = async ({locale = 'ja', writable = true} = {}) 
     const initialIndex = Array.from(new Uint8Array(await read('.git/index')));
     const repository = await openRepository(root);
     const initialHead = (await repository.read('')).head;
+    globalThis.setRepositoryDisplayName = name => {displayName = name;};
     const panel = mountGitPanel({vm: {}, document, host: {
         openProject: async () => 'cancelled', isProjectDirty: () => false, isProjectRunning: () => false,
+        repositoryName: async () => displayName,
+        openPanel(request) {globalThis.gitTabIcon = request.icon; return false;},
         ...writable ? {localWrite: {}} : {}
     }});
     await panel.selectRepository(root, root);
@@ -61,7 +64,7 @@ globalThis.mountCommitSelection = async ({locale = 'ja', writable = true} = {}) 
     globalThis.inspectCommitSelection = async () => {
         const snapshot = await repository.read('');
         const changes = snapshot.head ? await repository.historyChanges(snapshot, snapshot.head) : [];
-        return {initialIndex, initialHead, index: Array.from(new Uint8Array(await read('.git/index'))), head: snapshot.head,
+        return {rootName: root.name, initialIndex, initialHead, index: Array.from(new Uint8Array(await read('.git/index'))), head: snapshot.head,
             committedPaths: changes.map(change => change.path).sort(), changes: snapshot.changes.map(change => change.path)};
     };
 };

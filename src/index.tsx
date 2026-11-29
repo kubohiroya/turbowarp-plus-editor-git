@@ -19,7 +19,7 @@ import type {BranchButtonState} from './branch-button.js';
 import {HistoryGraph, HistoryScope} from './history-graph-view.js';
 import type {HistoryActionResult} from './history-graph-view.js';
 import {labelsFor} from './messages.js';
-import {GitWorkflow, PanelIcon, RepositoryIdentity, panelViews} from './panel-navigation.js';
+import {GitWorkflow, PanelIcon, RepositoryIdentity, panelViews, repositoryTabIcon} from './panel-navigation.js';
 import type {PanelView} from './panel-navigation.js';
 import {GitPanelError, pathParts} from './filesystem.js';
 import {ConnectionSettings, GitConnectionPreferences, GitHubSync} from './connection-settings.js';
@@ -85,6 +85,8 @@ export interface GitHost {
     renderReviewBlock?: ProjectBlockRenderer;
     openProject(directory: FileSystemDirectoryHandle, confirmReplace: () => boolean): Promise<'opened' | 'cancelled'>;
     projectDirectory?(): FileSystemDirectoryHandle | null;
+    /** The user-facing name of a repository, such as an OPFS project's saved title instead of its internal handle name. */
+    repositoryName?(root: FileSystemDirectoryHandle): string | undefined | Promise<string | undefined>;
     unsavedProjectPaths?(): ReadonlySet<string> | null;
     readUnsavedProjectFile?(path: string): Uint8Array | null | undefined;
     subscribeProjectEdits?(listener: () => void): () => void;
@@ -137,6 +139,8 @@ export interface GitPanelRequest {
     reference: {providerId: string; documentId: string};
     filename: string;
     title?: string;
+    /** An image URL displayed before the utility tab's title. */
+    icon?: string;
     transient?: boolean;
     /** Tabs of one area share a split panel of the host's layout. */
     area?: string;
@@ -238,6 +242,7 @@ interface ChangeSelection {
 }
 interface State extends ChangeSelection {
     repository: Repository | null;
+    repositoryName?: string;
     snapshot: Snapshot | null;
     project: string | null;
     defaultProject: string | null;
@@ -406,7 +411,7 @@ function GitPanel({vm, document, host, controller}: {vm: object; document: Docum
     controller.open = (language, inactive = false) => {
         setLocale(language);
         const opened = host.openPanel?.({reference: {providerId: 'turbowarp-plus-git', documentId: 'local-git'},
-            filename: 'Git', title: labelsFor(language).title, transient: true, inactive,
+            filename: 'Git', title: labelsFor(language).title, icon: repositoryTabIcon, transient: true, inactive,
             mount(element, close) {
                 setVisible(false);
                 setSlot({element, close});
@@ -422,6 +427,10 @@ function GitPanel({vm, document, host, controller}: {vm: object; document: Docum
         const directory = host.projectDirectory?.();
         return directory ? (await resolveFromRoot(root, directory))?.join('/') ?? null : null;
     };
+    const repositoryName = async (root: FileSystemDirectoryHandle) => {
+        try {return await host.repositoryName?.(root);}
+        catch {return undefined;}
+    };
     controller.refresh = async (automatic = false, whileHidden = false) => {
         if (!alive.current || !current.current.repository) return;
         if (!shownRef.current && !whileHidden) {
@@ -435,11 +444,12 @@ function GitPanel({vm, document, host, controller}: {vm: object; document: Docum
         await run(async () => {
             const {repository} = current.current;
             const project = current.current.project ?? await openProjectPath(repository!.root);
+            const name = await repositoryName(repository!.root);
             // A save or a Git command may still be finishing its writes; read again briefly before reporting a change.
             for (let attempt = 1; ; attempt++) {
                 try {
                     const snapshot = await repository!.read(project ?? '');
-                    return {project, snapshot, changes: snapshot.changes, selected: null, diff: null, commit: null};
+                    return {project, repositoryName: name, snapshot, changes: snapshot.changes, selected: null, diff: null, commit: null};
                 } catch (error) {
                     if (!(error instanceof GitPanelError && error.code === 'changed') || attempt >= 5) throw error;
                     await new Promise(resolve => setTimeout(resolve, 200 * attempt));
@@ -520,9 +530,10 @@ function GitPanel({vm, document, host, controller}: {vm: object; document: Docum
         const repository = await openRepository(root);
         const snapshot = await repository.read(project ?? '');
         const defaultProject = await repository.defaultProject(await repository.browse());
+        const name = await repositoryName(root);
         if (disconnect) await host.connectionSettings?.disconnect();
         setElements({});
-        return {...initial, repository, snapshot, project, defaultProject, changes: snapshot.changes};
+        return {...initial, repository, repositoryName: name, snapshot, project, defaultProject, changes: snapshot.changes};
     };
     controller.selectRepository = async (root, directory) => {
         const result = await run(async () => {
@@ -1068,7 +1079,7 @@ function GitPanel({vm, document, host, controller}: {vm: object; document: Docum
             <header>
                 {!slot && <h2>{labels.title}</h2>}
                 <div className="twgit-repository-heading">
-                    <RepositoryIdentity repositoryName={state.repository?.root.name} labels={labels}
+                    <RepositoryIdentity repositoryName={state.repositoryName ?? state.repository?.root.name} labels={labels}
                         repositoryAction={<button type="button" className="twgit-panel-action"
                             onClick={() => void controller.refresh()} disabled={!state.repository || state.busy}>
                             <PanelIcon name="refresh"/>{labels.refresh}</button>}/>
