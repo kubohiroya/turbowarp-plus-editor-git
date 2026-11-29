@@ -70,6 +70,7 @@ test('clones the default branch with a root project in memory and writes it into
     const head = await publishProject(fixture);
     const {asked, options} = cloneOptions(fixture);
     const phases = new Set();
+    const beforeClone = Date.now();
     const result = await cloneRemoteProject({...options, onProgress: event => phases.add(event.phase)});
     assert.equal(result.ok, true);
     const {snapshot} = result;
@@ -91,6 +92,9 @@ test('clones the default branch with a root project in memory and writes it into
     assert.equal(await readFile(join(path, 'sb3-source.json'), 'utf8'), source);
     assert.equal(git(path, 'rev-parse', 'HEAD'), head);
     assert.equal(git(path, 'symbolic-ref', 'HEAD'), 'refs/heads/trunk');
+    const cloned = await openRepository(directoryHandle(path));
+    const checkedAt = (await cloned.readSummary()).checkedAt;
+    assert.ok(checkedAt >= beforeClone && checkedAt <= Date.now());
     assert.equal(git(path, 'rev-parse', 'refs/remotes/origin/trunk'), head);
     assert.equal(git(path, 'rev-list', '--count', 'HEAD'), '3');
     assert.equal(git(path, 'status', '--porcelain'), '');

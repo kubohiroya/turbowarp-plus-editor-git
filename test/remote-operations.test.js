@@ -41,7 +41,12 @@ test('panel operations preserve worktrees on rejected pulls and never retry an u
     await writeFile(join(seed, 'project.txt'), 'incoming\n');
     const incoming = commit(seed, 'incoming');
     git(seed, 'push', bare, 'main');
+    const beforeCheck = Date.now();
     await operate('fetch');
+    const checkedAt = (await repository.readSummary()).checkedAt;
+    assert.ok(checkedAt >= beforeCheck && checkedAt <= Date.now());
+    const checkRecord = join(client, '.git/tw-plus-remote-check.json');
+    const lastCheck = await readFile(checkRecord);
     assert.equal(git(client, 'rev-parse', 'refs/remotes/origin/main'), incoming);
     assert.equal(git(client, 'rev-parse', 'HEAD'), initial);
     assert.deepEqual(await capture(), beforeFetch);
@@ -51,6 +56,7 @@ test('panel operations preserve worktrees on rejected pulls and never retry an u
     const dirty = await capture();
     const requestCount = fixture.requests.length;
     await assert.rejects(operate('pull'), {code: 'pullUnsafe'});
+    assert.deepEqual(await readFile(checkRecord), lastCheck);
     assert.equal(fixture.requests.length, requestCount);
     assert.deepEqual(await capture(), dirty);
     await writeFile(source, 'initial\n');
@@ -63,6 +69,7 @@ test('panel operations preserve worktrees on rejected pulls and never retry an u
     failPath = join(client, '.git/index');
     const beforeWriteFailure = await capture();
     await assert.rejects(operate('pull'), /Fixture write failure/);
+    assert.deepEqual(await readFile(checkRecord), lastCheck);
     assert.equal(git(client, 'rev-parse', 'HEAD'), initial);
     assert.deepEqual(await capture(), beforeWriteFailure);
     await operate('pull');
@@ -76,7 +83,10 @@ test('panel operations preserve worktrees on rejected pulls and never retry an u
     allowWrite = true;
     await writeFile(source, 'outgoing\n');
     const pushed = commit(client, 'outgoing');
+    const beforePushCheck = Date.now();
     await operate('push');
+    assert.ok((await repository.readSummary()).checkedAt >= beforePushCheck);
+    const confirmedPush = await readFile(checkRecord);
     assert.equal(git(bare, 'rev-parse', 'main'), pushed);
     assert.equal(git(bare, 'show', 'main:project.txt'), 'outgoing');
     await writeFile(source, 'response dropped\n');
@@ -86,6 +96,7 @@ test('panel operations preserve worktrees on rejected pulls and never retry an u
         request.path.endsWith('/git-receive-pack')).length;
     const count = writeCount();
     await assert.rejects(operate('push'), {code: 'pushUnknown'});
+    assert.deepEqual(await readFile(checkRecord), confirmedPush);
     assert.equal(writeCount(), count + 1);
     assert.equal(git(bare, 'rev-parse', 'main'), uncertain);
     assert.equal(git(client, 'rev-parse', 'refs/remotes/origin/main'), pushed);

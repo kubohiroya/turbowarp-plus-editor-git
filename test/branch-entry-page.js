@@ -29,6 +29,7 @@ globalThis.mountEntry = ({locale, writable, panelFirst, connection, folders, dev
     bar.after(side);
     const vm = {};
     globalThis.host = {dirty: false, opened: null, browserFolder: 0};
+    let connectionState = {status: 'disconnected'};
     let notify;
     const mount = () => mountGitPanel({vm, document, host: {
         // A host that reopens the project as the project folder does: while it loads, no folder is open, so the host
@@ -63,10 +64,14 @@ globalThis.mountEntry = ({locale, writable, panelFirst, connection, folders, dev
             ...deviceFolders === false ? {deviceFolders: false} : {}
         } : {},
         // A GitHub connection that never connects, enough to show where Git is set up.
-        ...connection ? {connectionSettings: {modes: ['cloudflare'], getView: () => ({mode: 'cloudflare', state: {status: 'disconnected'}}),
+        ...connection ? {connectionSettings: {modes: ['cloudflare'], getView: () => ({mode: 'cloudflare', state: connectionState}),
             async select() {}, async connect() {}, async refresh() {}, async disconnect() {},
             ...unified ? {openAccountSettings: language => {host.accountSettings = (host.accountSettings ?? []).concat(language);}} : {}}} : {}}});
     host.setDirty = dirty => {host.dirty = dirty; notify?.('changed');};
+    host.setConnectionStatus = status => {
+        connectionState = status === 'connected' ? {status, account: {login: 'fixture'}} : {status};
+        notify?.('loaded');
+    };
     // The button may be rendered before or after the panel is mounted.
     if (panelFirst) globalThis.panel = mount();
     render(renderBranchButton(React.createElement, {vm, locale}), bar);

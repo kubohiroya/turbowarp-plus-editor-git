@@ -197,16 +197,75 @@
 .twgit-file-menu-item[aria-disabled="true"] { opacity: .5; cursor: default; }
 .twgit-panel.twgit-connection-dialog {
     display: none;
-    width: min(460px, calc(100vw - 32px));
-    height: auto;
+    width: min(640px, calc(100vw - 32px));
+    height: fit-content;
     max-height: 85dvh;
+    box-sizing: border-box;
     padding: 0;
 }
 .twgit-panel.twgit-connection-dialog[open] { display: flex; }
+.twgit-connection-dialog > header { flex: none; }
 .twgit-connection-dialog::backdrop { background: #0006; }
 .twgit-connection-body { overflow: auto; padding: 12px 16px; }
 .twgit-connection-body > p { margin: 4px 0; overflow-wrap: anywhere; }
 .twgit-connection-body > label { display: block; margin: 4px 0; }
+.twgit-panel.twgit-connection-visual { width: min(960px, calc(100vw - 32px)); }
+.twgit-connection-visual > header h2 { margin: 0; }
+.twgit-connection-visual > header .twgit-close { margin-inline-start: auto; }
+.twgit-connection-visual .twgit-connection-body { padding: 10px 14px 8px; }
+.twgit-connection-route-viewport { overflow-x: auto; padding: 1px; }
+.twgit-connection-route {
+    --twgit-auth-color: #c52a32;
+    --twgit-route-gap: 16px;
+    display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--twgit-route-gap);
+    list-style: none; padding: 0; margin: 0; min-width: 440px;
+}
+.twgit-connection-route[data-auth-state="connected"] { --twgit-auth-color: #16853b; }
+.twgit-connection-route[data-auth-state="connecting"] { --twgit-auth-color: #d2a300; }
+.twgit-connection-node {
+    position: relative; min-width: 0; padding: 8px; text-align: center;
+    border: 1.5px solid color-mix(in srgb, var(--twgit-auth-color) 65%, Canvas);
+    border-radius: 10px; background: color-mix(in srgb, var(--twgit-auth-color) 5%, Canvas);
+}
+.twgit-connection-node:not(:last-child)::after {
+    content: ''; position: absolute; left: calc(100% + 1px); top: 62px;
+    width: calc(var(--twgit-route-gap) + 1px); height: 6px; background: var(--twgit-auth-color);
+}
+.twgit-connection-node-caption { display: flex; align-items: center; justify-content: center; min-height: 28px; font-size: 11px; line-height: 1.25; color: GrayText; }
+.twgit-connection-node-icon {
+    display: grid; place-items: center; height: 56px;
+    color: color-mix(in srgb, var(--twgit-auth-color) 85%, CanvasText);
+}
+.twgit-connection-node-icon > svg { width: 54px; height: 48px; }
+.twgit-connection-node-icon img { width: 44px; height: 44px; border-radius: 50%; object-fit: cover; border: 2px solid var(--twgit-auth-color); }
+.twgit-connection-node > strong { display: block; font-size: 14px; overflow-wrap: anywhere; }
+.twgit-connection-node > .twgit-connection-folder {
+    display: flex; align-items: start; justify-content: center; gap: 4px; line-height: 1.4;
+}
+.twgit-connection-repository {
+    display: flex; align-items: start; justify-content: center; gap: 5px;
+    font-size: 14px; font-weight: 600; line-height: 1.4; color: LinkText; overflow-wrap: anywhere; text-decoration: underline;
+}
+.twgit-connection-repository svg { flex: none; margin-block-start: 1px; }
+.twgit-connection-visual .twgit-connection-status { margin: 0; font-size: 13px; font-weight: 600; white-space: nowrap; }
+.twgit-connection-actions {
+    display: flex; justify-content: center; flex-wrap: wrap; gap: 12px; flex: none;
+    border-block-start: 1px solid GrayText;
+}
+.twgit-panel > .twgit-connection-actions { padding: 12px 16px; font-size: 16px; }
+.twgit-connection-actions button {
+    display: inline-flex; justify-content: center; align-items: center; gap: 8px;
+    min-width: 160px; min-height: 46px; padding: 10px 24px; font-size: 16px; font-weight: 600;
+}
+.twgit-connection-actions .twgit-connection-connect { background: #166b3b; border-color: #166b3b; color: #fff; }
+.twgit-connection-icon { display: inline-flex; position: relative; flex: none; }
+.twgit-connection-badge {
+    position: absolute; right: -3px; top: -2px; width: 7px; height: 7px;
+    border: 1.5px solid Canvas; border-radius: 50%; background: #c52a32;
+}
+.twgit-connection-badge[data-git-connection-state="connected"] { background: #16853b; }
+.twgit-connection-badge[data-git-connection-state="connecting"] { background: #c28a00; }
+.twgit-connection-badge[data-git-connection-state="reauth-required"] { background: #c15d00; }
 .twgit-panel.twgit-release-dialog { width: min(620px, calc(100vw - 32px)); height: fit-content; }
 .twgit-release-dialog section + section { border-block-start: 1px solid var(--twgit-border); margin-block-start: 12px; }
 .twgit-release-dialog pre { white-space: pre-wrap; overflow-wrap: anywhere; padding: 8px; background: color-mix(in srgb, CanvasText 5%, Canvas); }

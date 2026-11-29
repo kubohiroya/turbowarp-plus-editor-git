@@ -2,6 +2,7 @@ import * as git from 'isomorphic-git';
 import {createTwoFilesPatch} from 'diff';
 import {createReadOnlyFs, errorCode, GitPanelError, pathParts, readOptional, sameBytes} from './filesystem.js';
 import {runPullRequestFetch, runRemoteOperation} from './remote-operations.js';
+import {readRemoteCheck} from './remote-check.js';
 import {createProjectSourceDiff} from './project-source-patch.js';
 import type {ProjectSourceReviewFile} from './project-source-review.js';
 import {runLocalOperation} from './local-operations.js';
@@ -277,12 +278,14 @@ export async function openRepository(root: FileSystemDirectoryHandle) {
      * commits from both tips in committer-time order until every queued commit is reachable from both, like
      * `git rev-list --left-right --count`, reading at most `upstreamWalkLimit` commits.
      */
-    const upstreamRelation = async (branch: string | undefined, head: string | null): Promise<UpstreamRelation> => {
+    const upstreamRelation = async (branch: string | undefined, head: string | null,
+        configuredRef?: string | null): Promise<UpstreamRelation> => {
         const unknown: UpstreamRelation = {state: 'unknown', ahead: 0, behind: 0};
-        if (!branch || !head) return unknown;
-        pathParts(trackingRef('refs/heads/' + branch));
+        const ref = configuredRef === undefined && branch ? trackingRef('refs/heads/' + branch) : configuredRef;
+        if (!branch || !head || !ref) return unknown;
+        pathParts(ref);
         try {
-            const remote = await git.resolveRef({...options, ref: trackingRef('refs/heads/' + branch)});
+            const remote = await git.resolveRef({...options, ref});
             if (remote === head) return {state: 'same', ahead: 0, behind: 0};
             const bases = await git.findMergeBase({...options, cache, oids: [head, remote]}) as string[];
             const hasAhead = !bases.includes(head), hasBehind = !bases.includes(remote);
@@ -971,6 +974,20 @@ export async function openRepository(root: FileSystemDirectoryHandle) {
     return {root, openProject, browse, defaultProject, probe,
         readHead: () => serial(readHead),
         readOrigin: () => serial(() => git.getConfig({...options, path: 'remote.origin.url'})),
+        /** Reads only local Git metadata and commit objects, without a fetch or a working-tree scan. */
+        readSummary: () => serial(async () => {
+            fs.clearReads();
+            cache = {};
+            const before = await metadata(true);
+            const {branch, head} = await readHead();
+            const ref = branch ? await statusTrackingRef(branch) : undefined;
+            const upstream = await upstreamRelation(branch, head, ref ?? null);
+            const origin = await git.getConfig({...options, path: 'remote.origin.url'});
+            const remoteHead = ref && upstream.state !== 'unknown' ? await git.resolveRef({...options, ref}) : undefined;
+            const checkedAt = remoteHead ? await readRemoteCheck(fs, origin, ref!, remoteHead) : undefined;
+            if (!sameMetadata(before, await metadata(true))) throw new GitPanelError('changed');
+            return {origin, branch, trackingBranch: ref?.replace(/^refs\/remotes\//, ''), upstream, checkedAt};
+        }),
         remoteOperation: (operation: RemoteOperation, getSession: GetRemoteSession, guard: () => void, signal?: AbortSignal,
             offerMergePlan = false) =>
             serial(async () => {

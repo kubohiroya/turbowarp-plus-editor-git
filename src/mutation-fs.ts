@@ -21,7 +21,7 @@ export function createMutationFs(root: FileSystemDirectoryHandle, worktree: bool
             const writableFolder = second === 'refs' || second === 'logs' ||
                 (second === 'objects' && rest[0]?.toLowerCase() !== 'info');
             const writableFile = !directory && !rest.length &&
-                ['HEAD', 'ORIG_HEAD', 'FETCH_HEAD', 'index', 'packed-refs', 'shallow'].includes(second);
+                ['HEAD', 'ORIG_HEAD', 'FETCH_HEAD', 'index', 'packed-refs', 'shallow', 'tw-plus-remote-check.json'].includes(second);
             if (writableFolder || writableFile) return;
         } else if (first.toLowerCase() !== '.git' && worktree) {
             return;
