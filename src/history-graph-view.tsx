@@ -99,7 +99,7 @@ export function HistoryGraph(props: HistoryGraphProps) {
     useEffect(() => {
         const element = popup.current;
         if (!element) return;
-        element.querySelector<HTMLElement>(menu?.mode === 'create' ? 'input' : '[role="menuitem"]')?.focus();
+        element.querySelector<HTMLElement>(menu?.mode === 'create' ? 'input' : '[role="menuitem"]:not(:disabled)')?.focus();
     }, [menu?.oid, menu?.mode]);
     // After a refused create, the name is selected for correcting.
     useEffect(() => {
