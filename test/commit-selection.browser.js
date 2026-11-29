@@ -799,6 +799,50 @@ test('PR creation blocks unsent source commits, refreshes after sending and rech
     await expect(form).toContainText('書き込みを許可してGitHubに接続してください');
 });
 
+test('post-merge reload records the project opened, independently of later checkout changes', async t => {
+    const {page, panel} = await open(t, {locale: 'ja', merged: true});
+    await panel.getByRole('button', {name: 'マージ', exact: true}).click();
+    await panel.getByRole('complementary', {name: 'PR一覧', exact: true}).getByRole('button', {name: /#9/}).click();
+    const status = panel.getByRole('region', {name: 'マージ後の反映'});
+    const local = status.locator('dl > div').filter({has: page.getByText('手元のブランチ', {exact: true})});
+    const opened = status.locator('dl > div').filter({has: page.getByText('Editor で開いた版', {exact: true})});
+    const reload = status.getByRole('button', {name: '作品を再読込'});
+    const mergeOid = await page.evaluate(() => mergeCheckout.mergeOid);
+    await expect(opened).toContainText('未照合');
+    assert.equal(await page.evaluate(() => mergeCheckout.loadedSteps), '10');
+    await reload.click();
+    await expect(opened.locator('small')).toHaveAttribute('title', mergeOid);
+    await expect(opened).toContainText('マージコミットと同じ版');
+    assert.equal(await page.evaluate(() => mergeCheckout.loadedSteps), '20');
+    await page.evaluate(() => rebindMergeCheckout());
+    await expect(opened.locator('small')).toHaveAttribute('title', mergeOid);
+
+    const later = await page.evaluate(() => advanceMergeCheckout());
+    await expect(local.locator('small')).toHaveAttribute('title', later);
+    await expect(opened.locator('small')).toHaveAttribute('title', mergeOid);
+    await page.evaluate(() => {mergeCheckout.cancel = true;});
+    await reload.click();
+    await expect(reload).toBeEnabled();
+    await expect(opened.locator('small')).toHaveAttribute('title', mergeOid);
+    assert.equal(await page.evaluate(() => mergeCheckout.loadedSteps), '20');
+
+    await page.evaluate(() => {mergeCheckout.cancel = false;});
+    await reload.click();
+    await expect(opened.locator('small')).toHaveAttribute('title', later);
+    await expect(opened).toContainText('マージを含む後続版');
+    assert.equal(await page.evaluate(() => mergeCheckout.loadedSteps), '30');
+    await status.getByText('ブランチを整理する', {exact: true}).click();
+    await expect(status.getByRole('link', {name: 'GitHubでPR用ブランチを確認'})).toHaveAttribute(
+        'href', 'https://github.com/example/commit-selection/pull/9');
+    await expect(status.getByText(/確認用ブランチ pr\/9/)).toBeVisible();
+    if (process.env.TWGIT_SCREENSHOTS) {
+        await mkdir(process.env.TWGIT_SCREENSHOTS, {recursive: true});
+        await status.screenshot({path: process.env.TWGIT_SCREENSHOTS + '/opened-version.png'});
+    }
+    await page.evaluate(() => notifyAnotherProjectLoad());
+    await expect(opened).toContainText('未照合');
+});
+
 test('merge step shares the timeline and splitter, and history selection opens a read-only commit preview', async t => {
     const {page, panel} = await open(t, {locale: 'ja', displayName: 'マージ画面の共通履歴検証'});
     const workflow = panel.getByRole('list', {name: 'ローカル Git の表示'});

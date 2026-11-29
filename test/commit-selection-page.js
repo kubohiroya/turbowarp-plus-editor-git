@@ -22,7 +22,8 @@ const before = {targets: [{...target, isStage: true, name: 'Stage'}, {...target,
         move: {opcode: 'motion_movesteps', next: null, parent: 'flag', inputs: {STEPS: [1, [4, '10']]}, fields: {}, shadow: false, topLevel: false}
     }}]};
 
-globalThis.mountCommitSelection = async ({locale = 'ja', writable = true, sync = false, displayName, sideHistory = false, pr = false} = {}) => {
+globalThis.mountCommitSelection = async ({locale = 'ja', writable = true, sync = false, displayName,
+    sideHistory = false, pr = false, merged = false} = {}) => {
     document.head.append(Object.assign(document.createElement('style'), {textContent: style}));
     const storage = await navigator.storage.getDirectory();
     const root = await storage.getDirectoryHandle(crypto.randomUUID(), {create: true});
@@ -58,6 +59,22 @@ globalThis.mountCommitSelection = async ({locale = 'ja', writable = true, sync =
     const initialIndex = Array.from(new Uint8Array(await read('.git/index')));
     const repository = await openRepository(root);
     const initialHead = (await repository.read('')).head;
+    const commitFixture = async (paths, message) => {
+        const transaction = createMutationFs(root, false);
+        const options = {fs: transaction.fs, dir: '/', gitdir: '/.git'};
+        for (const filepath of paths) await git.add({...options, filepath});
+        const oid = await git.commit({...options, message,
+            author: {name: 'Fixture', email: 'fixture@example.invalid', timestamp: 1_800_000_000, timezoneOffset: 0}});
+        await transaction.commit(() => {});
+        return oid;
+    };
+    const mergeOid = merged ? await commitFixture(['project.source.json', 'assets/new.svg', 'notes.txt'], 'Merge PR #9') : null;
+    const mergedPR = {number: 9, title: '歩数を20歩に変更', body_text: '', user: {login: 'fixture'}, changed_files: 1,
+        state: 'closed', merged_at: '2026-11-29T08:00:00Z', merge_commit_sha: mergeOid,
+        base: {sha: initialHead, ref: 'main', repo: {full_name: 'example/commit-selection'}},
+        head: {sha: mergeOid, ref: 'move-faster', repo: {full_name: 'example/commit-selection'}}};
+    let listener;
+    globalThis.mergeCheckout = {mergeOid, loadedSteps: '10', cancel: false};
     let connection = {status: 'connected', write: true};
     globalThis.remoteCalls = [];
     globalThis.setRepositoryDisplayName = name => {displayName = name;};
@@ -72,8 +89,17 @@ globalThis.mountCommitSelection = async ({locale = 'ja', writable = true, sync =
     const nativeFetch = globalThis.fetch;
     const packet = text => (new TextEncoder().encode(text).length + 4).toString(16).padStart(4, '0') + text;
     globalThis.fetch = (url, init) => {
-        if (new URL(url).origin === 'https://api.github.com')
-            return Promise.resolve(Response.json([], {status: new URL(url).pathname.endsWith('/pulls') ? 200 : 404}));
+        const target = new URL(url);
+        if (target.origin === 'https://api.github.com') {
+            const route = target.pathname.replace('/repos/example/commit-selection', '');
+            if (route === '/pulls') return Promise.resolve(Response.json(merged ? [mergedPR] : []));
+            if (merged && route === '/pulls/9') return Promise.resolve(Response.json(mergedPR));
+            if (merged && route === '/pulls/9/files') return Promise.resolve(Response.json([{
+                filename: 'project.source.json', sha: mergeOid, status: 'modified', additions: 1, deletions: 1,
+                patch: '@@ -1 +1 @@\n-10\n+20\n'
+            }]));
+            return Promise.resolve(Response.json([], {status: 404}));
+        }
         if (new URL(url).origin !== 'https://commit-log.fixture') return nativeFetch(url, init);
         publicationCalls.push(['read-refs', String(url)]);
         return Promise.resolve(new Response(packet('# service=git-upload-pack\n') + '0000' +
@@ -102,7 +128,19 @@ globalThis.mountCommitSelection = async ({locale = 'ja', writable = true, sync =
     if (pr) await switchToFeature();
     const vm = {};
     const panel = mountGitPanel({vm, document, host: {
-        openProject: async () => 'cancelled', isProjectDirty: () => false, isProjectRunning: () => false,
+        openProject: async () => 'cancelled',
+        async reloadProject(directory) {
+            if (!merged || mergeCheckout.cancel) return 'cancelled';
+            const file = await (await directory.getFileHandle('project.source.json')).getFile();
+            mergeCheckout.loadedSteps = JSON.parse(await file.text()).targets[1].blocks.move.inputs.STEPS[1][1];
+            listener?.('loaded');
+            return 'opened';
+        },
+        ...merged ? {projectDirectory: () => root, subscribe: callback => {
+            listener = callback;
+            return () => {listener = undefined;};
+        }} : {},
+        isProjectDirty: () => false, isProjectRunning: () => false,
         repositoryName: async () => displayName,
         openPanel(request) {globalThis.gitTabIcon = request.icon; return false;},
         ...sync ? {connectionSettings: {
@@ -115,6 +153,15 @@ globalThis.mountCommitSelection = async ({locale = 'ja', writable = true, sync =
         ...writable ? {localWrite: {}} : {}
     }});
     await panel.selectRepository(root, root);
+    globalThis.advanceMergeCheckout = async () => {
+        after.targets[1].blocks.move.inputs.STEPS[1][1] = '30';
+        await write('project.source.json', source(after));
+        const oid = await commitFixture(['project.source.json'], 'Later change');
+        await panel.refresh();
+        return oid;
+    };
+    globalThis.notifyAnotherProjectLoad = () => listener?.('loaded');
+    globalThis.rebindMergeCheckout = () => panel.selectRepository(root, root);
     if (sideHistory) {
         const side = document.createElement('aside');
         side.id = 'external-history';
