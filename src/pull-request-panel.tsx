@@ -1,4 +1,6 @@
 import {CommitAccordion} from './commit-log.js';
+import {PostMergeStatus} from './post-merge-status.js';
+import type {MergeHandoff} from './post-merge-status.js';
 import React, {useEffect, useMemo, useRef, useState} from 'react';
 import {PullRequestMerge, pullRequestMergeLabels} from './pull-request-merge.js';
 import type {PullRequestMergePort} from './publication-ui-port.js';
@@ -151,19 +153,19 @@ function PullRequestIcon({status}: {status: PullRequestStatus}) {
 type Pull = {
     number: number; title: string; description: string; author?: string; state?: Metadata['state'];
     head: {sha: string; ref: string}; base: {ref: string | null; sha: string};
-    files: readonly ProjectSourceReviewFile[]; url: string;
+    files: readonly ProjectSourceReviewFile[]; url: string; merge?: Metadata['merge'];
     /** Set when the contents came over the connection: the branches to compare with, when the API gave no base. */
     git?: {branches: readonly string[] | null};
 };
 
 let nextDetailTabsId = 0;
 
-function PullRequests({name, remote, labels, locale, renderBlock, locateFor, openTabs, repository, connection, openLocally, publication, layout}: {
+function PullRequests({name, remote, labels, locale, renderBlock, locateFor, openTabs, repository, connection, openLocally, publication, layout, handoff}: {
     name: string; remote?: string; labels: typeof en; locale: string; renderBlock?: ProjectBlockRenderer;
     locateFor?(path: string, headSha: string): ProjectBlockLocator | undefined;
     openTabs?: OpenTabs; repository: Repository; connection?: PullRequestConnection; openLocally?: PullRequestOpenLocally;
     publication?: PullRequestMergePort;
-    layout: 'review' | 'merge';
+    layout: 'review' | 'merge'; handoff?: MergeHandoff;
 }) {
     const client = useMemo(() => createGitHubPullRequests(name), [name]);
     // Reviews go through the connection's proxy, which keeps the GitHub token.
@@ -299,7 +301,7 @@ function PullRequests({name, remote, labels, locale, renderBlock, locateFor, ope
         const read = await repository.readPullRequest(head, {sha: metadata?.base.sha, branch});
         guard();
         return {number, title: metadata?.title ?? listed?.items.find(item => item.number === number)?.title ?? labels.pullRequest, description: metadata?.description ?? '',
-            author: metadata?.author, state: metadata?.state, head: {sha: head, ref: metadata?.head.ref ?? `pull/${number}/head`},
+            author: metadata?.author, state: metadata?.state, merge: metadata?.merge, head: {sha: head, ref: metadata?.head.ref ?? `pull/${number}/head`},
             base: read.base, files: read.files, url: 'https://github.com/' + name + '/pull/' + number,
             git: {branches: metadata ? null : branches}};
     };
@@ -350,6 +352,12 @@ function PullRequests({name, remote, labels, locale, renderBlock, locateFor, ope
         mergeStatus.observation : undefined;
     const actionObservation = observation && pr?.state === 'draft' ? {...observation, mergeable: 'blocked' as const} :
         observation && (pr?.state === 'closed' || pr?.state === 'merged') ? {...observation, state: pr.state} : observation;
+    const merged = pr?.state === 'merged' || observation?.state === 'merged';
+    const apiDestination = pr?.merge && pr.merge.repository?.toLowerCase() === name.toLowerCase() ? pr.merge : undefined;
+    const observedMerge = observation?.state === 'merged' &&
+        (!apiDestination || apiDestination.branch === observation.base) ? observation : undefined;
+    const mergeHandoff = pr && merged && handoff && <PostMergeStatus repository={repository} locale={locale} url={pr.url}
+        target={apiDestination?.branch ?? observedMerge?.base} oid={apiDestination?.oid ?? observedMerge?.mergeOid} work={handoff}/>;
     const canWrite = connection?.writeGranted?.() !== false;
     const refreshButton = <button type="button" className="twgit-panel-action" title={labels.refreshHint} aria-disabled={!detail}
         onClick={() => {if (detail) refreshMerge();}}><PanelIcon name="refresh"/>{labels.refresh}</button>;
@@ -512,17 +520,18 @@ function PullRequests({name, remote, labels, locale, renderBlock, locateFor, ope
                 {pr.state && <p>{labels[pr.state]}</p>}
                 <dl className="twgit-merge-targets">
                     <div><dt>{labels.source}</dt><dd><code>{pr.head.ref}</code><small title={pr.head.sha}>{pr.head.sha.slice(0, 12)}</small></dd></div>
-                    <div><dt>{labels.target}</dt><dd><code>{pr.base.ref ?? '—'}</code><small title={pr.base.sha}>{pr.base.sha.slice(0, 12)}</small></dd></div>
+                    {!mergeHandoff && <div><dt>{labels.target}</dt><dd><code>{pr.base.ref ?? '—'}</code>
+                        <small title={pr.base.sha}>{pr.base.sha.slice(0, 12)}</small></dd></div>}
                 </dl>
-                {mergeActions}
+                {mergeHandoff || mergeActions}
                 {refreshButton}
             </>}
         </aside>}
     </div>;
 }
 
-export function PullRequestReviewPanel({repository, locale, renderBlock, locateFor, openTabs, connection, openLocally, publication, layout = 'review'}: {
-    repository: Repository; locale: string; renderBlock?: ProjectBlockRenderer; layout?: 'review' | 'merge';
+export function PullRequestReviewPanel({repository, locale, renderBlock, locateFor, openTabs, connection, openLocally, publication, layout = 'review', handoff}: {
+    repository: Repository; locale: string; renderBlock?: ProjectBlockRenderer; layout?: 'review' | 'merge'; handoff?: MergeHandoff;
     /**
      * While connected, pull request contents are fetched over Git Smart HTTP (`refs/pull/<number>/head`) and compared
      * from local Git objects, so private repositories can be reviewed. Without it, the public GitHub API is read.
@@ -553,5 +562,5 @@ export function PullRequestReviewPanel({repository, locale, renderBlock, locateF
     if (origin?.repository !== repository) return <p role="status" className="twgit-context">{labels.loading}</p>;
     if (!origin.name) return <p className="twgit-context" role="status">{origin.failed ? labels.failed : labels.noOrigin}</p>;
     return <PullRequests key={origin.name} name={origin.name} remote={origin.remote} labels={labels} locale={locale} renderBlock={renderBlock} locateFor={locateFor} openTabs={openTabs}
-        repository={repository} connection={connection} openLocally={openLocally} publication={publication} layout={layout}/>;
+        repository={repository} connection={connection} openLocally={openLocally} publication={publication} layout={layout} handoff={handoff}/>;
 }

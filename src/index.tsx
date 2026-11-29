@@ -1312,6 +1312,12 @@ function GitPanel({vm, document, host, controller}: {vm: object; document: Docum
                 {section === 'github' && activeView === section && state.repository &&
                     <PullRequestReviewPanel repository={state.repository} locale={locale} renderBlock={host.renderReviewBlock} layout="merge"
                         locateFor={reviewLocator} openTabs={openTabs} connection={pullRequestConnection} publication={publication}
+                        handoff={snapshot ? {local: snapshot, busy: state.busy, dirty: transferControls.dirty,
+                            reload: state.project === null ? undefined : () => {
+                                if (current.current.snapshot !== snapshot || running.current || host.isProjectDirty() ||
+                                    host.isProjectRunning?.() || host.unsavedProjectPaths?.()?.size) return;
+                                controller.reload();
+                            }} : undefined}
                         openLocally={branching ? {open: openPullRequest, busy: state.busy} : undefined}/>}
                 {section === 'sync' && activeView === section && state.repository && snapshot &&
                     <GitHubSendPanel {...transferControls} repository={state.repository} snapshot={snapshot}

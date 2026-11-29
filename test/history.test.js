@@ -169,3 +169,23 @@ test('a detached HEAD is listed and marked, and an unborn repository has no hist
     execFileSync('git', ['init', '-q', '-b', 'main'], {cwd: root});
     assert.deepEqual(await (await openRepository(directoryHandle(root))).history(), {commits: [], cursor: null});
 });
+
+
+test('merged PR confirmation uses actual local ancestry and invalidates a stale head', async t => {
+    const {root, git, c, repository} = await fixture(t);
+    const signal = new AbortController().signal;
+    const expected = {branch: 'main', head: c.m};
+    const index = await fs.readFile(path.join(root, '.git/index'));
+    assert.equal(await repository.readLocalMergeRelation(c.m, expected, signal), 'exact');
+    assert.equal(await repository.readLocalMergeRelation(c.f1, expected, signal), 'included');
+    assert.equal(await repository.readLocalMergeRelation(c.t2, expected, signal), 'missing');
+    assert.equal(await repository.readLocalMergeRelation(c.m, {...expected, branch: 'topic'}, signal), 'unknown');
+    assert.deepEqual(await fs.readFile(path.join(root, '.git/index')), index);
+    git(['switch', '-q', 'topic']);
+    assert.equal(await repository.readLocalMergeRelation(c.m, expected, signal), 'unknown');
+    const shallow = await fs.mkdtemp(path.join(os.tmpdir(), 'twgit-history-shallow-'));
+    t.after(() => fs.rm(shallow, {recursive: true, force: true}));
+    git(['clone', '-q', '--depth', '1', '--branch', 'main', 'file://' + root, shallow]);
+    const shallowRepo = await openRepository(directoryHandle(shallow));
+    assert.equal(await shallowRepo.readLocalMergeRelation(c.f1, expected, signal), 'unknown');
+});

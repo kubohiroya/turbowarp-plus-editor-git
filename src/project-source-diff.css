@@ -168,6 +168,8 @@ body.twgit-review-window { margin: 0; padding: 16px; color: CanvasText; backgrou
 .twgit-pr-merge-actions { grid-area: action; min-width: 0; min-height: 0; overflow: auto; padding: 12px 14px;
     border-inline-start: 1px solid var(--twgit-border); }
 .twgit-pr-merge-actions p, .twgit-pr-merge-actions a, .twgit-pr-merge-actions code { overflow-wrap: anywhere; }
+.twgit-post-merge { margin-block: 10px; padding-block-start: 8px; border-block-start: 1px solid var(--twgit-border); }
+.twgit-post-merge > h4 { margin: 0; }
 .twgit-merge-targets { margin-block: 8px; }
 .twgit-merge-targets > div + div { margin-top: 6px; }
 .twgit-merge-targets dt { font-weight: 600; }
