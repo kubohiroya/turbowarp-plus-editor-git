@@ -117,8 +117,7 @@
 .twgit-diff[data-git-actions] .twgit-diff-scroll { flex: 1; min-height: 0; overflow: auto; }
 .twgit-diff-actions {
     flex: none;
-    max-height: 40%;
-    overflow: auto;
+    margin-block-start: 8px;
     padding-block: 8px;
     border-top: 1px solid var(--twgit-border);
 }
@@ -131,6 +130,10 @@
     margin-block: 3px;
 }
 .twgit-diff-actions .twgit-file-identity { font-size: 12px; }
+.twgit-diff-actions button { display: inline-flex; align-items: center; gap: 6px; }
+.twgit-selection-section { margin-block: 6px 10px; }
+.twgit-selection-section > summary { padding: 6px; background: var(--twgit-tint); font-weight: 600; cursor: pointer; }
+.twgit-selection-section > section { margin-block: 6px 10px; }
 .twgit-file-identity, .twgit-file-heading,
 .twgit-panel .twgit-file-entry {
     display: flex;

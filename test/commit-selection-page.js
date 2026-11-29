@@ -16,7 +16,7 @@ const before = {targets: [{...target, isStage: true, name: 'Stage'}, {...target,
         move: {opcode: 'motion_movesteps', next: null, parent: 'flag', inputs: {STEPS: [1, [4, '10']]}, fields: {}, shadow: false, topLevel: false}
     }}]};
 
-globalThis.mountCommitSelection = async ({locale = 'ja', writable = true, displayName} = {}) => {
+globalThis.mountCommitSelection = async ({locale = 'ja', writable = true, sync = false, displayName} = {}) => {
     document.head.append(Object.assign(document.createElement('style'), {textContent: style}));
     const storage = await navigator.storage.getDirectory();
     const root = await storage.getDirectoryHandle(crypto.randomUUID(), {create: true});
@@ -57,6 +57,12 @@ globalThis.mountCommitSelection = async ({locale = 'ja', writable = true, displa
         openProject: async () => 'cancelled', isProjectDirty: () => false, isProjectRunning: () => false,
         repositoryName: async () => displayName,
         openPanel(request) {globalThis.gitTabIcon = request.icon; return false;},
+        ...sync ? {connectionSettings: {
+            modes: ['cloudflare'], getView: () => ({mode: 'cloudflare', write: true,
+                state: {status: 'connected', account: {login: 'fixture'}}}),
+            getSession: async () => null, select: async () => {}, connect: async () => {},
+            disconnect: async () => {}, refresh: async () => {}
+        }} : {},
         ...writable ? {localWrite: {}} : {}
     }});
     await panel.selectRepository(root, root);

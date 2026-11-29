@@ -302,10 +302,11 @@ test('the branch button shares the panel\'s repository, switches as the panel do
             const workflow = panel.getByRole('list', {name: 'Local Git views'});
             const changes = workflow.getByRole('button', {name: 'Commit', exact: true});
             const history = workflow.getByRole('button', {name: 'Create PR', exact: true});
+            const sync = workflow.getByRole('button', {name: 'Sync with GitHub', exact: true});
             const github = workflow.getByRole('button', {name: 'Merge', exact: true});
             const fileCount = (count) => changes.locator('.twgit-count').filter({hasText: new RegExp(`^${count}$`)});
             assert.deepEqual(await workflow.getByRole('button').evaluateAll(buttons => buttons.map(button => button.getAttribute('aria-label'))),
-                ['Save files', 'Commit', 'Create PR', 'Merge']);
+                ['Save files', 'Commit', 'Sync with GitHub', 'Create PR', 'Merge']);
             assert.equal(await panel.getByRole('tablist').count(), 0);
             await workflow.getByRole('button', {name: 'Save files'}).press('Enter');
             await panel.getByRole('region', {name: 'Save files'}).getByText('No unsaved files.').waitFor();
@@ -321,7 +322,7 @@ test('the branch button shares the panel\'s repository, switches as the panel do
             await page.evaluate(() => host.setDirty(false));
             await panel.getByRole('button', {name: 'Refresh local status', exact: true}).click();
             await fileCount(1).and(changes.locator('[data-review-pending]')).waitFor();
-            for (const step of [changes, history, github]) await step.locator('svg[aria-hidden="true"]').waitFor();
+            for (const step of [changes, sync, history, github]) await step.locator('svg[aria-hidden="true"]').waitFor();
             await currentStep.getByRole('button', {name: 'Commit', exact: true}).waitFor();
             const notes = panel.locator('[data-git-group="unstaged"]').filter({hasText: 'notes.txt'});
             await notes.locator('[data-git-file-kind="text"]').waitFor();
@@ -330,9 +331,11 @@ test('the branch button shares the panel\'s repository, switches as the panel do
             const workingDiff = panel.locator('.twgit-diff .diff').getByText(`Updated ${panelFirst}`, {exact: true});
             await workingDiff.waitFor();
             assert.equal(await panel.getByRole('button', {name: 'Switch: jump'}).count(), 0);
+            await sync.press('Enter');
+            assert.equal(await sync.getAttribute('aria-expanded'), 'true');
+            await panel.getByRole('region', {name: 'Sync with GitHub'}).getByText('GitHub sync is unavailable in this Editor.').waitFor();
             await github.press('Enter');
             assert.equal(await github.getAttribute('aria-expanded'), 'true');
-            await panel.getByRole('region', {name: 'Merge'}).getByText('GitHub sync is unavailable in this Editor.').waitFor();
             await history.press('Space');
             assert.equal(await history.getAttribute('aria-expanded'), 'true');
             await panel.getByRole('button', {name: /^first, /}).click();
