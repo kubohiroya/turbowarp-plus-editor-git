@@ -25,7 +25,7 @@
 .twgit-panel:has(> .twgit-workflow) { container-type: inline-size; }
 .twgit-workflow {
     display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
+    grid-template-columns: repeat(5, minmax(0, 1fr));
     gap: 18px;
     margin: 0;
     padding: 6px 16px 10px;
@@ -186,7 +186,7 @@
 .twgit-workflow-view .twgit-element:hover:not(:disabled) { background: var(--twgit-tint); }
 @container (max-width: 560px) {
     .twgit-workflow { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 5px 18px; }
-    .twgit-workflow li:nth-child(3)::before { content: none; }
+    .twgit-workflow li:nth-child(odd):not(:first-child)::before { content: none; }
 }
 @container (max-width: 450px) {
     .twgit-workflow-view > .twgit-content { display: block; }

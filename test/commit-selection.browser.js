@@ -142,6 +142,9 @@ test('GitHub synchronization is a separate step between committing and creating 
     const {page, panel} = await open(t, {locale: 'ja', sync: true, displayName: '接続確認用の作品'});
     const workflow = panel.getByRole('list', {name: 'ローカル Git の表示'});
     await expect(workflow.getByRole('button')).toHaveText(['ファイルの保存0', 'コミット3', 'GitHubと同期', 'PRを作成', 'マージ']);
+    const steps = await workflow.getByRole('button').all();
+    const first = await steps[0].boundingBox();
+    for (const step of steps) assert.equal((await step.boundingBox()).y, first.y);
     await workflow.getByRole('button', {name: 'GitHubと同期', exact: true}).click();
     const region = panel.getByRole('region', {name: 'GitHubと同期', exact: true});
     await expect(region.getByRole('group', {name: 'GitHub と同期', exact: true})).toBeVisible();
