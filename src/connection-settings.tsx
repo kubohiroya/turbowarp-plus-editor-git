@@ -274,15 +274,15 @@ export function ConnectionSettings({view, settings, locale, readOrigin, busy, se
         aria-label={labels.repositoryTitle} onClose={onClose}>
         <header>
             <PanelIcon name="github"/><h2>{labels.repositoryTitle}</h2>
+            {settings.modes.length > 0 && <p className="twgit-connection-status" data-git-connection-state="" role="status">
+                <span aria-hidden="true">{connectionStatusIcons[state.status]}</span> {labels[state.status]}
+            </p>}
             <CloseButton label={locale.startsWith('ja') ? '閉じる' : 'Close'} onClick={() => dialog.current?.close()}/>
         </header>
         <div className="twgit-connection-body">
             {!settings.modes.length ? <p>{labels.unavailable}</p> : <>
                 <ConnectionRoute state={state} mode={mode ?? undefined} repository={repository} locale={locale}
                     proxyOrigin={sessionMode === mode ? proxyOrigin : undefined}/>
-                <p className="twgit-connection-status" data-git-connection-state="" role="status">
-                    <span aria-hidden="true">{connectionStatusIcons[state.status]}</span> {labels[state.status]}
-                </p>
                 {origin === null && <p>{labels.noRemote}</p>}
                 {mode === 'desktop' && methods && <>
                     {methods.length === 0 && <p>{labels.noDesktopMethod}</p>}
