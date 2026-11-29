@@ -28,7 +28,8 @@ async function open(t) {
 
 async function mount(page, options) {
     await page.evaluate(options => window.mountConnectionSettings(options), options);
-    const label = options.dialog === 'preferences' ? 'GitHub connection settings' : 'Repository GitHub connection';
+    const label = options.locale === 'ja' ? 'リポジトリの GitHub 接続' :
+        options.dialog === 'preferences' ? 'GitHub connection settings' : 'Repository GitHub connection';
     const dialog = page.getByRole('dialog', {name: label, exact: true});
     await expect(dialog).toBeVisible();
     return dialog;
@@ -66,20 +67,24 @@ test('the next-provider preference does not switch an active session', async t =
     const page = await newPage();
     const repository = await mount(page, {dialog: 'repository', connected: true});
     await expect(repository.getByText('Connection mode · Desktop local')).toBeVisible();
-    await expect(status(repository)).toHaveText('Connected');
+    await expect(status(repository)).toHaveText('🟢 Connected');
+    await expect(repository.getByRole('button', {name: 'Connect to GitHub', exact: true})).toBeDisabled();
+    await expect(repository.getByRole('button', {name: 'Disconnect', exact: true})).toBeEnabled();
     await expect(preferred(repository)).toHaveCount(0);
 
     const preferences = await mount(await newPage(), {dialog: 'preferences'});
     await preferred(preferences).selectOption('cloudflare');
     await expect(repository.getByText('Connection mode · Desktop local')).toBeVisible();
-    await expect(status(repository)).toHaveText('Connected');
+    await expect(status(repository)).toHaveText('🟢 Connected');
     assert.deepEqual(await calls(page), []);
 
     await repository.getByRole('button', {name: 'Disconnect', exact: true}).click();
-    await expect(status(repository)).toHaveText('Disconnected');
+    await expect(status(repository)).toHaveText('🔴 Disconnected');
+    await expect(repository.getByRole('button', {name: 'Disconnect', exact: true})).toBeDisabled();
     await expect(repository.getByText('Connection mode · Cloudflare')).toBeVisible();
     await repository.getByRole('button', {name: 'Connect to GitHub', exact: true}).click();
-    await expect(status(repository)).toHaveText('Connected');
+    await expect(status(repository)).toHaveText('🟢 Connected');
+    await expect(repository.getByRole('button', {name: 'Connect to GitHub', exact: true})).toBeDisabled();
     assert.deepEqual(await calls(page), [['disconnect', 'desktop'], ['select', 'cloudflare'], ['connect', origin, false]]);
 });
 
@@ -100,7 +105,7 @@ test('available Desktop methods gate connect and keep credentials out of the bro
     await page.evaluate(() => window.connectionFixture.failNext());
     await connect.click();
     await expect(dialog.getByRole('alert')).toContainText('Retry using the selected connection');
-    await expect(status(dialog)).toHaveText('Disconnected');
+    await expect(status(dialog)).toHaveText('🔴 Disconnected');
     await expect(connect).toBeEnabled();
 
     await page.evaluate(() => window.connectionFixture.replaceMethods(['fine-grained-pat']));
@@ -110,11 +115,35 @@ test('available Desktop methods gate connect and keep credentials out of the bro
     await expect(dialog.locator('input[type="password"]')).toHaveCount(0);
     await dialog.getByRole('checkbox', {name: 'Save the token on this device', exact: true}).check();
     await connect.click();
-    await expect(status(dialog)).toHaveText('Connected');
+    await expect(status(dialog)).toHaveText('🟢 Connected');
     await expect(dialog.getByRole('alert')).toHaveCount(0);
     assert.deepEqual(await calls(page), [
         ['select', 'desktop'],
         ['connect', origin, false, false, {method: 'git-credential-helper', login: 'fixture'}],
         ['connect', origin, false, false, {method: 'fine-grained-pat', remember: true}]
     ]);
+});
+
+test('Japanese connection states show an icon and enable only applicable connection actions', async t => {
+    const newPage = await open(t);
+    for (const [state, icon, label, connectDisabled, disconnectDisabled] of [
+        ['disconnected', '🔴', '未接続', false, true],
+        ['connecting', '🟡', 'GitHub の認証待ち', true, false],
+        ['connected', '🟢', '接続済み', true, false],
+        ['reauth-required', '🟠', '再認証が必要', false, false]
+    ]) {
+        const page = await newPage();
+        const dialog = await mount(page, {dialog: 'repository', modes: ['cloudflare'], locale: 'ja', status: state});
+        await expect(status(dialog)).toHaveText(`${icon} ${label}`);
+        await expect(status(dialog).locator('[aria-hidden="true"]')).toHaveText(icon);
+        assert.equal(await status(dialog).ariaSnapshot(), `- status: ${label}`);
+        const connect = dialog.getByRole('button', {name: 'GitHub に接続', exact: true});
+        const disconnect = dialog.getByRole('button', {name: '切断', exact: true});
+        if (connectDisabled) await expect(connect).toBeDisabled();
+        else await expect(connect).toBeEnabled();
+        if (disconnectDisabled) await expect(disconnect).toBeDisabled();
+        else await expect(disconnect).toBeEnabled();
+        assert.deepEqual(await calls(page), []);
+        await page.close();
+    }
 });

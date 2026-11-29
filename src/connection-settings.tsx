@@ -77,6 +77,10 @@ const ja: typeof en = {
     allowPush: 'GitHub に送ることを許可する（push）', sync: 'GitHub と同期', localBranch: '現在のローカルブランチ', detached: 'ブランチ未選択', fetch: 'リモートの情報を更新（fetch）', pull: '手元のブランチとファイルを更新（pull）', push: '現在のブランチを送る（push）'
 };
 
+const connectionStatusIcons: Record<GitAuthState['status'], string> = {
+    disconnected: '🔴', connecting: '🟡', connected: '🟢', 'reauth-required': '🟠'
+};
+
 const preferenceKey = 'tw-plus-github-connection-mode';
 const temporaryModes = new WeakMap<Window, Mode>();
 
@@ -220,7 +224,9 @@ export function ConnectionSettings({view, settings, locale, readOrigin, busy, se
             {!settings.modes.length ? <p>{labels.unavailable}</p> : <>
                 {repository && <p>{labels.repository} · <strong>{repository}</strong></p>}
                 {mode && <p>{labels.repositoryMode} · {labels[mode]}</p>}
-                <p data-git-connection-state="" role="status">{labels[state.status]}</p>
+                <p data-git-connection-state="" role="status">
+                    <span aria-hidden="true">{connectionStatusIcons[state.status]}</span> {labels[state.status]}
+                </p>
                 {sessionMode === mode && proxyOrigin && <p>{labels.proxy} · <code>{proxyOrigin}</code></p>}
                 {state.status === 'connected' && <p>{labels.account} · {state.account.login}</p>}
                 {origin === null && <p>{labels.noRemote}</p>}
@@ -261,7 +267,8 @@ export function ConnectionSettings({view, settings, locale, readOrigin, busy, se
                     </>}
                     {state.status !== 'disconnected' && <button disabled={busy}
                         onClick={() => void run(settings.refresh)}>{labels.check}</button>}
-                    <button disabled={busy} onClick={() => void run(settings.disconnect)}>{labels.disconnect}</button>
+                    <button disabled={busy || state.status === 'disconnected'}
+                        onClick={() => void run(settings.disconnect)}>{labels.disconnect}</button>
                 </>}
             </>}
             {error && <p className="twgit-error" role="alert">{labels[error]}</p>}
