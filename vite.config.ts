@@ -27,7 +27,8 @@ export default defineConfig({
                 'remote-repository': 'src/remote-repository-dialog.tsx',
                 'project-version-preview': 'src/project-version-preview.ts',
                 'project-merge': 'src/project-merge.ts',
-                'repository-rename': 'src/repository-rename.ts'
+                'repository-rename': 'src/repository-rename.ts',
+                'pages-asset-publication': 'src/pages-asset-publication.ts'
             },
             formats: ['es'],
             fileName: (_format, name) => `${name}.js`,
