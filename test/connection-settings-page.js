@@ -39,7 +39,8 @@ globalThis.mountConnectionSettings = ({dialog, modes = ['desktop', 'cloudflare']
             if (authorize) {
                 state = {status: 'connecting'};
                 await new Promise(resolve => {startAuthorization = resolve;});
-                authorization = {url: 'https://github.com/login/oauth/authorize?client_id=fixture&state=fixture'};
+                authorization = mode === 'desktop' ? {url: 'https://github.com/login/device', userCode: 'ABCD-1234'} :
+                    {url: 'https://github.com/login/oauth/authorize?client_id=fixture&state=fixture'};
                 return;
             }
             state = {status: 'connected', account: {login: 'fixture'}};
