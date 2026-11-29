@@ -11,6 +11,10 @@
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "exports": {
+    "./pages-asset-publication": {
+      "types": "./dist/pages-asset-publication.d.ts",
+      "default": "./dist/pages-asset-publication.js"
+    },
     ".": {
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"

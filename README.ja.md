@@ -295,3 +295,12 @@ Trusted Publisher（OIDC）で、provenance を付けて公開する。npm 側�
 ### 保存コミットと公開セッション（0.32.2）
 
 `./save-commit-workflows` がジャーナルとキューの寿命、作品・リポジトリの変更ガード、保存とcaptureの順序、接続モード別の公開セッションとリポジトリ判定を担当します。配布元の値とnativeコールバックを渡して使用します。由来・依存順・切り戻しは [移管記録](EDITOR-MIGRATION.md) を参照してください。
+
+
+## 選択したアセットをPagesへ公開する（Editor #933）
+
+`./pages-asset-publication` は `inspectPublicationRepository` と `publishPagesAssets` を公開します。既存のGitHub接続とpush許可を使い、選択した公開ブランチの `/` または `/docs` に `tw-plus-assets/<SHA-256>.<拡張子>` を追加します。ファイルごとに16 MiB、合計31 MiB、最大1024ファイルです。名前と実データのハッシュを照合し、既存の同一ファイルは再利用します。衝突する既存ファイル・ディレクトリ・シンボリックリンクは上書きしません。
+
+一時Gitオーバーレイでコミットを作り、承認されたbaseと公開先の先端が一致することを送信直前にも確認します。ローカルのHEAD・index・作業ファイルは変更しません。中断や不明な送信結果を自動再送せず、`pushUnknown` には確認用の予定コミットとパスを付けます。
+
+戻り値はGitへの送信結果であり、Pages配信完了やCORS成功を保証するものではありません。呼び出し側が公開URLを匿名ブラウザーGETで照合してから、作品の参照形式を変えます。Pages設定・既存HTML・Jekyll設定は変更しません。
