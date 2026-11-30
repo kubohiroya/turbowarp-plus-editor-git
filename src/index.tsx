@@ -161,6 +161,8 @@ export interface GitPanelRequest {
     inactive?: boolean;
     /** Utilities can offer independent views and protect their final tab. */
     openInNewTab?(): void;
+    /** Changes this view's caption without renaming the repository or project. */
+    renameTab?(title: string): void;
     canClose?(): boolean;
     subscribeCloseState?(listener: () => void): () => void;
     mount(element: HTMLElement, close: () => void): {requestClose(): void; dispose(): void};
@@ -334,6 +336,8 @@ const sameRefs = (a: BranchRefs | null, b: BranchRefs) => !!a && a.branch === b.
 interface PanelViews {
     binding: State;
     documentId(controller: Controller): string;
+    title(controller: Controller, locale: string): string;
+    rename(controller: Controller, title: string): void;
     hasOpen(): boolean;
     opened(controller: Controller, open: boolean, close?: () => void): void;
     route(controller: Controller, locale: string, inactive: boolean): boolean;
@@ -502,8 +506,9 @@ function GitPanel({vm, document, host, controller, views}: {
         setLocale(language);
         const opened = host.openPanel?.({reference: {providerId: 'turbowarp-plus-git', documentId: views?.documentId(controller) ?? 'local-git'},
             openInNewTab: views ? () => views.duplicate(currentLanguage.current) : undefined,
+            renameTab: views ? title => views.rename(controller, title) : undefined,
             canClose: views ? () => views.canClose() : undefined, subscribeCloseState: views?.subscribe,
-            filename: 'Git', title: labelsFor(language).title, icon: repositoryTabIcon, transient: true, inactive,
+            filename: 'Git', title: views?.title(controller, language) ?? labelsFor(language).title, icon: repositoryTabIcon, transient: true, inactive,
             mount(element, close) {
                 setVisible(false);
                 setSlot({element, close});
@@ -1573,7 +1578,10 @@ export function mountGitPanel({vm, document, host}: {vm: object; document: Docum
     }
     controllers.set(vm, controller);
     let nextView = 0, disposed = false, busyOwner: Controller | undefined;
-    const members = new Map<Controller, {id: string; open: boolean; close?: () => void}>([[controller, {id: 'local-git', open: false}]]);
+    type Member = {id: string; number: number; locale: string; name?: string; open: boolean; close?: () => void};
+    const members = new Map<Controller, Member>([[controller, {id: 'local-git', number: 1, locale: 'en', open: false}]]);
+    const defaultTitle = (locale: string, number: number) => labelsFor(locale).title + (number > 1 ? `(${number})` : '');
+    const titleOf = (member: Member) => member.name ?? defaultTitle(member.locale, member.number);
     const listeners = new Set<() => void>();
     const notify = () => {for (const listener of [...listeners]) listener();};
     const draw = () => render(<>{[...members].map(([view, item]) =>
@@ -1581,6 +1589,8 @@ export function mountGitPanel({vm, document, host}: {vm: object; document: Docum
     const views: PanelViews = {
         binding: initial,
         documentId: view => members.get(view)!.id,
+        title(view, locale) {const member = members.get(view)!; member.locale = locale; return titleOf(member);},
+        rename(view, title) {const member = members.get(view); if (member && title.trim()) member.name = title.trim();},
         hasOpen: () => [...members.values()].some(item => item.open),
         opened(view, open, close) {const item = members.get(view); if (item) {item.open = open; if (close) item.close = close;} notify();},
         route(view, language, inactive) {
@@ -1592,8 +1602,12 @@ export function mountGitPanel({vm, document, host}: {vm: object; document: Docum
         },
         duplicate(language) {
             if (disposed) return;
+            let number = nextView + 2;
+            const used = new Set([...members.values()].map(titleOf));
+            while (used.has(defaultTitle(language, number))) number++;
+            nextView = number - 1;
             const view = createController(); view.collaboration = host.collaboration;
-            members.set(view, {id: 'local-git-view-' + ++nextView, open: false});
+            members.set(view, {id: 'local-git-view-' + nextView, number, locale: language, open: false});
             draw(); view.open(language);
         },
         canClose: () => !views.binding.repository || [...members.values()].filter(item => item.open).length > 1,

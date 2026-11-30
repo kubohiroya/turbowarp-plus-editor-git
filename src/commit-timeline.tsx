@@ -33,29 +33,32 @@ export function CommitTimeline({id, commits, head, selected, recent, locale, bus
     const observation = `${labels.comparison}${publication?.refs.length ? ` (${publication.refs.join(', ')})` : ''} · ` +
         `${labels.checked}${publication?.checkedBranch ? ` (${publication.checkedBranch})` : ''}: ${checked}`;
     const ordered = useMemo(() => [...commits].reverse().sort((a, b) => a.timestamp - b.timestamp), [commits]);
-    const viewport = useRef<HTMLDivElement>(null);
+    const [viewport, setViewport] = useState<HTMLDivElement | null>(null);
     const points = useRef<(HTMLButtonElement | null)[]>([]);
     const [localZoom, setLocalZoom] = useState(1);
     const zoom = zoomValue ?? localZoom;
+    const textZoom = Math.min(zoom, 1.25);
     const [viewportWidth, setViewportWidth] = useState(0);
     const [focused, setFocused] = useState<string | null>(null);
     const oldestRequested = useRef(false);
-    const zoomCenter = useRef<number | null>(null);
-    const step = Math.max(104, (viewportWidth - 268) / Math.max(1, ordered.length - 1)) * zoom;
-    const position = (index: number) => 48 + index * step;
+    const zoomCenter = useRef<{index: number; offset: number; bottom: number; zoom: number} | null>(null);
+    const zoomRef = useRef(zoom);
+    zoomRef.current = zoom;
+    const step = Math.max(104, (viewportWidth - 268) / Math.max(1, ordered.length - 1));
+    const position = (index: number) => (48 + index * step) * zoom;
     const active = [focused, selected, head].find(oid => ordered.some(commit => commit.oid === oid)) ??
         ordered[ordered.length - 1]?.oid;
     useLayoutEffect(() => {
-        const element = viewport.current;
+        const element = viewport;
         if (!element) return;
         const readWidth = () => setViewportWidth(element.clientWidth);
         readWidth();
         const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(readWidth);
         observer?.observe(element);
         return () => observer?.disconnect();
-    }, []);
+    }, [viewport]);
     useLayoutEffect(() => {
-        const element = viewport.current;
+        const element = viewport;
         if (!element || !ordered.length) return;
         if (oldestRequested.current) {
             element.scrollLeft = 0;
@@ -65,22 +68,64 @@ export function CommitTimeline({id, commits, head, selected, recent, locale, bus
         const target = selected ?? head ?? ordered[ordered.length - 1].oid;
         const index = ordered.findIndex(commit => commit.oid === target);
         if (index >= 0) element.scrollLeft = position(index) - element.clientWidth / 2;
-    }, [ordered, selected, head, viewportWidth]);
+    }, [ordered, selected, head, viewportWidth, viewport]);
     useLayoutEffect(() => {
-        if (viewport.current && zoomCenter.current !== null) {
-            viewport.current.scrollLeft = position(zoomCenter.current) - viewport.current.clientWidth / 2;
+        if (viewport && zoomCenter.current !== null) {
+            const anchor = zoomCenter.current;
+            viewport.scrollLeft = position(anchor.index) - anchor.offset;
+            viewport.scrollTop = viewport.scrollHeight - viewport.clientHeight - anchor.bottom * textZoom / Math.min(anchor.zoom, 1.25);
             zoomCenter.current = null;
         }
-    }, [zoom]);
-    const changeZoom = (amount: number) => {
-        if (viewport.current) {
-            const current = (viewport.current.scrollLeft + viewport.current.clientWidth / 2 - 48) / step;
-            const selectedIndex = ordered.findIndex(commit => commit.oid === selected);
-            zoomCenter.current = selectedIndex >= 0 ? selectedIndex : Math.max(0, Math.min(ordered.length - 1, Math.round(current)));
+    }, [zoom, viewport]);
+    const changeZoom = (amount: number, clientX?: number) => {
+        const previous = zoomRef.current;
+        const next = Math.max(.5, Math.min(3, Math.round((previous + amount) * 1000) / 1000));
+        if (next === previous) return;
+        if (viewport) {
+            const offset = clientX === undefined ? viewport.clientWidth / 2 : clientX - viewport.getBoundingClientRect().left;
+            zoomCenter.current = {index: ((viewport.scrollLeft + offset) / previous - 48) / step, offset,
+                bottom: viewport.scrollHeight - viewport.clientHeight - viewport.scrollTop, zoom: previous};
         }
-        const next = Math.max(.5, Math.min(3, zoom + amount));
+        zoomRef.current = next;
         if (onZoomChange) onZoomChange(next); else setLocalZoom(next);
     };
+    const zoomHandler = useRef(changeZoom);
+    zoomHandler.current = changeZoom;
+    useLayoutEffect(() => {
+        if (!viewport) return;
+        let gesture: {zoom: number; distance?: number} | null = null;
+        const wheel = (event: WheelEvent) => {
+            if (!event.ctrlKey) return;
+            event.preventDefault();
+            if (gesture) return;
+            const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? viewport.clientHeight : 1;
+            zoomHandler.current(zoomRef.current * (Math.exp(-event.deltaY * unit * .01) - 1), event.clientX);
+        };
+        const gestureStart = (event: Event) => {event.preventDefault();gesture = {zoom: zoomRef.current};};
+        const gestureChange = (event: Event) => {
+            event.preventDefault();
+            const pinch = event as Event & {scale: number; clientX?: number};
+            if (gesture && Number.isFinite(pinch.scale)) zoomHandler.current(gesture.zoom * pinch.scale - zoomRef.current, pinch.clientX);
+        };
+        const end = () => {gesture = null;};
+        const distance = (event: TouchEvent) => Math.hypot(event.touches[0].clientX - event.touches[1].clientX,
+            event.touches[0].clientY - event.touches[1].clientY);
+        const touchStart = (event: TouchEvent) => {
+            if (event.touches.length !== 2) return;
+            event.preventDefault();gesture = {zoom: zoomRef.current, distance: distance(event)};
+        };
+        const touchMove = (event: TouchEvent) => {
+            if (event.touches.length !== 2 || !gesture?.distance) return;
+            event.preventDefault();
+            zoomHandler.current(gesture.zoom * distance(event) / gesture.distance - zoomRef.current,
+                (event.touches[0].clientX + event.touches[1].clientX) / 2);
+        };
+        const listeners: [string, EventListener][] = [['wheel', wheel as EventListener], ['gesturestart', gestureStart],
+            ['gesturechange', gestureChange], ['gestureend', end], ['touchstart', touchStart as EventListener],
+            ['touchmove', touchMove as EventListener], ['touchend', end], ['touchcancel', end]];
+        for (const [name, handler] of listeners) viewport.addEventListener(name, handler, {passive: false});
+        return () => {for (const [name, handler] of listeners) viewport.removeEventListener(name, handler);};
+    }, [viewport]);
     const onKeyDown = (event: React.KeyboardEvent<HTMLButtonElement>, index: number) => {
         const next = {ArrowLeft: index - 1, ArrowRight: index + 1, Home: 0, End: ordered.length - 1}[event.key];
         if (next === undefined) return;
@@ -96,10 +141,11 @@ export function CommitTimeline({id, commits, head, selected, recent, locale, bus
             {selected && showWorkingButton && <button type="button" disabled={busy} onClick={onWorkingChanges}>{labels.changes}</button>}
             {loading && <span>{labels.loading}</span>}
         </header>}
-        <div className="twgit-timeline-viewport" ref={viewport}>
+        <div className="twgit-timeline-viewport" ref={setViewport}>
             {!ordered.length && <p>{failed ? labels.failed : loading ? labels.loading : labels.empty}</p>}
-            <div className="twgit-timeline-track" style={{width: position(Math.max(0, ordered.length - 1)) + 220}}>
-                <span className="twgit-timeline-axis" aria-hidden="true"/>
+            <div className="twgit-timeline-track" style={{width: position(Math.max(0, ordered.length - 1)) + 220 * zoom,
+                minHeight: 180 * textZoom, '--twgit-timeline-text-zoom': textZoom} as React.CSSProperties}>
+                <span className="twgit-timeline-axis" style={{bottom: 48 * textZoom}} aria-hidden="true"/>
                 {ordered.map((commit, index) => {
                     const date = new Date(commit.timestamp * 1000);
                     const known = Number.isFinite(date.getTime());
@@ -107,7 +153,8 @@ export function CommitTimeline({id, commits, head, selected, recent, locale, bus
                     const timeLabel = known ? date.toLocaleTimeString(locale, {hour: '2-digit', minute: '2-digit'}) : '';
                     const current = commit.oid === head;
                     const pushState = publication?.states[commit.oid] ?? 'unknown';
-                    return <div className="twgit-timeline-event" key={commit.oid} style={{left: position(index)}}>
+                    return <div className="twgit-timeline-event" key={commit.oid} style={{left: position(index), bottom: 48 * textZoom,
+                        transform: `scale(${textZoom})`, transformOrigin: '0 0'}}>
                         <button type="button" className="twgit-timeline-point" ref={element => {points.current[index] = element;}}
                             data-timeline-oid={commit.oid} data-current-head={current || undefined}
                             data-push-state={pushState}
@@ -116,7 +163,7 @@ export function CommitTimeline({id, commits, head, selected, recent, locale, bus
                             aria-label={[commit.message, commit.author, dateLabel, timeLabel, labels[pushState], current ? labels.current : ''].filter(Boolean).join(', ')}
                             title={`${commit.fullMessage ?? commit.message}\n${labels[pushState]} · ${labels.checked}: ${checked}`} onFocus={() => setFocused(commit.oid)}
                             onKeyDown={event => onKeyDown(event, index)} onClick={() => onSelect(commit.oid)}>
-                            <span className="twgit-timeline-dot" aria-hidden="true"/>
+                            <span className="twgit-timeline-dot" style={{transform: `scale(${zoom / textZoom})`}} aria-hidden="true"/>
                             <span className="twgit-timeline-push-state" aria-hidden="true">{labels[pushState]}</span>
                             <span className="twgit-timeline-subject" aria-hidden="true">
                                 {commit.oid === recent && <span className="twgit-timeline-new">{labels.fresh} </span>}{commit.message}

@@ -41,6 +41,12 @@ test('external history zoom scales rows and lanes, keeps the visible commit anch
     });
     await plus.click();
     await expect(controls.locator('output')).toHaveText('125%');
+    const textHeight = () => rows.first().locator('.twgit-graph-subject').evaluate(element => {
+        const text = [...element.childNodes].find(node => node.nodeType === Node.TEXT_NODE);
+        const range = document.createRange();range.selectNode(text);
+        return range.getBoundingClientRect().height;
+    });
+    const maximumTextHeight = await textHeight();
     assert.ok(Math.abs((await rows.first().boundingBox()).height / originalRow.height - 1.25) < .02);
     assert.ok(Math.abs((await side.locator('.twgit-graph-lanes').first().boundingBox()).height / originalLane.height - 1.25) < .02);
     assert.ok(Math.abs((await side.locator(`[data-oid="${anchor.oid}"]`).boundingBox()).y - anchor.top) < 3);
@@ -53,6 +59,12 @@ test('external history zoom scales rows and lanes, keeps the visible commit anch
     await expect(controls.locator('output')).toHaveText('50%');
     while (await plus.isEnabled()) await plus.click();
     await expect(controls.locator('output')).toHaveText('300%');
+    assert.ok(await textHeight() <= maximumTextHeight + 1, 'history text stops growing above 125%');
+    assert.ok(Math.abs((await side.locator('.twgit-graph-lanes').first().boundingBox()).height / originalLane.height - 3) < .02);
+    if (process.env.TWGIT_SCREENSHOTS) {
+        await mkdir(process.env.TWGIT_SCREENSHOTS, {recursive: true});
+        await side.screenshot({path: process.env.TWGIT_SCREENSHOTS + '/external-history-capped-text-300.png'});
+    }
     await expect(minus).toBeInViewport();
     const after = await page.evaluate(() => inspectCommitSelection());
     assert.equal(after.head, before.head);assert.deepEqual(after.index, before.index);assert.deepEqual(after.changes, before.changes);
@@ -87,6 +99,7 @@ test('external history zoom preserves expanded logs, selection, search and pagin
     await side.evaluate(element => {element.scrollTop = 0;});
     await side.locator('.twgit-graph-menu-button').first().click();
     await expect(side.getByRole('menu')).toBeVisible();
+    await expect(side.getByRole('menuitem').first()).toBeFocused();
     await page.keyboard.press('Escape');
     await expect(side.getByRole('menu')).toHaveCount(0);
     if (process.env.TWGIT_SCREENSHOTS) {

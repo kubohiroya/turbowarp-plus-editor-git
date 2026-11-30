@@ -4,6 +4,36 @@ import {fileURLToPath} from 'node:url';
 import {chromium, expect} from '@playwright/test';
 import {serveEditorRuntime} from '@kubohiroya/turbowarp-plus-editor-test-runtime';
 
+for (const locale of ['ja', 'en']) test(`duplicate tab captions stay unique and custom names survive reopening (${locale})`, async t => {
+    const server = await serveEditorRuntime({script: fileURLToPath(new URL('./commit-selection-page.js', import.meta.url))});
+    const browser = await chromium.launch({headless: true});
+    t.after(async () => {await browser.close();await server.close();});
+    const page = await browser.newPage();
+    await page.goto(server.url);
+    await page.evaluate(locale => {document.documentElement.lang = locale;}, locale);
+    await page.evaluate(locale => mountCommitSelection({locale, tabs: true}), locale);
+    const base = locale === 'ja' ? 'ローカル Git' : 'Local Git';
+    const captions = () => page.evaluate(() => [...tabRequests.values()].map(tab => tab.request.title));
+    await page.evaluate(() => [...tabRequests.values()][0].request.openInNewTab());
+    assert.deepEqual(await captions(), [base, base + '(2)']);
+    await page.evaluate(name => {
+        const first = [...tabRequests.values()][0].request;
+        first.renameTab(name);
+        first.openInNewTab();
+    }, base + '(3)');
+    assert.equal((await captions()).at(-1), base + '(4)', 'automatic captions must avoid user-supplied names');
+    await page.evaluate(() => closeGitTestTab([...tabRequests.keys()].at(-1)));
+    await page.evaluate(() => [...tabRequests.values()][1].request.openInNewTab());
+    assert.equal((await captions()).at(-1), base + '(5)', 'closing a view must not reuse an earlier number');
+    await page.evaluate(() => {
+        [...tabRequests.values()][0].request.renameTab('Review view');
+        clearGitTestRepository();
+    });
+    await page.evaluate(() => {for (const id of [...tabRequests.keys()]) closeGitTestTab(id);});
+    await page.evaluate(() => bindGitTestRepository());
+    assert.deepEqual(await captions(), ['Review view']);
+});
+
 test('Git folders open a protected tab automatically, duplicate independent views, share commits and release protection on unbind', async t => {
     const server = await serveEditorRuntime({script: fileURLToPath(new URL('./commit-selection-page.js', import.meta.url))});
     const browser = await chromium.launch({headless: true});
