@@ -22,3 +22,10 @@ jobs:
       # Integration with the Editor's pinned VM and Scratch Blocks, on the minimal editor runtime.
       - run: npx playwright install --with-deps chromium webkit
       - run: npm run test:browser
+
+  lowest-dependencies:
+    # Each ranged @kubohiroya dependency at the lowest version its range admits
+    # (turbowarp-plus-packages docs/dependency-range-policy.ja.md, 3.5).
+    uses: kubohiroya/turbowarp-plus-packages/.github/workflows/lowest-dependencies.yml@main
+    with:
+      node-version: '26'
