@@ -284,7 +284,8 @@ function RemoteRepositoryDialog({view, options, onDone}: {
         step === 'choosing' ? labels.choosing : step === 'writing' ? labels.writing : step === 'opening' ? labels.opening : '';
     const canOpen = destination === 'device' ? deviceAvailable : !!createBrowserFolder;
     const actions = <PlusDialogActions>
-        {busy && step !== 'opening' && <button type="button" data-dialog-action="cancel" onClick={cancel}>{labels.cancel}</button>}
+        {/* Before the work starts, Cancel closes the dialog; while it runs, Cancel stops it and returns to the form. */}
+        {step !== 'opening' && <button type="button" data-dialog-action="cancel" onClick={busy ? cancel : () => close()}>{labels.cancel}</button>}
         {step === 'choosing' && <button type="button" data-dialog-action="confirm" onClick={choose}>{labels.chooseFolder}</button>}
         {!busy && <button type="submit" form={formId} data-dialog-action="confirm"
             disabled={!canOpen || !url.trim()}>{error ? labels.retry : labels.open}</button>}
