@@ -3,7 +3,8 @@ import type {GitAuthState, GitConnectionMode as Mode} from '@kubohiroya/turbowar
 import type {GetRemoteSession, RemoteOperation} from './remote-operations.js';
 import {gitHubRepositoryFromOrigin} from './github-pull-requests.js';
 import {PanelIcon} from './panel-navigation.js';
-import {CloseButton} from './close-button.js';
+import {PlusDialogActions, PlusDialogFrame} from '@kubohiroya/turbowarp-plus-editor-windows';
+import {dialogWords} from './dialog-words.js';
 import {ConnectionRoute} from './connection-route.js';
 
 type DesktopAuthOptions =
@@ -107,28 +108,13 @@ export function preferredMode(view: Window, modes: readonly Mode[]): Mode | unde
     return saved && modes.includes(saved) ? saved : modes[0];
 }
 
-function useModal() {
-    const dialog = useRef<HTMLDialogElement>(null);
-    useEffect(() => {
-        const element = dialog.current;
-        element?.showModal();
-        return () => element?.close();
-    }, []);
-    return dialog;
-}
-
 export function GitConnectionPreferences({view, modes, locale, onClose}: {
     view: Window; modes: readonly Mode[]; locale: string; onClose(): void;
 }) {
     const labels = locale.startsWith('ja') ? ja : en;
-    const dialog = useModal();
     const [mode, setMode] = useState(() => preferredMode(view, modes));
-    return <dialog className="twgit-panel twgit-connection-dialog" ref={dialog} aria-label={labels.title} onClose={onClose}>
-        <header>
-            <PanelIcon name="github"/><h2>{labels.title}</h2>
-            <CloseButton label={locale.startsWith('ja') ? '閉じる' : 'Close'} onClick={() => dialog.current?.close()}/>
-        </header>
-        <div className="twgit-connection-body">
+    return <PlusDialogFrame title={labels.title} closeLabel={dialogWords(locale).close} onRequestClose={onClose}>
+        <div className="twgit-panel twgit-panel-embedded twgit-connection-content">
             {mode ? <>
                 <label>{labels.mode} <select value={mode} onChange={event => {
                     const choice = event.currentTarget.value as Mode;
@@ -145,7 +131,7 @@ export function GitConnectionPreferences({view, modes, locale, onClose}: {
                 <p>{labels.nextConnection}</p>
             </> : <p>{labels.unavailable}</p>}
         </div>
-    </dialog>;
+    </PlusDialogFrame>;
 }
 
 export function ConnectionSettings({view, settings, locale, readOrigin, projectName, busy, setBusy, onChange, onClose}: {
@@ -154,7 +140,6 @@ export function ConnectionSettings({view, settings, locale, readOrigin, projectN
     busy: boolean; setBusy(busy: boolean): void; onChange(): void; onClose(): void;
 }) {
     const labels = locale.startsWith('ja') ? ja : en;
-    const dialog = useModal();
     const [error, setError] = useState<'error' | 'invalid' | 'noSaved' | null>(null);
     const [methods, setMethods] = useState<readonly DesktopAuthMethod[] | null>(null);
     const [method, setMethod] = useState<DesktopAuthMethod>('github-app');
@@ -185,7 +170,7 @@ export function ConnectionSettings({view, settings, locale, readOrigin, projectN
     const {mode: sessionMode, state, proxyOrigin, authorization} = settings.getView();
     const mode = state.status === 'connected' || state.status === 'connecting' ? sessionMode : preferredMode(view, settings.modes);
     useEffect(() => {
-        if (state.status === 'connected' && closeWhenConnected.current) dialog.current?.close();
+        if (state.status === 'connected' && closeWhenConnected.current) onClose();
     }, [state.status]);
     useEffect(() => {
         if (!mode || state.status !== 'connecting' || busy || error) return;
@@ -271,16 +256,20 @@ export function ConnectionSettings({view, settings, locale, readOrigin, projectN
         await settings.restoreDesktop?.(remote, true, true);
     });
     const connected = !!mode && state.status === 'connected';
-    return <dialog className="twgit-panel twgit-connection-dialog twgit-connection-visual" ref={dialog}
-        aria-label={labels.repositoryTitle} onClose={onClose}>
-        <header>
-            <PanelIcon name="github"/><h2>{labels.repositoryTitle}</h2>
+    const actions = mode && settings.modes.length > 0 && <PlusDialogActions>
+        <button type="button" disabled={busy || state.status === 'disconnected'} onClick={() => void run(settings.disconnect)}>
+            {labels.disconnect}</button>
+        <button type="button" data-dialog-action="confirm" aria-label={labels.connect}
+            disabled={locked || !repository || !desktopReady ||
+                (mode === 'desktop' && auth.method === 'git-credential-helper' && !auth.login)} onClick={connect}>
+            {labels.connectAction}</button>
+    </PlusDialogActions>;
+    return <PlusDialogFrame title={labels.repositoryTitle} closeLabel={dialogWords(locale).close} size="large"
+        onRequestClose={onClose} actions={actions || undefined}>
+        <div className="twgit-panel twgit-panel-embedded twgit-connection-content twgit-connection-visual">
             {settings.modes.length > 0 && <p className="twgit-connection-status" data-git-connection-state="" role="status">
                 <span aria-hidden="true">{connectionStatusIcons[state.status]}</span> {labels[state.status]}
             </p>}
-            <CloseButton label={locale.startsWith('ja') ? '閉じる' : 'Close'} onClick={() => dialog.current?.close()}/>
-        </header>
-        <div className="twgit-connection-body">
             {!settings.modes.length ? <p>{labels.unavailable}</p> : <>
                 <ConnectionRoute state={state} mode={mode ?? undefined} repository={repository} locale={locale}
                     projectName={projectName} proxyOrigin={sessionMode === mode ? proxyOrigin : undefined}/>
@@ -316,15 +305,7 @@ export function ConnectionSettings({view, settings, locale, readOrigin, projectN
             </>}
             {error && <p className="twgit-error" role="alert">{labels[error]}</p>}
         </div>
-        {mode && settings.modes.length > 0 && <footer className="twgit-connection-actions">
-            <button className="twgit-connection-connect" aria-label={labels.connect}
-                disabled={locked || !repository || !desktopReady ||
-                    (mode === 'desktop' && auth.method === 'git-credential-helper' && !auth.login)} onClick={connect}>
-                <span aria-hidden="true">🔑</span>{labels.connectAction}</button>
-            <button disabled={busy || state.status === 'disconnected'} onClick={() => void run(settings.disconnect)}>
-                <span aria-hidden="true">❌</span>{labels.disconnect}</button>
-        </footer>}
-    </dialog>;
+    </PlusDialogFrame>;
 }
 
 export function GitHubSync({settings, locale, branch, busy, runOperation, syncStatus}: {

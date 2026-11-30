@@ -8,7 +8,11 @@ import {createMutationFs} from '../src/mutation-fs.ts';
 import {mountGitPanel, renderHistoryView, renderBranchButton} from '../dist/index.js';
 import {prepareInitialRepository} from '../dist/initial-commit.js';
 import {openRepository} from '../dist/repository.js';
-import style from '../dist/style.css';
+import gitStyle from '../dist/style.css';
+import windowsStyle from '@kubohiroya/turbowarp-plus-editor-windows/styles.css';
+
+// The host loads the shared dialog frame's stylesheet beside the panel's.
+const style = windowsStyle + gitStyle;
 
 globalThis.Buffer ??= Buffer;
 const encode = text => new TextEncoder().encode(text);

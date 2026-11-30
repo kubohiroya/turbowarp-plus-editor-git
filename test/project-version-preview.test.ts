@@ -20,15 +20,19 @@ test('the dialog names the version and opens the player page with the locale and
     t.after(close);
     const dialog = openProjectVersionPreview(document, '0123456789abcdef0123', new ArrayBuffer(4), 'ja',
         {page: 'git-project-preview.html', params: {twPlusLocalGit: '0'}});
-    assert.equal(dialog.getAttribute('aria-label'), '作品の過去版 · 0123456789ab');
+    const heading = document.getElementById(dialog.getAttribute('aria-labelledby')!)!;
+    assert.equal(heading.textContent, '作品の過去版 · 0123456789ab');
     const frame = dialog.querySelector('iframe')!;
     const url = new URL(frame.src);
     assert.equal(url.pathname, '/app/git-project-preview.html');
     assert.equal(url.searchParams.get('lang'), 'ja');
     assert.equal(url.searchParams.get('twPlusLocalGit'), '0');
-    assert.equal(frame.title, dialog.getAttribute('aria-label'));
-    const button = dialog.querySelector('button')!;
-    assert.equal(button.textContent, '閉じる');
+    assert.equal(frame.title, heading.textContent);
+    // The × in the header bar closes the dialog; it shows no text and is named in the locale.
+    assert.equal(dialog.querySelectorAll('button').length, 1);
+    const button = dialog.querySelector<HTMLButtonElement>('header button')!;
+    assert.equal(button.getAttribute('aria-label'), '閉じる');
+    assert.equal(button.textContent, '');
     button.click();
     assert.equal(document.querySelector('dialog'), null);
 });

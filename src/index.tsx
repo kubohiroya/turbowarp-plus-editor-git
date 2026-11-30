@@ -3,7 +3,8 @@ import type {GitCollaborationPort, CommitAttribution} from './collaboration.js';
 export {readOutgoingCommits, inspectPairRepository, hasPairCommit} from './collaboration.js';
 export type {GitCollaborationPort, CommitAttribution, CollaborationRecord} from './collaboration.js';
 import {createPortal, render, unmountComponentAtNode} from 'react-dom';
-import {CloseButton} from './close-button.js';
+import {PlusDialogFrame} from '@kubohiroya/turbowarp-plus-editor-windows';
+import {confirmGit} from './dialog-words.js';
 import {FileDiffView} from './file-diff-view.js';
 import {SaveFilesView} from './save-files-view.js';
 import {FileIdentity, GitStatusBadge} from './file-presentation.js';
@@ -683,9 +684,14 @@ function GitPanel({vm, document, host, controller, views}: {
             if (head !== verify.head || branch !== verify.branch) throw new GitPanelError('changed');
             if (projectReloadBlocked()) throw new GitPanelError('switchUnsafe');
         }
+        // The host asks only while the open project has unsaved edits, so the question is put to the person first.
+        const replace = verify ? false : !host.isProjectDirty() || await confirmGit(document, locale,
+            {title: labels.replaceTitle, message: labels.replace, confirmLabel: labels.replaceConfirm, destructive: true});
+        if (epoch.current !== ticket) return {};
+        if (!verify && !replace) return {notice: state.notice};
         opening.current = true;
         try {
-            const confirmReplace = () => !verify && document.defaultView!.confirm(labels.replace);
+            const confirmReplace = () => replace;
             const result = verify && host.reloadProject ? await host.reloadProject(directory, confirmReplace) :
                 await host.openProject(directory, confirmReplace);
             if (result === 'cancelled') return {notice: state.notice};
@@ -801,7 +807,8 @@ function GitPanel({vm, document, host, controller, views}: {
         const repository = current.current.repository;
         const getSession = host.connectionSettings?.getSession;
         if (!repository || !getSession) return;
-        if (operation === 'push' && !document.defaultView?.confirm(labels.confirmPush)) return;
+        if (operation === 'push' && !await confirmGit(document, locale,
+            {title: labels.confirmPushTitle, message: labels.confirmPush, confirmLabel: labels.confirmPushButton})) return;
         await run(async () => {
             const ticket = epoch.current;
             const request = new AbortController();
@@ -928,7 +935,8 @@ function GitPanel({vm, document, host, controller, views}: {
         if (switching && project && !(operation.kind === 'createBranch' && !operation.fromRemote && !at) &&
             !await (at ? repository.hasFolder(at, project, 'commit') :
                 repository.hasFolder(operation.name, project, operation.kind === 'createBranch' && operation.fromRemote)) &&
-            !document.defaultView?.confirm(labels.projectMissing)) return {done: false};
+            !await confirmGit(document, locale, {title: labels.projectMissingTitle, message: labels.projectMissing,
+                confirmLabel: labels.projectMissingConfirm})) return {done: false};
         const result = await localOperation(operation, switching ? labels.switched : labels.branchCreated);
         if (operation.kind === 'createBranch' && !operation.fromRemote && !at) setNewBranch('');
         return result;
@@ -999,16 +1007,6 @@ function GitPanel({vm, document, host, controller, views}: {
         }, () => {
             if (historyTicket.current === ticket) setHistory(previous => ({...previous, cursor: null, loading: false, failed: true}));
         });
-    };
-    const focusTrap = (event: React.KeyboardEvent<HTMLDivElement>) => {
-        if (event.key === 'Escape') {event.stopPropagation(); closePanel(); return;}
-        if (event.key !== 'Tab') return;
-        const items = [...event.currentTarget.querySelectorAll<HTMLElement>('button:not(:disabled):not([tabindex="-1"]), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), a[href], summary, [tabindex="0"]')]
-            .filter(item => item.getClientRects().length > 0);
-        const first = items[0], last = items[items.length - 1];
-        if (event.shiftKey && (document.activeElement === first || document.activeElement === event.currentTarget)) {
-            event.preventDefault(); last?.focus();
-        } else if (!event.shiftKey && document.activeElement === last) {event.preventDefault(); first?.focus();}
     };
     // One loader per selected change, so thumbnails read each asset once.
     const loadAsset = useMemo(() => state.repository && state.snapshot && selected ?
@@ -1285,7 +1283,6 @@ function GitPanel({vm, document, host, controller, views}: {
             <GitHubConnectionIcon status={host.connectionSettings.getView().state.status}/>{labels.connectGitHub}</button>;
     const content = <>
             <header>
-                {!slot && <h2>{labels.title}</h2>}
                 <div className="twgit-repository-heading">
                     <RepositoryIdentity repositoryName={state.repositoryName ?? state.repository?.root.name} labels={labels}
                         repositoryAction={<button type="button" className="twgit-panel-action"
@@ -1358,7 +1355,6 @@ function GitPanel({vm, document, host, controller, views}: {
                                 return oid;
                             })}/>}
                 </div>
-                {!slot && <CloseButton label={labels.close} onClick={closePanel}/>}
             </header>
             <GitWorkflow id={panelId} snapshot={state.snapshot}
                 labels={labels} active={activeView} unsavedFiles={filesToSave.length} savedFiles={savedFiles.length} onSelect={view => {
@@ -1552,10 +1548,9 @@ function GitPanel({vm, document, host, controller, views}: {
     // In a tab the Editor stays usable beside the panel, so there is no backdrop, focus trap or Escape to close.
     return <>
         {slot ? createPortal(<div className="twgit-panel twgit-panel-tab" ref={dialog} tabIndex={-1} role="region" aria-label={labels.title}>{content}</div>,
-            slot.element) : <div className="twgit-backdrop">
-            <div className="twgit-panel" ref={dialog} tabIndex={-1} role="dialog" aria-modal="true" aria-label={labels.title}
-                onKeyDown={focusTrap}>{content}</div>
-        </div>}
+            slot.element) : <PlusDialogFrame title={labels.title} closeLabel={labels.close} size="full" onRequestClose={closePanel}>
+            <div className="twgit-panel twgit-panel-embedded" ref={dialog} tabIndex={-1}>{content}</div>
+        </PlusDialogFrame>}
         {connectionDialog}
         {releaseDialog}
     </>;

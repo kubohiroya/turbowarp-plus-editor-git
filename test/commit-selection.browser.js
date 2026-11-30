@@ -262,7 +262,8 @@ test('the commit timeline grows after a commit, zooms and previews history witho
     const subjectBounds = await point.locator('.twgit-timeline-subject').boundingBox();
     const dotBounds = await point.locator('.twgit-timeline-dot').boundingBox();
     const dateBounds = await timeline.locator('.twgit-timeline-date').first().boundingBox();
-    assert.ok(subjectBounds.y < dotBounds.y && subjectBounds.x > dotBounds.x);
+    // The rotated caption starts at the dot and rises to its right.
+    assert.ok(subjectBounds.y < dotBounds.y && subjectBounds.x >= dotBounds.x - 1 && subjectBounds.x + subjectBounds.width > dotBounds.x + dotBounds.width);
     assert.ok(dateBounds.y > dotBounds.y);
     await panel.locator('[data-git-element="code"]').locator('..').getByRole('checkbox').check();
     await panel.getByLabel('コミットメッセージ').fill('歩数を20歩へ変更\n\n追加された履歴をタイムラインで確認する。');
@@ -431,7 +432,8 @@ test('commit results use one dismissible snackbar while the current branch stays
     await page.keyboard.press('Escape');
     await expect(snack).toHaveCount(0);
     await expect(panel).toBeVisible();
-    assert.equal(await panel.evaluate(element => element === document.activeElement), true);
+    // Focus returns to the panel content inside the dialog frame.
+    assert.equal(await panel.evaluate(element => document.activeElement?.classList.contains('twgit-panel-embedded') && element.contains(document.activeElement)), true);
     await expect(branch).toContainText('main');
 });
 
@@ -640,8 +642,8 @@ test('send preview shares timeline state, inspects outgoing commits and routes p
     if (process.env.TWGIT_SCREENSHOTS)
         await page.screenshot({path: process.env.TWGIT_SCREENSHOTS + '/send-three-columns-compact.png'});
     await page.setViewportSize({width: 1280, height: 900});
-    page.once('dialog', dialog => dialog.accept());
     await push.click();
+    await page.getByRole('dialog', {name: 'GitHub に送る', exact: true}).getByRole('button', {name: '送る（push）', exact: true}).click();
     await expect.poll(() => page.evaluate(() => remoteCalls.at(-1)?.write)).toBe(true);
     await expect(panel.getByRole('alert')).toBeVisible();
     const after = await page.evaluate(() => inspectCommitSelection());

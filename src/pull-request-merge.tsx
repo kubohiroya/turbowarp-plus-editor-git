@@ -1,6 +1,7 @@
 import React, {useEffect, useRef, useState} from 'react';
 import type {MergeCondition, PullRequestObservation} from './pull-request-queue.js';
 import type {PullRequestMergePort} from './publication-ui-port.js';
+import {confirmGit} from './dialog-words.js';
 
 const en = {
     pending: 'CI pending', failed: 'CI failed', passed: 'CI passed', absent: 'No CI checks', unknown: 'CI status unavailable',
@@ -43,11 +44,12 @@ export function PullRequestMerge({remote, observation, publication, locale}: {
         (observation.review === 'approved' || observation.review === 'none') && !observation.downstackOpen;
     const merge = async (event: React.MouseEvent<HTMLButtonElement>) => {
         if (!submit || !ready || busy || result) return;
-        const window = event.currentTarget.ownerDocument.defaultView;
-        const message = labels.confirm.replace('{number}', String(observation.number)).replace('{base}', observation.base)
-            .replace('{repository}', remote) + '\n\n' + observation.head + ' @ ' + observation.headOid.slice(0, 12) +
-            '\n' + labels[observation.checks] + (observation.closesOtherIssues ? '\n' + labels.closesIssues : '');
-        if (!window?.confirm(message)) return;
+        const document = event.currentTarget.ownerDocument;
+        const message = [labels.confirm.replace('{number}', String(observation.number)).replace('{base}', observation.base)
+            .replace('{repository}', remote), observation.head + ' @ ' + observation.headOid.slice(0, 12),
+        labels[observation.checks], ...observation.closesOtherIssues ? [labels.closesIssues] : []].join(' · ');
+        if (!await confirmGit(document, locale, {title: labels.submit, message, confirmLabel: labels.submit})) return;
+        if (!active.current) return;
         const expected: MergeCondition = {number: observation.number, head: observation.head, base: observation.base,
             headOid: observation.headOid, baseOid: observation.baseOid, diffDigest: observation.diffDigest!, allowNoChecks};
         setBusy(true);

@@ -42,7 +42,8 @@ const errorText = (error: unknown, l: Localize) => {
     }
 };
 
-export function renderProjectCommitDialog(document: Document, locale: string, port: ProjectCommitPort, close: () => void,
+/** `close` is kept for callers of the earlier form; the shell's × closes the dialog. */
+export function renderProjectCommitDialog(document: Document, locale: string, port: ProjectCommitPort, _close: () => void,
     openPublication?: (commit: PublicationCommit) => void) {
     const l: Localize = (ja, en) => locale.startsWith('ja') ? ja : en;
     const form = document.createElement('form');
@@ -62,14 +63,10 @@ export function renderProjectCommitDialog(document: Document, locale: string, po
     selection.append(heading, paths, messageLabel);
     const jobs = document.createElement('ul');
     jobs.setAttribute('aria-label', l('コミットキュー', 'Commit queue'));
-    const closeButton = document.createElement('button');
-    closeButton.type = 'button';
-    closeButton.textContent = l('閉じる', 'Close');
-    closeButton.onclick = close;
     const submit = document.createElement('button');
     submit.type = 'submit';
-    form.append(selection, status, jobs, dialogActions(document, dialogAction(closeButton, 'close'),
-        dialogAction(submit, 'confirm')));
+    // The shell around this form closes it from the × in its header bar, so the action row holds the main action only.
+    form.append(selection, status, jobs, dialogActions(document, dialogAction(submit, 'confirm')));
 
     const saved = new Map<string, ProjectCommitJob>();
     let review: Awaited<ReturnType<ProjectCommitPort['prepare']>> = null;

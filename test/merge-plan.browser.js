@@ -464,7 +464,7 @@ test('conflict choices save new generations, which can be reopened and played af
             const draft = await (await editor.locator('iframe').elementHandle()).contentFrame();
             await expect(draft.getByText('▶ Next to execute', {exact: true})).toBeVisible();
             await expect(draft.getByText('✓ Last executed', {exact: true})).toBeHidden();
-            await editor.getByRole('button', {name: 'Close without saving', exact: true}).click();
+            await editor.getByRole('button', {name: 'Cancel', exact: true}).click();
         }
         await player.getByRole('button', {name: 'Close', exact: true}).click();
     }

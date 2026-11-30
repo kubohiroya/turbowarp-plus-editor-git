@@ -1,5 +1,6 @@
 import React, {useEffect, useMemo, useRef, useState} from 'react';
 import {createPortal} from 'react-dom';
+import {PlusDialogFrame} from '@kubohiroya/turbowarp-plus-editor-windows';
 import {GitPanelError} from './filesystem.js';
 import {duplicateMergePlan, editMergePlan, mergePlanConflictResolved, mergePlanContentId, mergePlanPreviewFiles, reviseMergePlan,
     type MergePlan, type MergePlanBranch,
@@ -110,7 +111,6 @@ export function MergePlanPanel({document, locale, context, journal, persistent, 
     const [storageError, setStorageError] = useState(false);
     const [committed, setCommitted] = useState('');
     const [playtestImport, setPlaytestImport] = useState<{plan: MergePlan; context: object}>();
-    const dialog = useRef<HTMLDialogElement>(null);
     const operation = useRef(false);
     const activeContext = useRef<object | null>(context);
     activeContext.current = context;
@@ -127,10 +127,6 @@ export function MergePlanPanel({document, locale, context, journal, persistent, 
         return () => {void share.stop(sharing.token).catch(() => {});};
     }, [share, sharing]);
 
-    useEffect(() => {
-        const current = dialog.current;
-        if (open && current && !current.open) current.showModal();
-    }, [open]);
     useEffect(() => {
         if (suggestion) {setSelected(suggestion.ref); setOpen(true);}
     }, [suggestion]);
@@ -246,9 +242,8 @@ export function MergePlanPanel({document, locale, context, journal, persistent, 
     return <>
         <button type="button" className="twgit-panel-action"
             onClick={() => setOpen(true)}>{text.title}</button>
-        {open && createPortal(<dialog ref={dialog} aria-label={text.title} className="twgit-merge-plan-dialog"
-            onClose={close} onCancel={event => {if (busy) event.preventDefault();}}>
-            <h2>{text.title}</h2>
+        {open && createPortal(<PlusDialogFrame title={text.title} closeLabel={labels.close} size="large"
+            className="twgit-merge-plan-dialog" dismissible={!busy} onRequestClose={close}>
             <p>{text.help}</p>
             {!persistent && <p>{text.temporary}</p>}
             {share && (sharing ? <div className="twgit-merge-plan-sharing">
@@ -344,10 +339,7 @@ export function MergePlanPanel({document, locale, context, journal, persistent, 
                         return add(revision.plan, revision.files);
                     })}/>;
             })}
-            <form method="dialog" className="twgit-merge-plan-actions">
-                <button type="submit" disabled={busy}>{labels.close}</button>
-            </form>
-        </dialog>, document.body)}
+        </PlusDialogFrame>, document.body)}
         {open && playtestImport?.context === context && createPortal(<PlaytestImportDialog text={text} plan={playtestImport.plan}
             prepare={file => prepareImport(playtestImport.plan, file)} save={saveImport} label={labels.close}
             errorText={message} close={() => setPlaytestImport(undefined)}/>, document.body)}
@@ -428,12 +420,10 @@ function PlaytestImportDialog({text, plan, prepare, save, label, errorText, clos
     errorText(error: unknown): string;
     close(): void;
 }) {
-    const dialog = useRef<HTMLDialogElement>(null);
     const pending = useRef(false);
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState('');
     const [saved, setSaved] = useState(false);
-    useEffect(() => {dialog.current?.showModal();}, []);
     const run = async <T,>(action: () => Promise<T>) => {
         if (pending.current) return undefined;
         pending.current = true;
@@ -448,15 +438,14 @@ function PlaytestImportDialog({text, plan, prepare, save, label, errorText, clos
             setBusy(false);
         }
     };
-    return <dialog ref={dialog} className="twgit-merge-plan-dialog" aria-label={text.importCandidate}
-        onClose={close} onCancel={event => {if (pending.current) event.preventDefault();}}>
+    return <PlusDialogFrame title={text.importCandidate} closeLabel={label} className="twgit-merge-plan-dialog"
+        dismissible={!busy} onRequestClose={() => {if (!pending.current) close();}}>
         {saved ? <p role="status">{text.importSaved}</p> : <CandidateImport text={text} plan={plan} open busy={busy}
             prepare={file => run(() => prepare(file))} save={async draft => {
                 if (await run(() => save(draft))) setSaved(true);
             }}/>}
         {error && <p role="alert">{error}</p>}
-        <button type="button" disabled={busy} onClick={() => dialog.current?.close()}>{label}</button>
-    </dialog>;
+    </PlusDialogFrame>;
 }
 
 function CandidateImport({text, plan, busy, prepare, save, open}: {

@@ -1,12 +1,11 @@
 import React, {useEffect, useRef, useState} from 'react';
 import {render, unmountComponentAtNode} from 'react-dom';
 import type {GitProgressEvent} from 'isomorphic-git';
-import {CloseButton} from './close-button.js';
+import {PlusDialogActions, PlusDialogFrame} from '@kubohiroya/turbowarp-plus-editor-windows';
 import {preferredMode} from './connection-settings.js';
 import type {GitConnectionSettings} from './connection-settings.js';
 import {remoteRepositoryLabelsFor} from './messages.js';
 import type {RemoteRepositoryLabels} from './messages.js';
-import {PanelIcon} from './panel-navigation.js';
 import {cloneRemoteProject, writeClonedProject} from './remote-clone.js';
 import type {ClonedProject} from './remote-clone.js';
 import {remoteUrl} from './smart-http.js';
@@ -69,14 +68,15 @@ function delay(view: Window, signal: AbortSignal) {
     });
 }
 
+let nextForm = 0;
+
 function RemoteRepositoryDialog({view, options, onDone}: {
     view: Window; options: RemoteRepositoryDialogOptions; onDone(opened: boolean): void;
 }) {
     const {locale, connectionSettings: settings, pickDeviceFolder, createBrowserFolder, removeBrowserFolder, openProject} = options;
     const labels = remoteRepositoryLabelsFor(locale);
     const deviceAvailable = options.deviceFolders !== false && !!pickDeviceFolder;
-    const dialog = useRef<HTMLDialogElement>(null);
-    const alert = useRef<HTMLDialogElement>(null);
+    const [formId] = useState(() => `twgit-remote-repository-${++nextForm}`);
     const alive = useRef(true);
     const abort = useRef<AbortController | null>(null);
     const snapshot = useRef<ClonedProject | null>(null);
@@ -100,20 +100,15 @@ function RemoteRepositoryDialog({view, options, onDone}: {
     const setNotProject = guarded(setNotProjectState);
 
     useEffect(() => {
-        dialog.current?.showModal();
         return () => {
             alive.current = false;
             abort.current?.abort();
         };
     }, []);
-    useEffect(() => {
-        if (notProject) alert.current?.showModal();
-    }, [notProject]);
-
     const close = (opened = false) => {
         result.current = opened;
         abort.current?.abort();
-        dialog.current?.close();
+        onDone(result.current);
     };
     const message = (failure: unknown) => {
         if (failure instanceof DialogError) return labels[failure.key].replace('{path}', failure.path);
@@ -288,13 +283,14 @@ function RemoteRepositoryDialog({view, options, onDone}: {
     const status = step === 'connecting' ? labels.connecting : step === 'cloning' ? labels.cloning :
         step === 'choosing' ? labels.choosing : step === 'writing' ? labels.writing : step === 'opening' ? labels.opening : '';
     const canOpen = destination === 'device' ? deviceAvailable : !!createBrowserFolder;
-    return <dialog className="twgit-panel twgit-connection-dialog twgit-remote-repository-dialog" ref={dialog}
-        aria-label={labels.title} onClose={() => onDone(result.current)}>
-        <header>
-            <PanelIcon name="github"/><h2>{labels.title}</h2>
-            <CloseButton label={labels.close} onClick={() => close()}/>
-        </header>
-        <form className="twgit-connection-body" onSubmit={start} noValidate>
+    const actions = <PlusDialogActions>
+        {busy && step !== 'opening' && <button type="button" data-dialog-action="cancel" onClick={cancel}>{labels.cancel}</button>}
+        {step === 'choosing' && <button type="button" data-dialog-action="confirm" onClick={choose}>{labels.chooseFolder}</button>}
+        {!busy && <button type="submit" form={formId} data-dialog-action="confirm"
+            disabled={!canOpen || !url.trim()}>{error ? labels.retry : labels.open}</button>}
+    </PlusDialogActions>;
+    return <PlusDialogFrame title={labels.title} closeLabel={labels.close} onRequestClose={() => close()} actions={actions}>
+        <form id={formId} className="twgit-panel twgit-panel-embedded twgit-remote-repository-dialog" onSubmit={start} noValidate>
             <label>{labels.url}
                 <input type="url" name="remote" value={url} placeholder={labels.urlHint} disabled={busy} required
                     autoComplete="off" spellCheck={false} aria-invalid={invalid || undefined}
@@ -321,22 +317,14 @@ function RemoteRepositoryDialog({view, options, onDone}: {
                 {blocked && <p>{labels.popupBlocked}</p>}
             </>}
             {error && <p className="twgit-error" role="alert">{error}</p>}
-            <div className="twgit-remote-repository-actions">
-                {step === 'choosing' && <button type="button" onClick={choose}>{labels.chooseFolder}</button>}
-                {busy && step !== 'opening' && <button type="button" onClick={cancel}>{labels.cancel}</button>}
-                {!busy && <button type="submit" disabled={!canOpen || !url.trim()}>{error ? labels.retry : labels.open}</button>}
-            </div>
         </form>
-        {notProject && <dialog className="twgit-panel twgit-connection-dialog" ref={alert} role="alertdialog"
-            aria-label={labels.notProject} onClose={() => close()}>
-            <div className="twgit-connection-body">
-                <p>{labels.notProject}</p>
-                <div className="twgit-remote-repository-actions">
-                    <button type="button" autoFocus onClick={() => alert.current?.close()}>{labels.ok}</button>
-                </div>
-            </div>
-        </dialog>}
-    </dialog>;
+        {notProject && <PlusDialogFrame title={labels.notProjectTitle} closeLabel={labels.close} size="small"
+            onRequestClose={() => close()} actions={<PlusDialogActions>
+                <button type="button" data-dialog-action="confirm" data-initial-focus="" onClick={() => close()}>{labels.ok}</button>
+            </PlusDialogActions>}>
+            <p role="alert">{labels.notProject}</p>
+        </PlusDialogFrame>}
+    </PlusDialogFrame>;
 }
 
 /**

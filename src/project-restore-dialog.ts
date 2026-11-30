@@ -1,12 +1,10 @@
+import {createPlusDialog, dialogAction} from '@kubohiroya/turbowarp-plus-editor-windows';
 import type {labelsFor} from './messages.js';
 import type {ProjectRestorePlan} from './project-version.js';
 
 export function confirmProjectRestore(document: Document, plan: ProjectRestorePlan, labels: ReturnType<typeof labelsFor>) {
-    const dialog = document.createElement('dialog');
-    dialog.className = 'twgit-restore-dialog';
-    dialog.setAttribute('aria-label', labels.historyRestoreVersion);
-    const heading = document.createElement('h2');
-    heading.textContent = labels.historyRestoreVersion;
+    const frame = createPlusDialog(document, {title: labels.historyRestoreVersion, closeLabel: labels.close,
+        className: 'twgit-change-review'});
     const description = document.createElement('p');
     description.textContent = labels.restoreSummary.replace('{folder}', () => plan.folder || '.')
         .replace('{branch}', () => plan.branch).replace('{oid}', () => plan.oid.slice(0, 12));
@@ -19,23 +17,23 @@ export function confirmProjectRestore(document: Document, plan: ProjectRestorePl
         item.append((!before ? labels.added : !after ? labels.deleted : labels.modified) + ' ', name);
         list.append(item);
     }
-    const form = document.createElement('form');
-    form.method = 'dialog';
     const cancel = document.createElement('button');
-    cancel.value = 'cancel';
+    cancel.type = 'button';
     cancel.textContent = labels.cancel;
-    cancel.autofocus = true;
     const apply = document.createElement('button');
-    apply.value = 'restore';
+    apply.type = 'button';
     apply.textContent = labels.restoreConfirm;
-    form.append(cancel, apply);
-    dialog.append(heading, description, list, form);
+    let restore = false;
+    cancel.onclick = () => frame.close();
+    apply.onclick = () => {restore = true; frame.close();};
+    frame.body.append(description, list);
+    frame.actions(dialogAction(cancel, 'cancel'), dialogAction(apply, 'confirm'));
     return new Promise<boolean>(resolve => {
-        dialog.addEventListener('close', () => {
-            dialog.remove();
-            resolve(dialog.returnValue === 'restore');
+        frame.dialog.addEventListener('close', () => {
+            frame.dialog.remove();
+            resolve(restore);
         }, {once: true});
-        document.body.append(dialog);
-        dialog.showModal();
+        frame.showModal();
+        cancel.focus();
     });
 }

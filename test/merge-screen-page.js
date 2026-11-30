@@ -1,7 +1,11 @@
 import React from 'react';
 import {render} from 'react-dom';
 import {PullRequestReviewPanel} from '../src/pull-request-panel.tsx';
-import style from '../dist/style.css';
+import gitStyle from '../dist/style.css';
+import windowsStyle from '@kubohiroya/turbowarp-plus-editor-windows/styles.css';
+
+// The host loads the shared dialog frame's stylesheet beside the panel's.
+const style = windowsStyle + gitStyle;
 
 globalThis.mountMergeScreen = ({locale = 'ja', layout = 'merge'} = {}) => {
     document.head.append(Object.assign(document.createElement('style'), {textContent: style}));

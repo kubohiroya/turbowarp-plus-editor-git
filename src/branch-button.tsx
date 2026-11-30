@@ -287,8 +287,8 @@ export function BranchButton({state, locale = 'en', ...actions}: BranchButtonPro
                     onChange={event => setCheckout(event.currentTarget.checked)}/> {labels.switchAfterCreate}</label>
                 {createError && <p className="twgit-graph-form-error" role="alert">{createError}</p>}
                 <span className="twgit-graph-form-actions">
-                    <button type="submit" disabled={creating || state.busy || !name.trim()}>{labels.createBranch}</button>
-                    <button type="button" disabled={creating} onClick={() => close()}>{labels.cancel}</button>
+                    <button type="button" data-dialog-action="cancel" disabled={creating} onClick={() => close()}>{labels.cancel}</button>
+                    <button type="submit" data-dialog-action="confirm" disabled={creating || state.busy || !name.trim()}>{labels.createBranch}</button>
                 </span>
             </form>
         </div>}

@@ -22,7 +22,10 @@ test('the comparison dialog shows each section and offers the actions in order',
         actions: [{id: 'keep', label: 'Keep My Edits'}, {id: 'discard', label: 'Discard Edits and Load from Folder'}],
         closeLabel: 'Close', renderBlock: async () => {}, onChoose() {}
     }));
-    assert.match(html, /role="dialog" aria-modal="true" aria-label="External changes and your unsaved edits"/);
+    // The shared dialog frame names the dialog by the title in its header bar.
+    assert.match(html, /<dialog class="tw-plus-dialog twgit-comparison" data-size="full" aria-labelledby="([^"]+)">/);
+    const titleId = html.match(/aria-labelledby="([^"]+)"/)[1];
+    assert.match(html, new RegExp(`<h2 class="tw-plus-dialog__title" id="${titleId}">External changes and your unsaved edits</h2>`));
     assert.match(html, /Loading from the folder discards your edits\./);
     assert.match(html, /role="note">Some of your edits cannot be shown here\./);
     const sections = [...html.matchAll(/<section aria-label="([^"]+)" data-twgit-comparison="">/g)].map(match => match[1]);
@@ -31,8 +34,11 @@ test('the comparison dialog shows each section and offers the actions in order',
     assert.deepEqual(actions, [['keep', 'Keep My Edits'], ['discard', 'Discard Edits and Load from Folder']]);
     // Both comparisons reach the code view of the changed sprite.
     assert.equal(html.match(/Cat/g)?.length >= 2, true);
-    // The dialog closes from an X, named only in its tooltip and for screen readers.
-    assert.match(html, /<button type="button" class="twgit-close" aria-label="Close" title="Close"><svg [^>]*aria-hidden="true"/);
+    // The first action takes the focus; the last is the main action at the right of the action row.
+    assert.match(html, /<div class="tw-plus-dialog-actions"><button type="button" data-initial-focus="" data-twgit-action="keep">/);
+    assert.match(html, /data-dialog-action="confirm" data-twgit-action="discard"/);
+    // The dialog closes from the × in the header bar, named only in its tooltip and for screen readers.
+    assert.match(html, /<button type="button" class="tw-plus-dialog__close" title="Close" aria-label="Close"><svg [^>]*aria-hidden="true"/);
     assert.doesNotMatch(html, />Close</);
 });
 
@@ -40,5 +46,5 @@ test('the close button of the comparison dialog is named in the locale by defaul
     const html = ReactDOMServer.renderToStaticMarkup(React.createElement(ProjectComparisonDialog, {
         title: '比較', sections: [], actions: [], locale: 'ja', renderBlock: async () => {}, onChoose() {}
     }));
-    assert.match(html, /class="twgit-close" aria-label="閉じる" title="閉じる"/);
+    assert.match(html, /class="tw-plus-dialog__close" title="閉じる" aria-label="閉じる"/);
 });

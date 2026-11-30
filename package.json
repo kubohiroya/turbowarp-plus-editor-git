@@ -120,7 +120,7 @@
   },
   "peerDependencies": {
     "@kubohiroya/turbowarp-plus-editor-auth": ">=0.3.0 <0.6.0",
-    "@kubohiroya/turbowarp-plus-editor-windows": ">=0.2.0 <0.3.0",
+    "@kubohiroya/turbowarp-plus-editor-windows": ">=0.3.0 <0.4.0",
     "react": ">=16.14 <19",
     "react-dom": ">=16.14 <19"
   },
@@ -133,7 +133,7 @@
     "@kubohiroya/sb3-toolchain": "0.33.4",
     "@kubohiroya/turbowarp-plus-editor-auth": "0.5.2",
     "@kubohiroya/turbowarp-plus-editor-test-runtime": "0.3.2",
-    "@kubohiroya/turbowarp-plus-editor-windows": "0.2.3",
+    "@kubohiroya/turbowarp-plus-editor-windows": "0.3.0",
     "@playwright/test": "1.65.1",
     "@types/node": "24.19.4",
     "@types/react": "16.14.71",
