@@ -1,4 +1,4 @@
-import {dialogAction, dialogActions} from '@kubohiroya/turbowarp-plus-editor-windows';
+import {createPlusDialog, dialogAction, dialogActions} from '@kubohiroya/turbowarp-plus-editor-windows';
 import {PlaytestRecordError, playtestRecordNoteLimit, playtestRecordVariableLimit,
     type PlaytestRecordPort} from './merge-playtest-record.js';
 
@@ -32,11 +32,10 @@ export function connectPlaytestRecord(preview: HTMLDialogElement, locale: string
     let dialog: HTMLDialogElement | undefined;
     button.onclick = () => {
         if (button.disabled || !preview.open || dialog) return;
-        const modal = dialog = document.createElement('dialog');
-        modal.className = 'twgit-playtest-record';
-        modal.setAttribute('aria-label', text.title);
-        const heading = document.createElement('h2');
-        heading.textContent = text.title;
+        // While the state is being written the dialog stays, so the result is not lost.
+        const frame = createPlusDialog(document, {title: text.title, closeLabel: text.close, className: 'twgit-playtest-record',
+            onRequestClose: () => {if (!save.disabled) frame.close();}});
+        const modal = dialog = frame.dialog;
         const form = document.createElement('form');
         const values = document.createElement('fieldset');
         const legend = document.createElement('legend');
@@ -62,15 +61,11 @@ export function connectPlaytestRecord(preview: HTMLDialogElement, locale: string
         memoLabel.append(text.note, memo);
         const status = document.createElement('p');
         status.role = 'status';
-        const close = document.createElement('button');
-        close.type = 'button';
-        close.textContent = text.close;
-        close.onclick = () => modal.close();
         const save = document.createElement('button');
         save.type = 'submit';
         save.textContent = text.save;
         if (port.variables.length) form.append(values);
-        form.append(logLabel, memoLabel, status, dialogActions(document, dialogAction(close, 'close'), dialogAction(save, 'confirm')));
+        form.append(logLabel, memoLabel, status, dialogActions(document, dialogAction(save, 'confirm')));
         form.onsubmit = async event => {
             event.preventDefault();
             if (save.disabled || !preview.open) return;
@@ -79,7 +74,7 @@ export function connectPlaytestRecord(preview: HTMLDialogElement, locale: string
                 status.textContent = text.tooMany;
                 return;
             }
-            save.disabled = close.disabled = true;
+            save.disabled = true;
             status.textContent = text.saving;
             try {
                 const result = await port.save({variableIds, includeLogs: logs.checked, note: memo.value});
@@ -87,14 +82,12 @@ export function connectPlaytestRecord(preview: HTMLDialogElement, locale: string
             } catch (error) {
                 status.textContent = error instanceof PlaytestRecordError ? text[error.code] : text.failed;
             } finally {
-                save.disabled = close.disabled = false;
+                save.disabled = false;
             }
         };
-        modal.addEventListener('cancel', event => {if (save.disabled) event.preventDefault();});
         modal.addEventListener('close', () => {modal.remove(); dialog = undefined;}, {once: true});
-        modal.append(heading, form);
-        document.body.append(modal);
-        modal.showModal();
+        frame.body.append(form);
+        frame.showModal();
     };
     return {
         button,

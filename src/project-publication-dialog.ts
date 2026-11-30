@@ -77,7 +77,7 @@ function errorText(error: unknown, l: Localize) {
 }
 
 export function renderProjectPublicationDialog(document: Document, locale: string, port: ProjectPublicationPort,
-    commit: PublicationCommit, close: () => void, back: () => void) {
+    commit: PublicationCommit, _close: () => void, back: () => void) {
     const l: Localize = (ja, en) => locale.startsWith('ja') ? ja : en;
     const element = document.createElement('form');
     const field = (text: string, input: HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement) => {
@@ -201,9 +201,10 @@ export function renderProjectPublicationDialog(document: Document, locale: strin
     const resume = button(l('処理を再開', 'Resume publication'), () =>
         prepared?.resume(prepared.progress().job?.pause === 'mergeRejected'));
     resume.hidden = true;
-    const closeButton = button(l('閉じる', 'Close'), close);
-    element.append(references, fields, status, alert, links, dialogActions(document,
-        button(l('コミットに戻る', 'Back to commits'), back), dialogAction(closeButton, 'close'),
+    // Going back to the commits is a move to another screen, so it sits in the body; the shell's × closes the dialog.
+    const navigation = document.createElement('p');
+    navigation.append(button(l('コミットに戻る', 'Back to commits'), back));
+    element.append(navigation, references, fields, status, alert, links, dialogActions(document,
         dialogAction(submit, 'confirm'), dialogAction(resume, 'confirm')));
 
     let prepared: PreparedPublication | undefined;

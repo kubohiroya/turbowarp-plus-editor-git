@@ -1,6 +1,6 @@
 import React, {useEffect, useRef, useState} from 'react';
-import {CloseButton} from './close-button.js';
-import {PanelIcon} from './panel-navigation.js';
+import {PlusDialogFrame} from '@kubohiroya/turbowarp-plus-editor-windows';
+import {confirmGit} from './dialog-words.js';
 import type {Repository} from './repository.js';
 import {inspectPublicationRepository, pushReleaseTag, validReleaseTag} from './publish-ref.js';
 import type {PublicationRepository} from './publish-ref.js';
@@ -22,7 +22,7 @@ const ja = {
     pagesHelp: 'Packager で単一の HTML に書き出します。Pages の設定で公開元を確認し、そのブランチとフォルダに index.html として送ります。',
     loadBranches: '公開先のブランチを取得', chooseBranch: 'ブランチを選択', sourceBranch: '公開先のブランチ',
     sourceFolder: '公開先のフォルダ', htmlFile: '書き出した HTML', chooseHtml: 'HTML ファイルを選択…', sendHtml: 'HTML を GitHub に送る',
-    confirmHtml: 'この HTML で公開先の index.html を更新しますか？',
+    confirmHtml: 'この HTML で公開先の index.html を更新しますか？', send: '送る',
     branchesFailed: 'ブランチを取得できませんでした。GitHub 接続設定を確認してください。',
     htmlInvalid: '31 MB 以下の HTML ファイルを選んでください。',
     htmlDone: 'HTML を送信しました。公開状況は GitHub の Pages 設定で確認できます。',
@@ -50,7 +50,7 @@ const en: typeof ja = {
     pagesHelp: 'Export a single HTML file with Packager. Check the publishing source in Pages settings, then send the file as index.html to that branch and folder.',
     loadBranches: 'Load publishing branches', chooseBranch: 'Choose a branch', sourceBranch: 'Publishing branch',
     sourceFolder: 'Publishing folder', htmlFile: 'Exported HTML', chooseHtml: 'Choose HTML file…', sendHtml: 'Send HTML to GitHub',
-    confirmHtml: 'Update index.html at the publishing destination with this HTML file?',
+    confirmHtml: 'Update index.html at the publishing destination with this HTML file?', send: 'Send',
     branchesFailed: 'Could not load branches. Check your GitHub connection settings.',
     htmlInvalid: 'Choose an HTML file of up to 31 MB.',
     htmlDone: 'HTML sent. Check Pages settings on GitHub for the deployment status.',
@@ -70,7 +70,7 @@ export function ReleaseDialog({locale, repository, onClose, exportProject, githu
     locale: string; repository: Repository | null; onClose(): void; exportProject?: () => void; github: string | null; connection?: GitConnectionSettings;
 }) {
     const labels = locale.startsWith('ja') ? ja : en;
-    const dialog = useRef<HTMLDialogElement>(null);
+    const body = useRef<HTMLDivElement>(null);
     const fileInput = useRef<HTMLInputElement>(null);
     const [tag, setTag] = useState('');
     const [busy, setBusy] = useState(false);
@@ -84,11 +84,6 @@ export function ReleaseDialog({locale, repository, onClose, exportProject, githu
         'branchesFailed' | 'htmlInvalid' | 'htmlDone' | 'htmlChanged' | 'htmlAuthor' | 'htmlUnsupported' | 'htmlFailed'>();
     const canPush = !!connection?.getSession && connection.getView().state.status === 'connected' && connection.getView().write === true;
     const [head, setHead] = useState<string | null | undefined>(repository ? undefined : null);
-    useEffect(() => {
-        const element = dialog.current;
-        element?.showModal();
-        return () => element?.close();
-    }, []);
     useEffect(() => {
         if (!repository) return;
         let current = true;
@@ -123,7 +118,9 @@ export function ReleaseDialog({locale, repository, onClose, exportProject, githu
     const sendHtml = async () => {
         if (!canPush || busy || !repository || !github || !connection?.getSession || !pages || !base || !html) return;
         const path = folder === '/' ? 'index.html' : 'docs/index.html';
-        if (!dialog.current?.ownerDocument.defaultView?.confirm([labels.confirmHtml, github, branch + ':' + path, html.name].join('\n'))) return;
+        const document = body.current?.ownerDocument;
+        if (!document || !await confirmGit(document, locale, {title: labels.sendHtml, confirmLabel: labels.send,
+            message: [labels.confirmHtml, github, branch + ':' + path, html.name].join(' · ')})) return;
         setBusy(true);
         setPagesStatus(undefined);
         try {
@@ -143,7 +140,9 @@ export function ReleaseDialog({locale, repository, onClose, exportProject, githu
     };
     const pushTag = async () => {
         if (!canPush || busy || !repository || !github || !head || !validTag || !connection?.getSession) return;
-        if (!dialog.current?.ownerDocument.defaultView?.confirm([labels.confirmTag, github, tag, head].join('\n'))) return;
+        const document = body.current?.ownerDocument;
+        if (!document || !await confirmGit(document, locale, {title: labels.pushTag, confirmLabel: labels.send,
+            message: [labels.confirmTag, github, tag, head].join(' · ')})) return;
         setBusy(true);
         setStatus(undefined);
         try {
@@ -155,12 +154,9 @@ export function ReleaseDialog({locale, repository, onClose, exportProject, githu
             setStatus(error instanceof GitPanelError && error.code === 'diverged' ? 'tagConflict' : 'tagFailed');
         } finally {setBusy(false);}
     };
-    return <dialog className="twgit-panel twgit-connection-dialog twgit-release-dialog" ref={dialog} aria-label={labels.title} onCancel={event => {if (busy) event.preventDefault();}} onClose={onClose}>
-        <header>
-            <PanelIcon name="tag"/><h2>{labels.title}</h2>
-            {!busy && <CloseButton label={labels.close} onClick={onClose}/>}
-        </header>
-        <div className="twgit-connection-body">
+    // While a push is on its way the dialog stays, so the result is not lost.
+    return <PlusDialogFrame title={labels.title} closeLabel={labels.close} dismissible={!busy} onRequestClose={onClose}>
+        <div className="twgit-panel twgit-panel-embedded twgit-release-dialog" ref={body}>
             <section>
                 <h3>{labels.npm}</h3>
                 <p>{labels.npmHelp}</p>
@@ -226,5 +222,5 @@ export function ReleaseDialog({locale, repository, onClose, exportProject, githu
                 </div>}
             </section>
         </div>
-    </dialog>;
+    </PlusDialogFrame>;
 }

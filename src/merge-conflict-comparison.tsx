@@ -1,5 +1,6 @@
 import React, {useState} from 'react';
 import {render, unmountComponentAtNode} from 'react-dom';
+import {createPlusDialog} from '@kubohiroya/turbowarp-plus-editor-windows';
 import {BlockPreview} from './block-diff-preview.js';
 import type {FolderConflict} from './project-folder-merge.js';
 import {mergePlanPathLabel, type MergePlan, type MergePlanSeed} from './merge-plan.js';
@@ -28,30 +29,26 @@ export function openMergeConflictComparison(document: Document, locale: string, 
     const conflict = seed.conflicts.find(item => item.id === conflictId);
     if (!conflict) return;
     const previousFocus = document.activeElement;
-    const dialog = document.createElement('dialog');
-    dialog.className = 'twgit-restore-dialog twgit-conflict-comparison';
-    dialog.setAttribute('aria-label', text.compare);
-    document.body.append(dialog);
-    render(<Comparison plan={plan} seed={seed} conflict={conflict} text={text} renderBlock={renderBlock} point={point}
-        close={() => dialog.close()}/>, dialog);
-    dialog.addEventListener('close', () => {
-        unmountComponentAtNode(dialog);
-        dialog.remove();
+    const frame = createPlusDialog(document, {title: text.compare, closeLabel: text.close, size: 'large',
+        className: 'twgit-conflict-comparison'});
+    render(<Comparison plan={plan} seed={seed} conflict={conflict} text={text} renderBlock={renderBlock} point={point}/>, frame.body);
+    frame.dialog.addEventListener('close', () => {
+        unmountComponentAtNode(frame.body);
+        frame.dialog.remove();
         (previousFocus as HTMLElement | null)?.focus();
     }, {once: true});
-    dialog.showModal();
+    frame.showModal();
 }
 
-function Comparison({plan, seed, conflict, text, renderBlock, point, close}: {
+function Comparison({plan, seed, conflict, text, renderBlock, point}: {
     plan: MergePlan; seed: MergePlanSeed; conflict: FolderConflict; text: ReturnType<typeof messages>;
-    renderBlock: ProjectBlockRenderer; point?: PlaytestConflict; close(): void;
+    renderBlock: ProjectBlockRenderer; point?: PlaytestConflict;
 }) {
     const [side, select] = useState<MergeSide>('current');
     const value = seed.state.versions.get(conflict.path)?.[side];
     const title = `${text[side]} @${(side === 'base' ? plan.inputs.base : plan.inputs[side].oid).slice(0, 12)}`;
     const version = comparisonVersion(conflict, side, value, point);
     return <>
-        <h2>{text.compare}</h2>
         <p>{mergePlanPathLabel(conflict.path)}{conflict.type === 'project' && conflict.conflict.location.target &&
             ` · ${conflict.conflict.location.target}`}</p>
         <div>
@@ -69,7 +66,6 @@ function Comparison({plan, seed, conflict, text, renderBlock, point, close}: {
                     <p>{version.missing ? text.absent : text.unavailable}</p>}
             </>}
         </section>
-        <button type="button" onClick={close}>{text.close}</button>
     </>;
 }
 

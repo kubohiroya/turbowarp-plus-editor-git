@@ -1,6 +1,10 @@
 // Runs in the minimal editor runtime: block diffs drawn by the real Scratch Blocks from the real VM's blocks.
 import {createScratchBlocksDiffRenderer, openProjectComparison} from '../dist/index.js';
-import style from '../dist/style.css';
+import gitStyle from '../dist/style.css';
+import windowsStyle from '@kubohiroya/turbowarp-plus-editor-windows/styles.css';
+
+// The host loads the shared dialog frame's stylesheet beside the panel's.
+const style = windowsStyle + gitStyle;
 
 globalThis.compare = async ({before, after}) => {
     const runtime = await EditorRuntime.start(document.getElementById('workspace'), {locale: 'en'});

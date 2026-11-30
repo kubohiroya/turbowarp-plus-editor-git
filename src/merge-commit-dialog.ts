@@ -1,17 +1,18 @@
+import {createPlusDialog, dialogAction} from '@kubohiroya/turbowarp-plus-editor-windows';
 import type {labelsFor} from './messages.js';
+import {dialogWords} from './dialog-words.js';
 import {mergePlanPathLabel, type MergePlan} from './merge-plan.js';
 import type {prepareMergeCommit} from './merge-plan-commit.js';
 import {createMergePlanTestSummary, type MergePlanTestResult} from './merge-plan-tests.js';
+
+let nextForm = 0;
 
 export function confirmMergeCommit(document: Document, locale: string, title: string, plan: MergePlan,
     changes: Awaited<ReturnType<typeof prepareMergeCommit>>, labels: ReturnType<typeof labelsFor>, result: MergePlanTestResult | null) {
     const ja = locale.startsWith('ja');
     const headingText = ja ? 'マージコミットを確認' : 'Review merge commit';
-    const dialog = document.createElement('dialog');
-    dialog.className = 'twgit-restore-dialog';
-    dialog.setAttribute('aria-label', headingText);
-    const heading = document.createElement('h2');
-    heading.textContent = headingText;
+    const frame = createPlusDialog(document, {title: headingText, closeLabel: dialogWords(locale).close,
+        className: 'twgit-change-review'});
     const summary = document.createElement('p');
     summary.textContent = `${title} · ${plan.folder || '.'}`;
     const parents = document.createElement('p');
@@ -34,28 +35,35 @@ export function confirmMergeCommit(document: Document, locale: string, title: st
         list.append(row);
     }
     const form = document.createElement('form');
-    form.method = 'dialog';
+    form.id = `twgit-merge-commit-${++nextForm}`;
     const label = document.createElement('label');
     const message = document.createElement('input');
     message.value = `Merge ${incoming.name} into ${current.name}`;
     message.required = true;
     label.append(labels.commitLabel + ' ', message);
+    form.append(label);
     const cancel = document.createElement('button');
-    cancel.value = 'cancel';
+    cancel.type = 'button';
     cancel.textContent = labels.cancel;
-    cancel.autofocus = true;
-    cancel.formNoValidate = true;
     const apply = document.createElement('button');
-    apply.value = 'apply';
+    apply.type = 'submit';
+    apply.setAttribute('form', form.id);
     apply.textContent = ja ? 'マージコミットを作成' : 'Create merge commit';
-    form.append(label, cancel, apply);
-    dialog.append(heading, summary, parents, content, createMergePlanTestSummary(document, locale, result), list, form);
+    frame.body.append(summary, parents, content, createMergePlanTestSummary(document, locale, result), list, form);
+    frame.actions(dialogAction(cancel, 'cancel'), dialogAction(apply, 'confirm'));
+    let applied = false;
+    cancel.onclick = () => frame.close();
+    form.onsubmit = event => {
+        event.preventDefault();
+        applied = true;
+        frame.close();
+    };
     return new Promise<string | undefined>(resolve => {
-        dialog.addEventListener('close', () => {
-            dialog.remove();
-            resolve(dialog.returnValue === 'apply' ? message.value : undefined);
+        frame.dialog.addEventListener('close', () => {
+            frame.dialog.remove();
+            resolve(applied ? message.value : undefined);
         }, {once: true});
-        document.body.append(dialog);
-        dialog.showModal();
+        frame.showModal();
+        cancel.focus();
     });
 }

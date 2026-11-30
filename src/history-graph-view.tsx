@@ -269,8 +269,8 @@ export function HistoryGraph(props: HistoryGraphProps) {
                             onChange={event => setCheckout(event.currentTarget.checked)}/> {labels.switchAfterCreate}</label>
                         {createError && <p className="twgit-graph-form-error" role="alert">{createError}</p>}
                         <span className="twgit-graph-form-actions">
-                            <button type="submit" disabled={creating || busy || !branchName.trim()}>{labels.createBranch}</button>
-                            <button type="button" disabled={creating} onClick={() => closeMenu('menu')}>{labels.cancel}</button>
+                            <button type="button" data-dialog-action="cancel" disabled={creating} onClick={() => closeMenu('menu')}>{labels.cancel}</button>
+                            <button type="submit" data-dialog-action="confirm" disabled={creating || busy || !branchName.trim()}>{labels.createBranch}</button>
                         </span>
                     </form>
                 </div>}

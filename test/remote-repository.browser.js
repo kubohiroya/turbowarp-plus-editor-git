@@ -79,8 +79,8 @@ test('a repository without a project at its root shows the error and writes noth
     assert.equal(await dialog.getByRole('radio', {name: '手元のフォルダ'}).isChecked(), true);
     await dialog.getByLabel('リポジトリの URL').fill('https://github.com/fixture/work');
     await dialog.getByRole('button', {name: '開く', exact: true}).click();
-    const alert = page.getByRole('alertdialog', {name: 'このフォルダはプロジェクトフォルダではありません。'});
-    await alert.waitFor();
+    const alert = page.getByRole('dialog', {name: 'プロジェクトフォルダではありません', exact: true});
+    await alert.getByRole('alert').filter({hasText: 'このフォルダはプロジェクトフォルダではありません。'}).waitFor();
     await alert.getByRole('button', {name: 'OK'}).click();
     assert.equal(await result(), false);
     assert.equal(await page.getByRole('dialog').count(), 0);

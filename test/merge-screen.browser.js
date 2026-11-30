@@ -43,13 +43,14 @@ test('merge screen separates PR list, reviewed changes and guarded merge action 
         await mkdir(process.env.TWGIT_SCREENSHOTS, {recursive: true});
         await page.screenshot({path: process.env.TWGIT_SCREENSHOTS + '/merge-three-columns.png'});
     }
-    page.once('dialog', dialog => dialog.dismiss());await merge.click();
+    // The merge asks in the shared dialog frame; Cancel leaves the PR as it is.
+    const ask = page.getByRole('dialog', {name: 'スカッシュしてマージ', exact: true});
+    await merge.click();await ask.getByRole('button', {name: 'キャンセル', exact: true}).click();
+    await expect(ask).toHaveCount(0);
     assert.equal(await page.evaluate(() => mergeFixture.mergeCalls.length), 0);
-    page.once('dialog', dialog => {
-        assert.ok(dialog.message().includes('feature-7 @ ' + 'b'.repeat(12)));
-        return dialog.accept();
-    });
-    await merge.click();await expect(action.getByRole('status')).toHaveText('マージ済み');
+    await merge.click();
+    await expect(ask).toContainText('feature-7 @ ' + 'b'.repeat(12));
+    await ask.getByRole('button', {name: 'スカッシュしてマージ', exact: true}).click();await expect(action.getByRole('status')).toHaveText('マージ済み');
     const calls = await page.evaluate(() => mergeFixture.mergeCalls);
     assert.deepEqual(calls, [{remote: 'https://github.com/fixture/work.git', expected: {
         number: 7, head: 'feature-7', base: 'main', headOid: 'b'.repeat(40), baseOid: 'a'.repeat(40),
@@ -93,12 +94,14 @@ test('no-check approval, uncertain results and compact layout keep the existing 
     await expect(merge).toBeVisible();
     await page.setViewportSize({width: 520, height: 420});
     await merge.scrollIntoViewIfNeeded();await expect(merge).toBeInViewport();
-    page.once('dialog', dialog => {assert.ok(dialog.message().includes('CI チェックなし'));return dialog.accept();});
-    await merge.click();await expect(action.getByRole('alert')).toContainText('マージ結果を確認できません');
+    const ask = page.getByRole('dialog', {name: 'スカッシュしてマージ', exact: true});
+    await merge.click();await expect(ask).toContainText('CI チェックなし');
+    await ask.getByRole('button', {name: 'スカッシュしてマージ', exact: true}).click();await expect(action.getByRole('alert')).toContainText('マージ結果を確認できません');
     await expect(merge).toHaveCount(0);
     assert.equal((await page.evaluate(() => mergeFixture.mergeCalls))[0].expected.allowNoChecks, true);
     await page.evaluate(() => configureMergeScreen({error: false, response: 'accepted', checks: 'passed'}));await refresh.click();
-    await expect(merge).toBeVisible();page.once('dialog', dialog => dialog.accept());await merge.click();
+    await expect(merge).toBeVisible();await merge.click();
+    await ask.getByRole('button', {name: 'スカッシュしてマージ', exact: true}).click();
     await expect(action.getByRole('status')).toHaveText('マージをリクエストしました。');
     await expect(merge).toHaveCount(0);
 });

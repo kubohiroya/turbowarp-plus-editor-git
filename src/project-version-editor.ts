@@ -1,4 +1,4 @@
-import {dialogAction, dialogActions} from '@kubohiroya/turbowarp-plus-editor-windows';
+import {createPlusDialog, dialogAction} from '@kubohiroya/turbowarp-plus-editor-windows';
 import {GitPanelError} from './filesystem.js';
 import type {MergePlanCodeEdit} from './merge-plan.js';
 import type {PlaytestStop} from './merge-playtest.js';
@@ -8,7 +8,7 @@ const sessionParam = 'twPlusMergePlanEditor';
 const protocol = 'tw-plus/merge-plan-editor/';
 const snapshotLimit = 32 * 1024 * 1024;
 const editMessages = (locale: string) => locale.startsWith('ja') ? {
-    save: '新しい世代として保存', close: '保存せず閉じる', loading: '候補を読み込み中…',
+    save: '新しい世代として保存', cancel: 'キャンセル', close: '閉じる', loading: '候補を読み込み中…',
     saving: '世代を保存中…', failed: '候補を保存できませんでした。編集内容は画面に残っています。',
     loadFailed: '候補を開けませんでした。', unchanged: '保存できるブロックの変更がありません。',
     unsupported: 'この画面では、スプライト・素材・拡張の追加や削除は保存できません。',
@@ -16,7 +16,7 @@ const editMessages = (locale: string) => locale.startsWith('ja') ? {
     resume: '仮採用して再開', paused: '試遊全体を一時停止中', script: 'スクリプトを編集', compare: '比較元を開く',
     applying: '編集中のスクリプトを確認中…', rejected: 'この編集では停止地点から再開できません。停止地点までのブロックと参照を確認してください。'
 } : {
-    save: 'Save as new generation', close: 'Close without saving', loading: 'Loading candidate…',
+    save: 'Save as new generation', cancel: 'Cancel', close: 'Close', loading: 'Loading candidate…',
     saving: 'Saving generation…', failed: 'The candidate could not be saved. Your edits are still open.',
     loadFailed: 'The candidate could not be opened.', unchanged: 'There are no block edits to save.',
     unsupported: 'This editor cannot save changes to sprites, assets or custom extensions.',
@@ -44,11 +44,11 @@ export function openProjectVersionEditor(document: Document, archive: ArrayBuffe
     url.searchParams.set('lang', locale);
     for (const [name, value] of Object.entries(params)) url.searchParams.set(name, value);
     url.searchParams.set(sessionParam, session);
-    const dialog = document.createElement('dialog');
-    dialog.className = 'twgit-merge-code-editor';
-    dialog.setAttribute('aria-label', title);
-    const heading = document.createElement('h2');
-    heading.textContent = title;
+    let phase: 'waiting' | 'loading' | 'ready' | 'snapshot' | 'saving' = 'waiting';
+    // The × and Esc leave without saving, as Cancel does, except while the edit is being saved.
+    const plus = createPlusDialog(document, {title, closeLabel: text.close, size: 'full', className: 'twgit-merge-code-editor',
+        onRequestClose: () => {if (phase !== 'snapshot' && phase !== 'saving') plus.close();}});
+    const dialog = plus.dialog;
     const help = document.createElement('p');
     help.textContent = stop ? text.paused : text.help;
     if (stop) help.setAttribute('role', 'status');
@@ -65,7 +65,7 @@ export function openProjectVersionEditor(document: Document, archive: ArrayBuffe
     finish.disabled = true;
     const close = document.createElement('button');
     close.type = 'button';
-    close.textContent = text.close;
+    close.textContent = text.cancel;
     const editor = document.createElement('div');
     if (stop) {
         dialog.dataset.playtest = '';
@@ -92,12 +92,11 @@ export function openProjectVersionEditor(document: Document, archive: ArrayBuffe
             source.onclick = compare;
             bar.append(source);
         }
-        dialog.append(heading, help, bar);
-    } else dialog.append(heading, help);
+        plus.body.append(help, bar);
+    } else plus.body.append(help);
     editor.append(frame);
-    dialog.append(editor, status, dialogActions(document,
-        dialogAction(close, 'close'), dialogAction(finish, 'confirm')));
-    let phase: 'waiting' | 'loading' | 'ready' | 'snapshot' | 'saving' = 'waiting';
+    plus.body.append(editor, status);
+    plus.actions(dialogAction(close, 'cancel'), dialogAction(finish, 'confirm'));
     let saved: string | undefined;
     const send = (kind: string, extra: object = {}, transfer: Transferable[] = []) =>
         frame.contentWindow!.postMessage({kind: protocol + kind, session, ...extra}, origin, transfer);
@@ -109,10 +108,7 @@ export function openProjectVersionEditor(document: Document, archive: ArrayBuffe
         status.textContent = stop ? text.applying : text.saving;
         send('snapshot');
     };
-    close.onclick = () => dialog.close();
-    dialog.addEventListener('cancel', event => {
-        if (phase === 'snapshot' || phase === 'saving') event.preventDefault();
-    });
+    close.onclick = () => plus.close();
     return new Promise(resolve => {
         const failed = (message: string) => {
             phase = 'ready';
@@ -156,8 +152,7 @@ export function openProjectVersionEditor(document: Document, archive: ArrayBuffe
             resolve(saved);
         }, {once: true});
         view.addEventListener('message', receive);
-        document.body.append(dialog);
-        dialog.showModal();
+        plus.showModal();
     });
 }
 

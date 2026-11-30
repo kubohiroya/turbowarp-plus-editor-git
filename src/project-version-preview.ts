@@ -1,4 +1,4 @@
-import {dialogAction, dialogActions} from '@kubohiroya/turbowarp-plus-editor-windows';
+import {createPlusDialog, dialogAction} from '@kubohiroya/turbowarp-plus-editor-windows';
 import {PLAYTEST_COMPARE, PLAYTEST_EDIT_ADOPTED, type MergePlaytestRequest, type PlaytestConflict, type PlaytestEdit,
     type SavePlaytestGeneration} from './merge-playtest.js';
 import {isRecord} from './project-source-patch.js';
@@ -82,14 +82,12 @@ export interface ProjectVersionPlaytest extends MergePlaytestRequest {
 export function openProjectVersionPreview(document: Document, oid: string, archive: ArrayBuffer, locale: string,
     {page, params = {}, title, playtest, observe}: ProjectVersionPreviewOptions) {
     const text = projectVersionPreviewMessages(locale);
-    const preview = document.createElement('dialog');
-    const heading = document.createElement('h2');
-    heading.textContent = title ?? `${text.title} · ${oid.slice(0, 12)}`;
-    preview.setAttribute('aria-label', heading.textContent);
-    const close = document.createElement('button');
-    close.type = 'button';
-    close.textContent = text.close;
-    close.onclick = () => preview.close();
+    const heading = title ?? `${text.title} · ${oid.slice(0, 12)}`;
+    // Saving a generation keeps the dialog open, so the result is not lost.
+    const lock = {saving: false};
+    const plus = createPlusDialog(document, {title: heading, closeLabel: text.close, size: 'large',
+        className: 'twgit-version-preview', onRequestClose: () => {if (!lock.saving) plus.close();}});
+    const preview = plus.dialog;
     const frame = document.createElement('iframe');
     const view = document.defaultView!;
     const url = new URL(page, view.location.href);
@@ -99,10 +97,9 @@ export function openProjectVersionPreview(document: Document, oid: string, archi
     for (const [name, value] of Object.entries(params)) url.searchParams.set(name, value);
     if (observe) url.searchParams.set(observeParam, '1');
     frame.src = url.href;
-    frame.title = heading.textContent;
+    frame.title = heading;
     frame.allow = 'autoplay; fullscreen';
-    frame.style.cssText = 'width: min(850px, 85vw); height: min(630px, 75vh); border: 0; display: block';
-    preview.append(heading);
+    frame.style.cssText = 'width: 100%; height: min(630px, 70vh); border: 0; display: block';
     if (playtest?.blocking.length) {
         const summary = document.createElement('p');
         summary.role = 'alert';
@@ -114,11 +111,10 @@ export function openProjectVersionPreview(document: Document, oid: string, archi
             item.textContent = description;
             list.append(item);
         }
-        preview.append(summary, list);
-    } else preview.append(frame);
-    const actions = [dialogAction(close, 'close')];
+        plus.body.append(summary, list);
+    } else plus.body.append(frame);
     const save = playtest?.saveGeneration && playtest.conflicts.length && !playtest.blocking.length ?
-        connectPlaytestSave(preview, frame, origin, close, locale, playtest, playtest.saveGeneration) : undefined;
+        connectPlaytestSave(preview, plus.body, frame, origin, lock, locale, playtest, playtest.saveGeneration) : undefined;
     const record = playtest?.record && observe && !playtest.blocking.length ?
         connectPlaytestRecord(preview, locale, playtest.record) : undefined;
     const importRevision = playtest?.importRevision && !playtest.blocking.length ? document.createElement('button') : undefined;
@@ -127,11 +123,16 @@ export function openProjectVersionPreview(document: Document, oid: string, archi
         importRevision.textContent = japanese(locale) ? '修正候補を取り込む…' : 'Import a revised candidate…';
         importRevision.disabled = true;
         importRevision.onclick = playtest!.importRevision!;
-        actions.push(importRevision);
     }
-    if (save) actions.push(save.action);
-    if (record) actions.push(record.button);
-    preview.append(dialogActions(document, ...actions));
+    // Other screens open from the body; the action row keeps the main action alone.
+    if (importRevision || record) {
+        const tools = document.createElement('p');
+        tools.className = 'twgit-version-preview-tools';
+        if (importRevision) tools.append(importRevision);
+        if (record) tools.append(record.button);
+        plus.body.append(tools);
+    }
+    if (save) plus.actions(save.action);
     const pending = new Set<() => void>();
     const unavailable = () => {
         observe?.(null);
@@ -197,13 +198,12 @@ export function openProjectVersionPreview(document: Document, oid: string, archi
     };
     preview.addEventListener('close', dispose, {once: true});
     view.addEventListener('message', send);
-    document.body.append(preview);
-    preview.showModal();
+    plus.showModal();
     return preview;
 }
 
-function connectPlaytestSave(preview: HTMLDialogElement, frame: HTMLIFrameElement, origin: string, close: HTMLButtonElement,
-    locale: string, request: MergePlaytestRequest, save: SavePlaytestGeneration) {
+function connectPlaytestSave(preview: HTMLDialogElement, body: HTMLElement, frame: HTMLIFrameElement, origin: string,
+    lock: {saving: boolean}, locale: string, request: MergePlaytestRequest, save: SavePlaytestGeneration) {
     const document = preview.ownerDocument;
     const view = document.defaultView!;
     const text = generationMessages(locale);
@@ -213,7 +213,7 @@ function connectPlaytestSave(preview: HTMLDialogElement, frame: HTMLIFrameElemen
     button.type = 'button';
     button.textContent = text.save;
     button.disabled = true;
-    preview.append(status);
+    body.append(status);
     const pending = new Set(request.conflicts.map(conflict => conflict.id));
     const edits: PlaytestEdit[] = [];
     let savedCount = 0;
@@ -231,7 +231,7 @@ function connectPlaytestSave(preview: HTMLDialogElement, frame: HTMLIFrameElemen
     };
     button.onclick = async () => {
         if (saving || savedCount === edits.length || !preview.open) return;
-        saving = button.disabled = close.disabled = true;
+        saving = button.disabled = lock.saving = true;
         status.textContent = text.saving;
         const revision = edits.slice();
         try {
@@ -241,11 +241,10 @@ function connectPlaytestSave(preview: HTMLDialogElement, frame: HTMLIFrameElemen
         } catch {
             status.textContent = text.failed;
         } finally {
-            saving = close.disabled = false;
+            saving = lock.saving = false;
             button.disabled = savedCount === edits.length;
         }
     };
-    preview.addEventListener('cancel', event => {if (saving) event.preventDefault();});
     view.addEventListener('message', receive);
     return {action: dialogAction(button, 'confirm'), disconnect: () => view.removeEventListener('message', receive)};
 }

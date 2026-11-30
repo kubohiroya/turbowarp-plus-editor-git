@@ -203,7 +203,8 @@ test('connection dialogs fit their content and remain usable on narrow or short 
         const dialog = await mount(page, {modes: ['cloudflare'], locale: 'ja', authorize: true});
         const bounds = await dialog.boundingBox();
         assert.ok(bounds.width <= viewport.width - 32 + 1);
-        assert.ok(bounds.height <= viewport.height * .85 + 1);
+        // The shared dialog frame keeps 1rem from each edge of the viewport.
+        assert.ok(bounds.height <= viewport.height - 32 + 1);
         if (viewport.height > 400) assert.ok(bounds.height < 500, 'content should not stretch to the maximum height');
         await expect(dialog.getByRole('button', {name: '切断', exact: true})).toBeVisible();
         if (process.env.TWGIT_SCREENSHOTS) {
@@ -240,7 +241,7 @@ test('the visual route shows four nodes, authentication colors, the avatar and r
             .toHaveAttribute('href', 'https://github.com/fixture/project');
         await expect(dialog.locator('input[type="checkbox"]')).toHaveCount(0);
         await expect(dialog.getByRole('button', {name: '接続を確認', exact: true})).toHaveCount(0);
-        await expect(dialog.locator('.twgit-connection-actions button')).toHaveCount(2);
+        await expect(dialog.locator('.tw-plus-dialog-actions button')).toHaveCount(2);
         if (state === 'connected') {
             await expect(nodes.first()).toContainText('fixture');
             const avatar = nodes.first().locator('img[data-git-account-avatar]');

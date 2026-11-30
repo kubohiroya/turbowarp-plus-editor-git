@@ -202,7 +202,7 @@ Editor のコミット・公開・リポジトリ作成の流れも、このパ�
 | `./project-repository-host` | その手順を画面に結び付ける（`bindProjectRepositoryCreation`）。Desktop の device code、ブラウザーの Cloudflare BFF、空のフォルダ（選んだものかブラウザーの保存領域）、初期内容と初回 push を扱う。host のビルドが用意するもの（リポジトリのクライアント、Cloudflare の認可、初期内容の作成、初回 commit と push、sb3-toolchain の版、ライセンス）は `services`（`ProjectRepositoryHostServices`）として受け取り、揃わなければ `undefined` を返す |
 | `./project-version-preview` | 作品の過去版をダイアログの中の player で見せる（`openProjectVersionPreview`）。`packProjectVersion(files, {validate, zip})` は、その版の sb3-toolchain のソースから、拡張を data URL で埋め込んだ SB3 を作る（ソースの検証と JSZip は host が渡す）。`receiveProjectVersionPreview(window, player)` は player のページ側の受け渡しで、同じ origin の親から来た作品だけを読み込み、失敗はページの言語で知らせる |
 
-ダイアログは `@kubohiroya/turbowarp-plus-editor-windows`（peer dependency）の `dialogActions` で操作ボタンを並べるので、ホストは windows の `styles.css` を読み込む。
+ダイアログはすべて `@kubohiroya/turbowarp-plus-editor-windows` 0.3（peer dependency）の共通の枠（`createPlusDialog`・`PlusDialogFrame`・`confirmDialog`）で開き、操作ボタンは `dialogActions` で並べるので、ホストは windows の `styles.css` を読み込む。閉じる操作は見出し帯の右端の×だけで、Esc も同じ動きをする。背景をクリックしても閉じない。`window.confirm` で尋ねていた確認は `confirmDialog` で尋ねる。ホストの枠の中に描く内容（保存してコミット、PR の作成）は、閉じる操作をその枠に任せる。
 
 これらは turbowarp-plus-editor の `packages/editor-ui` から移した。同じ作者が書いたもので、GPL-3.0 から MPL-2.0 にした。由来の監査は [turbowarp-plus-packages の移行計画](https://github.com/kubohiroya/turbowarp-plus-packages/blob/main/docs/editor-migration-plan.ja.md)の「由来の監査（7b）」にある。
 

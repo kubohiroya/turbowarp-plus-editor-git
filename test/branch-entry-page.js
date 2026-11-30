@@ -3,7 +3,11 @@ import {Buffer} from 'buffer';
 import React from 'react';
 import {render} from 'react-dom';
 import {GitFileMenu, mountGitPanel, renderBranchButton, renderHistoryView} from '../dist/index.js';
-import style from '../dist/style.css';
+import gitStyle from '../dist/style.css';
+import windowsStyle from '@kubohiroya/turbowarp-plus-editor-windows/styles.css';
+
+// The host loads the shared dialog frame's stylesheet beside the panel's.
+const style = windowsStyle + gitStyle;
 
 // isomorphic-git expects the Buffer the Editor provides.
 globalThis.Buffer ??= Buffer;
