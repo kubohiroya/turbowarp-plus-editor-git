@@ -36,7 +36,7 @@ const ja = {
     confirmTag: 'このコミットにタグを付けて GitHub に送りますか？',
     tagDone: 'GitHub にタグを作成しました。', tagConflict: 'このタグ名は別のコミットに使われています。',
     tagFailed: 'タグの送信を確認できませんでした。GitHub でタグを確認してください。',
-    writeNeeded: 'Editor から送るには、GitHub 接続設定で push を許可してください。'
+    writeNeeded: 'Plus Editor から送るには、GitHub 接続設定で push を許可してください。'
 };
 const en: typeof ja = {
     title: 'Release', close: 'Close', npm: 'Publish an npm package', tag: 'Create a GitHub revision tag',
@@ -63,7 +63,7 @@ const en: typeof ja = {
     confirmTag: 'Create a tag for this commit on GitHub?',
     tagDone: 'The tag is available on GitHub.', tagConflict: 'This tag already points to another commit.',
     tagFailed: 'The tag could not be confirmed. Check the tags on GitHub.',
-    writeNeeded: 'Allow push in GitHub connection settings to send a tag from the Editor.'
+    writeNeeded: 'Allow push in GitHub connection settings to send a tag from Plus Editor.'
 };
 
 export function ReleaseDialog({locale, repository, onClose, exportProject, github, connection}: {

@@ -282,10 +282,10 @@ test('a local comparison groups changed scripts by stage and sprite, as the revi
     assert.match(comparison(JSON.stringify(base), JSON.stringify(head), {locale: 'ja'}), /影響するステージ・スプライト/);
 });
 
-test('a comparison offers no "Highlight in Editor" without a locator', () => {
+test('a comparison offers no "Highlight in Plus Editor" without a locator', () => {
     const head = structuredClone(project);
     head.targets[1].blocks.move.inputs.STEPS[1][1] = '25';
-    assert.doesNotMatch(comparison(JSON.stringify(project), JSON.stringify(head)), /Highlight in Editor/);
+    assert.doesNotMatch(comparison(JSON.stringify(project), JSON.stringify(head)), /Highlight in Plus Editor/);
     assert.doesNotMatch(comparison(JSON.stringify(project), JSON.stringify(head), {locale: 'ja'}), /編集画面で強調/);
 });
 

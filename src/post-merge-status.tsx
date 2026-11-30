@@ -3,7 +3,7 @@ import type {BranchRefs, Repository} from './repository.js';
 
 const words = (locale: string) => locale.startsWith('ja') ? {
     title: 'マージ後の反映', destination: '取り込み先', merge: 'マージコミット', current: '手元のブランチ',
-    opened: 'Editor で開いた版', unverified: '未照合',
+    opened: 'Plus Editor で開いた版', unverified: '未照合',
     openedRelation: {exact: 'マージコミットと同じ版', included: 'マージを含む後続版', missing: 'このマージを含まない版', unknown: 'マージとの関係は未照合'},
     detached: 'ブランチ未選択', noProof: 'マージコミットを取得できませんでした。GitHubで確認してください。',
     exact: '手元はマージコミットと同じ版です。', included: '手元の履歴にマージコミットが含まれています。現在はその後の版です。',
@@ -16,7 +16,7 @@ const words = (locale: string) => locale.startsWith('ja') ? {
     localCleanup: 'ローカルの作業ブランチと確認用ブランチ {review} は、各ブランチの変更を確認してからCLIなどで整理してください。'
 } : {
     title: 'After merge', destination: 'Target branch', merge: 'Merge commit', current: 'Local branch',
-    opened: 'Version opened in the Editor', unverified: 'Unverified',
+    opened: 'Version opened in Plus Editor', unverified: 'Unverified',
     openedRelation: {exact: 'Same as the merge commit', included: 'Later version containing the merge',
         missing: 'Version without this merge', unknown: 'Relationship to the merge is unverified'},
     detached: 'Detached HEAD', noProof: 'Could not read the merge commit. Check it on GitHub.',
