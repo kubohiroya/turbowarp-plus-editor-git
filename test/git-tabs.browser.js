@@ -44,6 +44,10 @@ test('Git folders open a protected tab automatically, duplicate independent view
     const afterPreviewRefresh = await page.evaluate(() => inspectCommitSelection());
     assert.equal(afterPreviewRefresh.head, beforePreviewRefresh.head);
     assert.deepEqual(afterPreviewRefresh.index, beforePreviewRefresh.index);
+    await page.evaluate(() => startHeldGitRefresh());
+    await page.evaluate(() => {globalThis.heldRebind = bindGitTestRepository();});
+    const rebindAfterRead = await page.evaluate(async () => {releaseHeldGitRefresh();return await heldRebind;});
+    assert.equal(rebindAfterRead, true, 'a host repository binding must wait for an in-flight read');
     assert.equal(await page.evaluate(() => closeGitTestTab('local-git')), true);
     await expect(views).toHaveCount(1);
     assert.equal(await page.evaluate(() => [...tabRequests.values()][0].request.canClose()), false);

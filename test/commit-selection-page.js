@@ -82,6 +82,16 @@ globalThis.mountCommitSelection = async ({locale = 'ja', writable = true, sync =
         if (!tab || tab.request.canClose?.() === false) return false;
         tabViews.delete(id);tab.session.dispose();tab.element.remove();return true;
     };
+    let heldNameRead;
+    globalThis.startHeldGitRefresh = () => {
+        let entered, release;
+        const started = new Promise(resolve => {entered = resolve;});
+        const resumed = new Promise(resolve => {release = resolve;});
+        heldNameRead = {entered, resumed};
+        globalThis.releaseHeldGitRefresh = release;
+        void panel.refresh();
+        return started;
+    };
     let listener;
     globalThis.mergeCheckout = {mergeOid, loadedSteps: '10', cancel: false};
     let connection = {status: 'connected', write: true};
@@ -150,7 +160,11 @@ globalThis.mountCommitSelection = async ({locale = 'ja', writable = true, sync =
             return () => {listener = undefined;};
         }} : {},
         isProjectDirty: () => false, isProjectRunning: () => false,
-        repositoryName: async () => displayName,
+        repositoryName: async () => {
+            const held = heldNameRead; heldNameRead = undefined;
+            if (held) {held.entered(); await held.resumed;}
+            return displayName;
+        },
         openPanel(request) {
             globalThis.gitTabIcon = request.icon;
             if (!tabs) return false;
