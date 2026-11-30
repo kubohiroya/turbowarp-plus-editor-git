@@ -4,14 +4,14 @@ import {render} from 'react-dom';
 import {HistoryGraph} from '../dist/index.js';
 import style from '../dist/style.css';
 
-globalThis.mountGraph = ({commits, locale, localBranches}) => {
+globalThis.mountGraph = ({commits, locale, localBranches, busy = false}) => {
     document.head.append(Object.assign(document.createElement('style'), {textContent: style}));
     document.body.style.background = 'Canvas';
     const host = Object.assign(document.createElement('div'), {className: 'twgit-panel twgit-panel-tab'});
     host.style.cssText = 'position: absolute; inset: 0; width: 460px; height: auto; font: 14px/1.5 system-ui, sans-serif; padding: 8px 12px';
     document.getElementById('workspace').replaceWith(host);
     globalThis.calls = [];
-    const draw = selected => render(React.createElement(HistoryGraph, {commits, locale, localBranches, selected,
+    const draw = selected => render(React.createElement(HistoryGraph, {commits, locale, localBranches, selected, busy,
         hasMore: true, onShowMore: () => calls.push(['showMore']),
         onSelect: oid => {calls.push(['select', oid]); draw(oid);},
         // The test settles each create with `finishCreate(result)`.
@@ -21,5 +21,6 @@ globalThis.mountGraph = ({commits, locale, localBranches}) => {
         },
         onSwitchBranch: name => {calls.push(['switchBranch', name]);},
         onCreateFromRemote: name => {calls.push(['createFromRemote', name]);}}), host);
+    globalThis.setGraphBusy = value => {busy = value;draw(null);};
     draw(null);
 };

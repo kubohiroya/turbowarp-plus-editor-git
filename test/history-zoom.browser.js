@@ -99,7 +99,7 @@ test('external history zoom preserves expanded logs, selection, search and pagin
     await side.evaluate(element => {element.scrollTop = 0;});
     await side.locator('.twgit-graph-menu-button').first().click();
     await expect(side.getByRole('menu')).toBeVisible();
-    await expect(side.getByRole('menuitem').first()).toBeFocused();
+    await expect(side.getByRole('menu').locator('[role="menuitem"]:not(:disabled):focus')).toHaveCount(1);
     await page.keyboard.press('Escape');
     await expect(side.getByRole('menu')).toHaveCount(0);
     if (process.env.TWGIT_SCREENSHOTS) {

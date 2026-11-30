@@ -5,13 +5,33 @@ import os from 'node:os';
 import path from 'node:path';
 import {execFileSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
-import {chromium} from '@playwright/test';
+import {chromium, expect} from '@playwright/test';
 import {serveEditorRuntime} from '@kubohiroya/turbowarp-plus-editor-test-runtime';
 import {openRepository} from '../dist/repository.js';
 import {directoryHandle} from './directory.js';
 
 // Screenshots go where TWGIT_SCREENSHOTS points, when set.
 const screenshots = process.env.TWGIT_SCREENSHOTS;
+
+test('a history menu can keep focus on an enabled copy action after a busy read finishes', async t => {
+    const server = await serveEditorRuntime({script: fileURLToPath(new URL('./history-graph-page.js', import.meta.url))});
+    const browser = await chromium.launch({headless: true});
+    t.after(async () => {await browser.close();await server.close();});
+    const page = await browser.newPage();
+    await page.goto(server.url);
+    await page.evaluate(() => mountGraph({locale: 'en', localBranches: [], busy: true, commits: [{
+        oid: '1'.repeat(40), parents: [], refs: [], message: 'Read in progress', author: 'Fixture', timestamp: 1700000000
+    }]}));
+    await page.locator('.twgit-graph-menu-button').click();
+    const menu = page.getByRole('menu');
+    await expect(menu.getByRole('menuitem').first()).toBeDisabled();
+    await expect(menu.locator('[data-action="copy"]')).toBeFocused();
+    await page.evaluate(() => setGraphBusy(false));
+    await expect(menu.getByRole('menuitem').first()).toBeEnabled();
+    await expect(menu.locator('[data-action="copy"]')).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(menu).toHaveCount(0);
+});
 
 async function repository(t) {
     const root = await fs.mkdtemp(path.join(os.tmpdir(), 'twgit-graph-'));
