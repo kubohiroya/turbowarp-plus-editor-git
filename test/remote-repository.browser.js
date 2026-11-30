@@ -72,6 +72,19 @@ test('prefills a catalog URL without connecting and does not report a cancelled 
     assert.equal(await result(), false);
 });
 
+test('before anything starts, Cancel sits left of Open and closes the dialog without connecting', async t => {
+    const {page, openDialog, calls, result} = await open(t);
+    await openDialog({deviceFolders: false});
+    const dialog = page.getByRole('dialog', {name: 'Open Remote Git Repository'});
+    const actions = await dialog.locator('.tw-plus-dialog-actions > button').evaluateAll(buttons =>
+        buttons.map(button => [button.dataset.dialogAction, button.textContent]));
+    assert.deepEqual(actions, [['cancel', 'Cancel'], ['confirm', 'Open']]);
+    await dialog.getByRole('button', {name: 'Cancel', exact: true}).click();
+    assert.equal(await result(), false);
+    assert.equal(await page.getByRole('dialog').count(), 0);
+    assert.equal((await calls()).some(call => call[0] === 'connect'), false);
+});
+
 test('a repository without a project at its root shows the error and writes nothing', async t => {
     const {page, openDialog, calls, result, readFolder} = await open(t, 'ja');
     await openDialog();
