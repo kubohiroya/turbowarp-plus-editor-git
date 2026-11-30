@@ -438,11 +438,15 @@ function GitPanel({vm, document, host, controller, views}: {
     const labels = labelsFor(locale);
     // A background refresh never drops a user's operation: the operation waits for that refresh instead.
     const background = useRef<Promise<void> | null>(null);
+    const operationDone = useRef<Promise<void> | null>(null);
     /** Whether an operation ran to the end, or the message the panel shows for why it did not. */
-    const run = async (operation: () => Promise<Partial<State>>, automatic = false, keepNotice = false): Promise<HistoryActionResult> => {
+    const run = async (operation: () => Promise<Partial<State>>, automatic = false, keepNotice = false, waitForOwn = false): Promise<HistoryActionResult> => {
         if (running.current && !automatic && background.current) await background.current;
-        while (views?.busy(controller)) await views.wait();
+        while (views?.busy(controller) || waitForOwn && running.current)
+            await (views?.busy(controller) ? views.wait() : operationDone.current);
         if (running.current || !alive.current) return {done: false};
+        let finish = () => {};
+        operationDone.current = new Promise(resolve => {finish = resolve;});
         views?.start(controller);
         let settle = () => {};
         if (automatic) background.current = new Promise(resolve => {settle = resolve;});
@@ -479,6 +483,7 @@ function GitPanel({vm, document, host, controller, views}: {
             return {done: false, error: message};
         } finally {
             running.current = false;
+            operationDone.current = null; finish();
             views?.end(controller);
             // A result dropped by a newer load still ends the busy state, unless a refresh follows at once.
             if (epoch.current !== ticket && !refreshPending.current && alive.current) {
@@ -638,7 +643,7 @@ function GitPanel({vm, document, host, controller, views}: {
             // The host can rebind the same handle after the reload has already refreshed the panel.
             if (!disconnect && current.current.project === project && current.current.openedVersion) return {};
             return loadRepository(root, project, disconnect);
-        });
+        }, false, false, true);
         if (result.done && host.openPanel) controller.open(locale, true);
         return result.done;
     };
