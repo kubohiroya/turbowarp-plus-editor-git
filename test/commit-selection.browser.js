@@ -807,7 +807,7 @@ test('post-merge reload records the project opened, independently of later check
     await panel.getByRole('complementary', {name: 'PR一覧', exact: true}).getByRole('button', {name: /#9/}).click();
     const status = panel.getByRole('region', {name: 'マージ後の反映'});
     const local = status.locator('dl > div').filter({has: page.getByText('手元のブランチ', {exact: true})});
-    const opened = status.locator('dl > div').filter({has: page.getByText('Editor で開いた版', {exact: true})});
+    const opened = status.locator('dl > div').filter({has: page.getByText('Plus Editor で開いた版', {exact: true})});
     const reload = status.getByRole('button', {name: '作品を再読込'});
     const mergeOid = await page.evaluate(() => mergeCheckout.mergeOid);
     await expect(opened).toContainText('未照合');

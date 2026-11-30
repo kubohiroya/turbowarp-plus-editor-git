@@ -45,7 +45,7 @@ const en = {
     connection: 'Connections', properties: 'Other block properties',
     absent: 'No block on this side', omitted: (count: number) => `${count} unchanged blocks omitted from the change list`,
     context: 'Highlight in the surrounding code', more: 'Show more changes', noChanges: 'No block changes.',
-    locate: 'Highlight in Editor', locating: 'Finding the block in the Editor…', located: 'Highlighted in the Editor.',
+    locate: 'Highlight in Plus Editor', locating: 'Finding the block in Plus Editor…', located: 'Highlighted in Plus Editor.',
     missingLocation: 'This version or block is unavailable in the Editor. Open its surrounding code here.',
     partLegend: 'Orange outlines mark changed inputs and fields.',
     otherChanges: 'The project also has changes outside its block code.',

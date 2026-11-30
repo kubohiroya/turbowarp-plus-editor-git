@@ -25,7 +25,7 @@ export type ProjectSourceReviewFile = {
     previousPath?: string;
     unavailable?: boolean;
 } & ({patch: string; beforeSource?: string; loadAsset?: ProjectAssetLoader;
-    /** Offers "Highlight in Editor" on this file's after version, which the caller has matched with the open project. */
+    /** Offers "Highlight in Plus Editor" on this file's after version, which the caller has matched with the open project. */
     locateBlock?: ProjectBlockLocator} | {status: 'added' | 'removed' | 'updated'});
 
 export interface ProjectSourceReviewProps {
@@ -82,7 +82,7 @@ const en: typeof ja = {
     flag: 'When green flag clicked', broadcast: 'received', key: 'When key pressed',
     click: 'When this sprite clicked', script: 'Code', noChanges: 'No changes to the project contents.',
     comparison: 'Project changes', unreadable: 'This file could not be read as project data, so its text diff is shown.',
-    locate: 'Highlight in Editor', locating: 'Finding the block in the Editor…', located: 'Highlighted in the Editor.',
+    locate: 'Highlight in Plus Editor', locating: 'Finding the block in Plus Editor…', located: 'Highlighted in Plus Editor.',
     missingLocation: 'This version or block is unavailable in the Editor.'
 };
 
@@ -310,7 +310,7 @@ export interface ProjectSourceComparisonProps {
     fallback?: React.ReactNode;
     /** @deprecated Code comparisons no longer show costume thumbnails. */
     loadAsset?: ProjectAssetLoader;
-    /** Offers "Highlight in Editor" on the after version, which the caller has matched with the open project. */
+    /** Offers "Highlight in Plus Editor" on the after version, which the caller has matched with the open project. */
     locateBlock?: ProjectBlockLocator;
     /** Shows only the code of this stage or sprite, without the overview and the changes outside the code. */
     target?: {isStage: boolean; name: string};

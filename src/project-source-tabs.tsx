@@ -15,7 +15,7 @@ export interface ProjectSourceTabsFile {
     before: ProjectSource;
     after: ProjectSource;
     loadAsset?: ProjectAssetLoader;
-    /** Offers "Highlight in Editor" on the after version, which the caller has matched with the open project. */
+    /** Offers "Highlight in Plus Editor" on the after version, which the caller has matched with the open project. */
     locateBlock?: ProjectBlockLocator;
 }
 
