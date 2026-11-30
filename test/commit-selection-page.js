@@ -5,7 +5,7 @@ import {CommitAccordion} from '../src/commit-log.tsx';
 import {Buffer} from 'buffer';
 import * as git from 'isomorphic-git';
 import {createMutationFs} from '../src/mutation-fs.ts';
-import {mountGitPanel, renderHistoryView} from '../dist/index.js';
+import {mountGitPanel, renderHistoryView, renderBranchButton} from '../dist/index.js';
 import {prepareInitialRepository} from '../dist/initial-commit.js';
 import {openRepository} from '../dist/repository.js';
 import style from '../dist/style.css';
@@ -23,7 +23,7 @@ const before = {targets: [{...target, isStage: true, name: 'Stage'}, {...target,
     }}]};
 
 globalThis.mountCommitSelection = async ({locale = 'ja', writable = true, sync = false, displayName,
-    sideHistory = false, pr = false, merged = false} = {}) => {
+    sideHistory = false, pr = false, merged = false, tabs = false} = {}) => {
     document.head.append(Object.assign(document.createElement('style'), {textContent: style}));
     const storage = await navigator.storage.getDirectory();
     const root = await storage.getDirectoryHandle(crypto.randomUUID(), {create: true});
@@ -73,6 +73,15 @@ globalThis.mountCommitSelection = async ({locale = 'ja', writable = true, sync =
         state: 'closed', merged_at: '2026-11-29T08:00:00Z', merge_commit_sha: mergeOid,
         base: {sha: initialHead, ref: 'main', repo: {full_name: 'example/commit-selection'}},
         head: {sha: mergeOid, ref: 'move-faster', repo: {full_name: 'example/commit-selection'}}};
+    const tabViews = new Map();
+    const tabRoot = document.createElement('section');
+    if (tabs) {tabRoot.style.cssText = 'position:relative;z-index:1;display:flex;height:850px;width:100%;background:white'; document.body.append(tabRoot);}
+    globalThis.tabRequests = tabViews;
+    globalThis.closeGitTestTab = id => {
+        const tab = tabViews.get(id);
+        if (!tab || tab.request.canClose?.() === false) return false;
+        tabViews.delete(id);tab.session.dispose();tab.element.remove();return true;
+    };
     let listener;
     globalThis.mergeCheckout = {mergeOid, loadedSteps: '10', cancel: false};
     let connection = {status: 'connected', write: true};
@@ -142,7 +151,17 @@ globalThis.mountCommitSelection = async ({locale = 'ja', writable = true, sync =
         }} : {},
         isProjectDirty: () => false, isProjectRunning: () => false,
         repositoryName: async () => displayName,
-        openPanel(request) {globalThis.gitTabIcon = request.icon; return false;},
+        openPanel(request) {
+            globalThis.gitTabIcon = request.icon;
+            if (!tabs) return false;
+            const id = request.reference.documentId;
+            if (tabViews.has(id)) return true;
+            const element = document.createElement('article');element.dataset.gitView = id;
+            element.style.cssText = 'position:relative;flex:1;min-width:0;height:100%';tabRoot.append(element);
+            const record = {request, element};tabViews.set(id, record);
+            record.session = request.mount(element, () => closeGitTestTab(id));
+            return true;
+        },
         ...sync ? {connectionSettings: {
             modes: ['cloudflare'], getView: () => ({mode: 'cloudflare', write: connection.write,
                 state: {status: connection.status, account: {login: 'fixture'}}}),
@@ -153,6 +172,13 @@ globalThis.mountCommitSelection = async ({locale = 'ja', writable = true, sync =
         ...writable ? {localWrite: {}} : {}
     }});
     await panel.selectRepository(root, root);
+    globalThis.clearGitTestRepository = () => panel.clearRepository();
+    globalThis.bindGitTestRepository = () => panel.selectRepository(root, root);
+    globalThis.disposeGitTestPanels = () => panel.dispose();
+    if (tabs) {
+        const branch = document.createElement('nav');branch.id = 'test-branch-menu';branch.style.cssText = 'position:relative;z-index:2;background:white';document.body.prepend(branch);
+        render(renderBranchButton(React.createElement, {vm, locale}), branch);
+    }
     globalThis.advanceMergeCheckout = async () => {
         after.targets[1].blocks.move.inputs.STEPS[1][1] = '30';
         await write('project.source.json', source(after));

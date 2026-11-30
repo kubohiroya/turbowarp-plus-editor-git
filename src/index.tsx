@@ -159,6 +159,10 @@ export interface GitPanelRequest {
     tabGroup?: {id: string; label: string; color?: string; collapsed?: boolean};
     /** Opens the tab behind the active one. */
     inactive?: boolean;
+    /** Utilities can offer independent views and protect their final tab. */
+    openInNewTab?(): void;
+    canClose?(): boolean;
+    subscribeCloseState?(listener: () => void): () => void;
     mount(element: HTMLElement, close: () => void): {requestClose(): void; dispose(): void};
 }
 type BranchOperation = Extract<LocalOperation, {kind: 'createBranch' | 'switchBranch'}>;
@@ -171,6 +175,7 @@ export type ExplorerGitActions = {
 /** The panel's side of its entries: set by the panel as it renders, used by the branch buttons and `mountGitPanel`'s result. */
 interface Controller {
     collaboration?: GitCollaborationPort;
+    receiveBinding?(state: State): void;
     open(locale: string, inactive?: boolean): void;
     openCommit(locale: string, repository: Repository, oid: string): void;
     refresh(automatic?: boolean, whileHidden?: boolean): Promise<void>;
@@ -326,7 +331,27 @@ function watchRepository(document: Document, root: FileSystemDirectoryHandle, ch
 const sameRefs = (a: BranchRefs | null, b: BranchRefs) => !!a && a.branch === b.branch && a.head === b.head &&
     a.branches.join('\n') === b.branches.join('\n') && a.remoteBranches.join('\n') === b.remoteBranches.join('\n');
 
-function GitPanel({vm, document, host, controller}: {vm: object; document: Document; host: GitHost; controller: Controller}) {
+interface PanelViews {
+    binding: State;
+    documentId(controller: Controller): string;
+    hasOpen(): boolean;
+    opened(controller: Controller, open: boolean, close?: () => void): void;
+    route(controller: Controller, locale: string, inactive: boolean): boolean;
+    duplicate(locale: string): void;
+    canClose(): boolean;
+    subscribe(listener: () => void): () => void;
+    share(controller: Controller, state: State): void;
+    changed(): void;
+    remove(controller: Controller): void;
+    busy(controller: Controller): boolean;
+    wait(): Promise<void>;
+    start(controller: Controller): void;
+    end(controller: Controller): void;
+}
+
+function GitPanel({vm, document, host, controller, views}: {
+    vm: object; document: Document; host: GitHost; controller: Controller; views?: PanelViews;
+}) {
     const [visible, setVisible] = useState(false);
     // A layout tab that holds the panel. The panel component stays mounted, so the repository survives closing the tab.
     const [slot, setSlot] = useState<{element: HTMLElement; close(): void} | null>(null);
@@ -349,6 +374,7 @@ function GitPanel({vm, document, host, controller}: {vm: object; document: Docum
     const [release, setRelease] = useState<{github: string | null; exportProject?: () => void}>();
     const [panelId] = useState(() => `twgit-${++nextPanelId}`);
     const [locale, setLocale] = useState(document.documentElement.lang || 'en');
+    const currentLanguage = useRef(locale);currentLanguage.current = locale;
     const [unsavedPaths, setUnsavedPaths] = useState<ReadonlySet<string>>(new Set());
     useEffect(() => {
         if (!shown || !host.unsavedProjectPaths) return;
@@ -362,11 +388,14 @@ function GitPanel({vm, document, host, controller}: {vm: object; document: Docum
         const stop = host.subscribeProjectEdits?.(schedule);
         return () => {clearTimeout(timer); stop?.();};
     }, [shown, host]);
-    const [state, setState] = useState<State>(initial);
+    const [state, setState] = useState<State>(() => views ? {...initial, ...views.binding} : initial);
+    const [, updateViews] = useState(0);
+    useEffect(() => views?.subscribe(() => updateViews(value => value + 1)), [views]);
+    const panelBusy = state.busy || views?.busy(controller) === true;
     const [sendState, setSendState] = useState<{repository: Repository; snapshot: Snapshot; value?: SendStatus}>();
     useEffect(() => {
         const repository = state.repository, snapshot = state.snapshot;
-        if (!shown || !repository || !snapshot || state.busy || (!host.connectionSettings && activeView !== 'sync')) return;
+        if (!shown || !repository || !snapshot || panelBusy || (!host.connectionSettings && activeView !== 'sync')) return;
         let active = true;
         void repository.readSendStatus().then(value => {
             if (!active) return;
@@ -378,7 +407,7 @@ function GitPanel({vm, document, host, controller}: {vm: object; document: Docum
             setSendSelection(selected => value.commits.some(commit => commit.oid === selected) ? selected : value.commits[0]?.oid ?? null);
         }, () => {if (active) setSendState({repository, snapshot});});
         return () => {active = false;};
-    }, [shown, state.repository, state.snapshot, state.busy, host.connectionSettings, activeView]);
+    }, [shown, state.repository, state.snapshot, panelBusy, host.connectionSettings, activeView]);
     useEffect(() => {
         if (!shown && state.notice) setState(previous => ({...previous, notice: undefined}));
     }, [shown, state.notice]);
@@ -387,8 +416,8 @@ function GitPanel({vm, document, host, controller}: {vm: object; document: Docum
         setPrDraft({base: '', title: '', body: ''});
     }, [state.repository]);
     useEffect(() => {
-        if (timelinePreview && !state.busy && !state.commit) setTimelinePreview(false);
-    }, [timelinePreview, state.busy, state.commit]);
+        if (timelinePreview && !panelBusy && !state.commit) setTimelinePreview(false);
+    }, [timelinePreview, panelBusy, state.commit]);
     const current = useRef(state);
     current.current = state;
     const epoch = useRef(0);
@@ -412,7 +441,9 @@ function GitPanel({vm, document, host, controller}: {vm: object; document: Docum
     /** Whether an operation ran to the end, or the message the panel shows for why it did not. */
     const run = async (operation: () => Promise<Partial<State>>, automatic = false, keepNotice = false): Promise<HistoryActionResult> => {
         if (running.current && !automatic && background.current) await background.current;
+        while (views?.busy(controller)) await views.wait();
         if (running.current || !alive.current) return {done: false};
+        views?.start(controller);
         let settle = () => {};
         if (automatic) background.current = new Promise(resolve => {settle = resolve;});
         running.current = true;
@@ -423,7 +454,11 @@ function GitPanel({vm, document, host, controller}: {vm: object; document: Docum
         if (!automatic) setState(previous => ({...previous, busy: true, error: null, notice: keepNotice ? previous.notice : undefined}));
         try {
             const update = await operation();
-            if (epoch.current === ticket) setState(previous => ({...previous, ...update, busy: automatic ? previous.busy : false}));
+            if (epoch.current === ticket) {
+                setState(previous => ({...previous, ...update, busy: automatic ? previous.busy : false}));
+                if ('repository' in update || 'snapshot' in update || 'openedVersion' in update)
+                    views?.share(controller, {...current.current, ...update});
+            }
             return {done: true};
         } catch (error) {
             if (epoch.current !== ticket) return {done: false};
@@ -444,6 +479,7 @@ function GitPanel({vm, document, host, controller}: {vm: object; document: Docum
             return {done: false, error: message};
         } finally {
             running.current = false;
+            views?.end(controller);
             // A result dropped by a newer load still ends the busy state, unless a refresh follows at once.
             if (epoch.current !== ticket && !refreshPending.current && alive.current) {
                 setState(previous => ({...previous, busy: false}));
@@ -457,13 +493,21 @@ function GitPanel({vm, document, host, controller}: {vm: object; document: Docum
         }
     };
     controller.open = (language, inactive = false) => {
+        if (views?.route(controller, language, inactive)) return;
         setLocale(language);
-        const opened = host.openPanel?.({reference: {providerId: 'turbowarp-plus-git', documentId: 'local-git'},
+        const opened = host.openPanel?.({reference: {providerId: 'turbowarp-plus-git', documentId: views?.documentId(controller) ?? 'local-git'},
+            openInNewTab: views ? () => views.duplicate(currentLanguage.current) : undefined,
+            canClose: views ? () => views.canClose() : undefined, subscribeCloseState: views?.subscribe,
             filename: 'Git', title: labelsFor(language).title, icon: repositoryTabIcon, transient: true, inactive,
             mount(element, close) {
                 setVisible(false);
                 setSlot({element, close});
-                return {requestClose: close, dispose() {setSlot(previous => previous?.element === element ? null : previous);}};
+                views?.opened(controller, true, close);
+                return {requestClose: close, dispose() {
+                    views?.opened(controller, false);
+                    setSlot(previous => previous?.element === element ? null : previous);
+                    views?.remove(controller);
+                }};
             }});
         if (!opened && !inactive) setVisible(true);
     };
@@ -595,6 +639,7 @@ function GitPanel({vm, document, host, controller}: {vm: object; document: Docum
             if (!disconnect && current.current.project === project && current.current.openedVersion) return {};
             return loadRepository(root, project, disconnect);
         });
+        if (result.done && host.openPanel) controller.open(locale, true);
         return result.done;
     };
     const chooseRoot = async () => {
@@ -775,13 +820,13 @@ function GitPanel({vm, document, host, controller}: {vm: object; document: Docum
     };
     const readOrigin = useMemo(() => {
         const repository = state.repository;
-        if (!repository || state.busy) return undefined;
+        if (!repository || panelBusy) return undefined;
         return async () => {
             const ticket = epoch.current;
             const remote = await repository.readOrigin();
             return epoch.current === ticket ? remote : undefined;
         };
-    }, [state.repository, state.busy]);
+    }, [state.repository, panelBusy]);
     // A connected GitHub connection reads pull request contents over Git Smart HTTP, so private repositories work too.
     const pullRequestConnection = useMemo(() => {
         const settings = host.connectionSettings;
@@ -1067,6 +1112,22 @@ function GitPanel({vm, document, host, controller}: {vm: object; document: Docum
     const connectionStatus = host.connectionSettings?.getView().state.status ?? 'disconnected';
     controller.connectionStatus = connectionStatus;
     controller.unifiedAccounts = !!host.connectionSettings?.openAccountSettings;
+    controller.receiveBinding = next => {
+        if (current.current.repository !== next.repository) {
+            epoch.current++;
+            remoteRequest.current?.abort();
+            setConnectionOpen(false);
+            setElements({});
+        }
+        setState(previous => {
+            const sameProject = previous.repository === next.repository && previous.project === next.project;
+            const sameWorktree = sameProject && previous.snapshot?.probe === next.snapshot?.probe;
+            return {...previous, repository: next.repository, repositoryName: next.repositoryName,
+                snapshot: next.snapshot, project: next.project, defaultProject: next.defaultProject, openedVersion: next.openedVersion,
+                changes: next.changes, selected: sameWorktree ? previous.selected : null,
+                diff: sameWorktree ? previous.diff : null, commit: sameProject ? previous.commit : null};
+        });
+    };
     controller.clearRepository = () => {
         // The panel is opening a project of its own repository, as after a branch switch. The host closes the folder
         // while the project loads, which does not leave the repository.
@@ -1077,12 +1138,13 @@ function GitPanel({vm, document, host, controller}: {vm: object; document: Docum
         setConnectionOpen(false);
         setElements({});
         setState(previous => ({...initial, busy: running.current && previous.busy}));
+        views?.share(controller, initial);
         if (current.current.repository) void host.connectionSettings?.disconnect().catch(() => {});
     };
     const folderOpen = !!host.projectDirectory?.();
     const branchState: BranchButtonState = {repository: !!state.repository, branch: refs?.branch, head: refs?.head ?? null,
-        branches: refs?.branches ?? [], remoteBranches: refs?.remoteBranches ?? [], writable: !!host.localWrite && !!refs, busy: state.busy,
-        project: hasProject};
+        branches: refs?.branches ?? [], remoteBranches: refs?.remoteBranches ?? [], writable: !!host.localWrite && !!refs, busy: panelBusy,
+        project: hasProject, tabbed: !!slot || views?.hasOpen() === true};
     const published = JSON.stringify(branchState);
     useEffect(() => controller.publish(branchState, state.repository, state.snapshot, folderOpen),
         [published, state.repository, state.snapshot, folderOpen, connectionStatus]);
@@ -1090,7 +1152,7 @@ function GitPanel({vm, document, host, controller}: {vm: object; document: Docum
         view={document.defaultView!} settings={host.connectionSettings}
         projectName={state.repositoryName}
         locale={locale} readOrigin={readOrigin} busy={connectionBusy} setBusy={setConnectionBusy}
-        onChange={() => updateConnection(value => value + 1)} onClose={() => setConnectionOpen(false)}/>;
+        onChange={() => {updateConnection(value => value + 1); views?.changed();}} onClose={() => setConnectionOpen(false)}/>;
     const releaseDialog = release && <ReleaseDialog locale={locale} repository={state.repository}
         github={release.github} connection={host.connectionSettings} exportProject={release.exportProject} onClose={() => setRelease(undefined)}/>;
     if (!shown) return <>{null}{connectionDialog}{releaseDialog}</>;
@@ -1157,9 +1219,9 @@ function GitPanel({vm, document, host, controller}: {vm: object; document: Docum
     });
     const savedFileRow = (change: FileChange) => <li key={change.path}>
         {writable && <input type="checkbox" checked={selectedPaths.has(change.path)}
-            aria-label={labels.includeFile.replace('{path}', change.path)} disabled={state.busy}
+            aria-label={labels.includeFile.replace('{path}', change.path)} disabled={panelBusy}
             onChange={event => toggleCommitFile(change.path, event.currentTarget.checked)}/>}
-        <button type="button" className="twgit-file twgit-file-entry" data-git-group={change.group} disabled={state.busy}
+        <button type="button" className="twgit-file twgit-file-entry" data-git-group={change.group} disabled={panelBusy}
             aria-pressed={selected?.path === change.path} onClick={() => openDiff(change)}>
             <FileIdentity path={change.path}/>
             <small className="twgit-change-kind">{!change.after ? labels.deleted : !change.before ? labels.added : labels.modified}</small>
@@ -1173,7 +1235,7 @@ function GitPanel({vm, document, host, controller}: {vm: object; document: Docum
     const fileDetails = commitView && commit ? <section>
         <h3>{labels.commit}: {changes.length}</h3>
         <ul>{changes.map(change => <li key={change.path}>
-            <button className="twgit-file twgit-file-entry" data-git-group="commit" disabled={state.busy}
+            <button className="twgit-file twgit-file-entry" data-git-group="commit" disabled={panelBusy}
                 aria-pressed={selected === change} onClick={() => openDiff(change)}>
                 <FileIdentity path={change.path}/>
                 <small className="twgit-change-kind">{!change.after ? labels.deleted : !change.before ? labels.added : labels.modified}</small>
@@ -1189,7 +1251,7 @@ function GitPanel({vm, document, host, controller}: {vm: object; document: Docum
     </div>;
     const projectChangeList = projectList && <ProjectChangeListView changes={projectList} accordion={!commitView}
         filterPaths={filteredPaths}
-        selected={selection ? element : null} selectedFile={selected} locale={locale} busy={state.busy}
+        selected={selection ? element : null} selectedFile={selected} locale={locale} busy={panelBusy}
         onSelect={openElement} onSelectFile={openFile} fileListOpen={fileListOpen} setFileListOpen={setFileListOpen}
         fileList={commitView ? fileDetails : projectFiles.length > 0 && savedFileList(projectFiles)}
         commitSelection={writable ? {paths: selectedPaths, availablePaths: new Set(savedFiles.map(file => file.path)),
@@ -1203,25 +1265,26 @@ function GitPanel({vm, document, host, controller}: {vm: object; document: Docum
         [...history.commits, commit.info] : history.commits;
     const sendStatus = sendState?.repository === state.repository && sendState?.snapshot === snapshot ? sendState?.value : undefined;
     const transferControls = {settings: host.connectionSettings, status: sendStatus, locale,
-        busy: state.busy || connectionBusy || !readOrigin, canPull: !!host.localWrite,
+        busy: panelBusy || connectionBusy || !readOrigin, canPull: !!host.localWrite,
         dirty: !!snapshot?.changes.length || unsaved.size > 0 || host.isProjectDirty() || !!host.isProjectRunning?.(),
         needsFetch: state.error === labels.pushUnknown || state.error === labels.pushRefresh, runOperation: remoteOperation};
+    const connectionButton = state.repository && !!host.connectionSettings?.modes.length &&
+        <button type="button" className="twgit-panel-action" disabled={panelBusy || connectionBusy}
+            title={connectionStateLabel(locale, host.connectionSettings.getView().state.status)}
+            onClick={() => controller.connect(locale)}>
+            <GitHubConnectionIcon status={host.connectionSettings.getView().state.status}/>{labels.connectGitHub}</button>;
     const content = <>
             <header>
                 {!slot && <h2>{labels.title}</h2>}
                 <div className="twgit-repository-heading">
                     <RepositoryIdentity repositoryName={state.repositoryName ?? state.repository?.root.name} labels={labels}
                         repositoryAction={<button type="button" className="twgit-panel-action"
-                            onClick={() => void controller.refresh()} disabled={!state.repository || state.busy}>
+                            onClick={() => void controller.refresh()} disabled={!state.repository || panelBusy}>
                             <PanelIcon name="refresh"/>{labels.refresh}</button>}/>
                     {state.project === null && state.defaultProject !== null &&
-                        <button type="button" className="twgit-panel-action" disabled={state.busy}
+                        <button type="button" className="twgit-panel-action" disabled={panelBusy}
                             onClick={() => void openProject(state.defaultProject!)}><PanelIcon name="choose"/>{labels.openDefault}</button>}
-                    {state.repository && !!host.connectionSettings?.modes.length &&
-                        <button type="button" className="twgit-panel-action" disabled={state.busy || connectionBusy}
-                            title={connectionStateLabel(locale, host.connectionSettings.getView().state.status)}
-                            onClick={() => controller.connect(locale)}>
-                            <GitHubConnectionIcon status={host.connectionSettings.getView().state.status}/>{labels.connectGitHub}</button>}
+                    {connectionButton}
                     {state.repository && canUseVersions && host.previewProjectVersion &&
                         <MergePlanPanel document={document} locale={locale} context={mergePlanContext} persistent={persistentMergePlans}
                             suggestion={mergeStart?.repository === state.repository ? mergeStart : undefined}
@@ -1305,7 +1368,7 @@ function GitPanel({vm, document, host, controller}: {vm: object; document: Docum
                     setState(previous => previous.notice === state.notice ? {...previous, notice: undefined} : previous);
                     if (focus) dialog.current?.focus();
                 }}/>}
-            {state.busy && <p className="twgit-status" role="status">{labels.loading}</p>}
+            {panelBusy && <p className="twgit-status" role="status">{labels.loading}</p>}
             {panelViews.map(section => <div key={section} className="twgit-workflow-view" role="region"
                 id={`${panelId}-view-${section}`} aria-labelledby={`${panelId}-step-${section}`}
                 style={section !== 'save' ? {'--twgit-timeline-share': timelineShare / 100} as React.CSSProperties : undefined}
@@ -1314,7 +1377,7 @@ function GitPanel({vm, document, host, controller}: {vm: object; document: Docum
                     <p className="twgit-status">{host.openFolder ? labels.setupFolder : labels.empty}</p>}
                 {section === 'save' && activeView === section && snapshot && state.repository &&
                     <SaveFilesView repository={state.repository} snapshot={snapshot} project={state.project}
-                        unsavedPaths={unsavedPaths} paths={filesToSave} busy={state.busy} locale={locale} labels={labels}
+                        unsavedPaths={unsavedPaths} paths={filesToSave} busy={panelBusy} locale={locale} labels={labels}
                         readUnsaved={host.readUnsavedProjectFile} renderBlock={host.renderReviewBlock}
                         onSave={host.saveProjectFiles ? saveFiles : undefined}/>}
                 {section !== 'save' && activeView === section && state.repository && <CommitTimeline
@@ -1326,7 +1389,7 @@ function GitPanel({vm, document, host, controller}: {vm: object; document: Docum
                     showWorkingButton={section === 'changes'}
                     remoteControls={host.connectionSettings && <ReceiveControls {...transferControls}/>}
                     recent={recentCommit?.repository === state.repository ? recentCommit.oid : undefined}
-                    locale={locale} busy={state.busy} loading={history.loading} failed={history.failed} hasMore={!!history.cursor}
+                    locale={locale} busy={panelBusy} loading={history.loading} failed={history.failed} hasMore={!!history.cursor}
                     onWorkingChanges={() => setTimelinePreview(false)} onShowMore={showMoreHistory}
                     onSelect={oid => {
                         if (section === 'sync') {setSendSelection(oid); return;}
@@ -1340,7 +1403,7 @@ function GitPanel({vm, document, host, controller}: {vm: object; document: Docum
                 {section === 'github' && activeView === section && state.repository &&
                     <PullRequestReviewPanel repository={state.repository} locale={locale} renderBlock={host.renderReviewBlock} layout="merge"
                         locateFor={reviewLocator} openTabs={openTabs} connection={pullRequestConnection} publication={publication}
-                        handoff={snapshot ? {local: snapshot, busy: state.busy, dirty: transferControls.dirty,
+                        handoff={snapshot ? {local: snapshot, busy: panelBusy, dirty: transferControls.dirty,
                             opened: state.project === null ? undefined : {
                                 version: state.openedVersion?.project === state.project ? state.openedVersion : undefined
                             },
@@ -1351,11 +1414,11 @@ function GitPanel({vm, document, host, controller}: {vm: object; document: Docum
                                     running.current || projectReloadBlocked()) return;
                                 void openProject(project, {branch, head});
                             }} : undefined}
-                        openLocally={branching ? {open: openPullRequest, busy: state.busy} : undefined}/>}
+                        openLocally={branching ? {open: openPullRequest, busy: panelBusy} : undefined}/>}
                 {section === 'sync' && activeView === section && state.repository && snapshot &&
                     <GitHubSendPanel {...transferControls} repository={state.repository} snapshot={snapshot}
                         selected={sendSelection} onSelect={setSendSelection} onCreatePR={() => {setPrOpened(true);setActiveView('history');}}
-                        renderBlock={host.renderReviewBlock}/>}
+                        renderBlock={host.renderReviewBlock} connectButton={connectionButton}/>}
                 {section === 'history' && (activeView === section || prOpened) && state.repository && snapshot && publication &&
                     <PullRequestCreation repository={state.repository} snapshot={snapshot} branch={snapshot.branch} locale={locale}
                         publication={publication} getSession={host.connectionSettings?.getSession} connected={pullRequestConnection?.connected() === true}
@@ -1393,7 +1456,7 @@ function GitPanel({vm, document, host, controller}: {vm: object; document: Docum
                     <h3 className="twgit-section-heading">{labels.history}</h3>
                     {state.snapshot && <HistoryScope branch={state.snapshot.branch} head={state.snapshot.head} locale={locale}/>}
                     {state.snapshot && <HistoryGraph commits={graphCommits} selected={state.commit?.oid ?? null}
-                        renderCommit={entry => commit?.oid === entry.oid ? commitChanges : null} locale={locale} busy={state.busy}
+                        renderCommit={entry => commit?.oid === entry.oid ? commitChanges : null} locale={locale} busy={panelBusy}
                         onSelect={oid => void selectCommit(oid)} hasMore={!!history.cursor} loadingMore={history.loading}
                         onShowWork={host.collaboration?.showCommitWork} workLabel={host.collaboration?.workLabel}
                         onShowMore={showMoreHistory} localBranches={state.snapshot.branches} onOpenVersion={controller.openVersion} onRestoreVersion={controller.restoreVersion}
@@ -1411,23 +1474,23 @@ function GitPanel({vm, document, host, controller}: {vm: object; document: Docum
                         <h3>{labels.branches}</h3>
                         <ul>{state.snapshot.branches.map(name => <li key={name}><code>{name}</code>
                             {name === state.snapshot!.branch ? <small> · {labels.currentBranch}</small> :
-                                <button type="button" disabled={state.busy} aria-label={`${labels.switchTo}: ${name}`}
+                                <button type="button" disabled={panelBusy} aria-label={`${labels.switchTo}: ${name}`}
                                     onClick={() => void changeBranch({kind: 'switchBranch', name})}>{labels.switchTo}</button>}
                         </li>)}</ul>
                         {state.snapshot.head && <form onSubmit={event => {
                             event.preventDefault();
                             if (newBranch.trim()) void changeBranch({kind: 'createBranch', name: newBranch.trim(), checkout: switchAfterCreate});
                         }}>
-                            <label>{labels.newBranch} <input value={newBranch} disabled={state.busy}
+                            <label>{labels.newBranch} <input value={newBranch} disabled={panelBusy}
                                 onChange={event => setNewBranch(event.currentTarget.value)}/></label>
-                            <label><input type="checkbox" checked={switchAfterCreate} disabled={state.busy}
+                            <label><input type="checkbox" checked={switchAfterCreate} disabled={panelBusy}
                                 onChange={event => setSwitchAfterCreate(event.currentTarget.checked)}/> {labels.switchAfterCreate}</label>
-                            <button type="submit" disabled={state.busy || !newBranch.trim()}>{labels.createBranch}</button>
+                            <button type="submit" disabled={panelBusy || !newBranch.trim()}>{labels.createBranch}</button>
                         </form>}
                         {state.snapshot.remoteBranches.length > 0 && <>
                             <h3>{labels.remoteBranches}</h3>
                             <ul>{state.snapshot.remoteBranches.map(name => <li key={name}><code>origin/{name}</code>
-                                <button type="button" disabled={state.busy} aria-label={`${labels.createFromRemote}: origin/${name}`}
+                                <button type="button" disabled={panelBusy} aria-label={`${labels.createFromRemote}: origin/${name}`}
                                     onClick={() => void changeBranch({kind: 'createBranch', name, fromRemote: true, checkout: true})}>
                                     {labels.createFromRemote}</button></li>)}</ul>
                         </>}
@@ -1451,7 +1514,7 @@ function GitPanel({vm, document, host, controller}: {vm: object; document: Docum
                             return <div key={file.group + ':' + file.path}>
                                 <FileIdentity path={file.path} id={descriptionId}/>
                                 <button className="twgit-primary" type="button"
-                                    aria-describedby={descriptionId} disabled={state.busy || kind === 'stage' && (unsaved.has(file.path) || !pending.has(file.path))}
+                                    aria-describedby={descriptionId} disabled={panelBusy || kind === 'stage' && (unsaved.has(file.path) || !pending.has(file.path))}
                                     onClick={() => toggleCommitFile(file.path, kind === 'stage')}>
                                     <span aria-hidden="true">{kind === 'stage' ? '☑️' : '■'}</span>{labels[kind]}</button>
                             </div>;
@@ -1462,14 +1525,14 @@ function GitPanel({vm, document, host, controller}: {vm: object; document: Docum
                 {writable && snapshot?.branch && savedFiles.length > 0 && <footer className="twgit-commit-footer">
                     <form className="twgit-commit" aria-label={labels.nextRecord} onSubmit={event => {
                         event.preventDefault();
-                        if (!filesToCommit.length || !message.trim() || state.busy) return;
+                        if (!filesToCommit.length || !message.trim() || panelBusy) return;
                         void localOperation({kind: 'commit', message, author: host.localWrite?.author?.(),
                             selection: {branch: snapshot.branch!, head: snapshot.head, files: filesToCommit}}, labels.committed);
                     }}>
                         <p role="status">{labels.selectedFiles.replace('{count}', String(filesToCommit.length))}</p>
-                        <label>{labels.commitLabel}<textarea value={message} rows={3} disabled={state.busy}
+                        <label>{labels.commitLabel}<textarea value={message} rows={3} disabled={panelBusy}
                             onChange={event => setMessage(event.currentTarget.value)}/></label>
-                        <button className="twgit-primary" type="submit" disabled={state.busy || !filesToCommit.length || !message.trim()}>
+                        <button className="twgit-primary" type="submit" disabled={panelBusy || !filesToCommit.length || !message.trim()}>
                             {labels.commitButton}</button>
                     </form>
                 </footer>}
@@ -1504,7 +1567,53 @@ export function mountGitPanel({vm, document, host}: {vm: object; document: Docum
         controller.deviceFolders = host.deviceFolders !== false;
     }
     controllers.set(vm, controller);
-    render(<GitPanel vm={vm} document={document} host={host} controller={controller}/>, root);
+    let nextView = 0, disposed = false, busyOwner: Controller | undefined;
+    const members = new Map<Controller, {id: string; open: boolean; close?: () => void}>([[controller, {id: 'local-git', open: false}]]);
+    const listeners = new Set<() => void>();
+    const notify = () => {for (const listener of [...listeners]) listener();};
+    const draw = () => render(<>{[...members].map(([view, item]) =>
+        <GitPanel key={item.id} vm={vm} document={document} host={host} controller={view} views={views}/>)}</>, root);
+    const views: PanelViews = {
+        binding: initial,
+        documentId: view => members.get(view)!.id,
+        hasOpen: () => [...members.values()].some(item => item.open),
+        opened(view, open, close) {const item = members.get(view); if (item) {item.open = open; if (close) item.close = close;} notify();},
+        route(view, language, inactive) {
+            if (inactive && views.hasOpen()) return true;
+            if (members.get(view)?.open) return false;
+            const existing = [...members].find(([, item]) => item.open)?.[0];
+            if (view !== controller || !existing) return false;
+            existing.open(language); return true;
+        },
+        duplicate(language) {
+            if (disposed) return;
+            const view = createController(); view.collaboration = host.collaboration;
+            members.set(view, {id: 'local-git-view-' + ++nextView, open: false});
+            draw(); view.open(language);
+        },
+        canClose: () => !views.binding.repository || [...members.values()].filter(item => item.open).length > 1,
+        subscribe(listener) {listeners.add(listener); return () => {listeners.delete(listener);};},
+        share(source, state) {
+            views.binding = {...initial, repository: state.repository, repositoryName: state.repositoryName,
+                snapshot: state.snapshot, project: state.project, defaultProject: state.defaultProject,
+                openedVersion: state.openedVersion, changes: state.changes};
+            for (const view of members.keys()) if (view !== source) view.receiveBinding?.(views.binding);
+            notify();
+        },
+        changed: notify,
+        remove(view) {
+            if (view === controller) return;
+            queueMicrotask(() => {if (!disposed && !members.get(view)?.open) {members.delete(view); draw();}});
+        },
+        busy: view => !!busyOwner && busyOwner !== view,
+        wait: () => new Promise(resolve => {
+            const stop = views.subscribe(() => {if (!busyOwner) {stop(); resolve();}});
+            if (!busyOwner) {stop(); resolve();}
+        }),
+        start(view) {busyOwner = view; notify();},
+        end(view) {if (busyOwner === view) {busyOwner = undefined; notify();}}
+    };
+    draw();
     announce();
     return {refresh: () => controller.refresh(), open: (locale: string, inactive?: boolean) => controller.open(locale, inactive),
         selectRepository: (root: FileSystemDirectoryHandle, project: FileSystemDirectoryHandle) =>
@@ -1522,6 +1631,12 @@ export function mountGitPanel({vm, document, host}: {vm: object; document: Docum
             current: () => controllers.get(vm) === controller && controller.repository === repository
         };
     }, dispose() {
+        disposed = true;
+        views.binding = initial;
+        busyOwner = undefined;
+        notify();
+        for (const item of [...members.values()]) if (item.open) item.close?.();
+        listeners.clear();
         if (controllers.get(vm) === controller) controllers.delete(vm);
         void host.connectionSettings?.disconnect().catch(() => {});
         unmountComponentAtNode(root);

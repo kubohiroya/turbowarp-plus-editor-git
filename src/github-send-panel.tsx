@@ -119,9 +119,9 @@ export function CommitInspection({repository, snapshot, oid, locale, busy, rende
     </>;
 }
 
-export function GitHubSendPanel({repository, snapshot, status, locale, selected, onSelect, onCreatePR, renderBlock, ...controls}: {
+export function GitHubSendPanel({repository, snapshot, status, locale, selected, onSelect, onCreatePR, renderBlock, connectButton, ...controls}: {
     repository: Repository; snapshot: Snapshot; selected: string | null; onSelect(oid: string): void; onCreatePR(): void;
-    renderBlock?: ProjectBlockRenderer;
+    renderBlock?: ProjectBlockRenderer; connectButton?: React.ReactNode;
 } & TransferControls) {
     const labels = words(locale), gitLabels = labelsFor(locale);
     const connection = controls.settings?.getView();
@@ -146,6 +146,7 @@ export function GitHubSendPanel({repository, snapshot, status, locale, selected,
         </main>
         <aside className="twgit-send-destination" aria-label={labels.destination}>
             <h3>{labels.destination}</h3>
+            {connectButton}
             {target && <p><PanelIcon name="github"/> <a href={`https://github.com/${target}`} target="_blank" rel="noopener noreferrer">{target}</a></p>}
             <p>{labels.branch}: <code>{status?.trackingBranch?.replace(/^origin\//, '') ?? snapshot.branch ?? '—'}</code></p>
             <SendCounts status={status} locale={locale}/>
