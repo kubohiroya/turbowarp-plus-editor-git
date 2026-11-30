@@ -42,6 +42,7 @@ export function HistoryZoom({locale, children}: {locale: string; children: React
             <output aria-label={labels.group}>{Math.round(zoom * 100)}%</output>
             <button type="button" aria-label={labels.in} title={labels.in} disabled={zoom >= 3} onClick={() => change(.25)}>＋</button>
         </div>
-        <div className="twgit-history-zoom-content" ref={content} style={{zoom}}>{children}</div>
+        <div className="twgit-history-zoom-content" ref={content} style={{zoom: Math.min(zoom, 1.25),
+            '--twgit-history-geometry-scale': zoom / Math.min(zoom, 1.25)} as React.CSSProperties}>{children}</div>
     </section>;
 }
