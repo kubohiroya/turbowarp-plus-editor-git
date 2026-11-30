@@ -13,6 +13,7 @@ export default defineConfig({
                 repository: 'src/repository.ts',
                 'task-queue': 'src/task-queue.ts',
                 'initial-commit': 'src/initial-commit.ts',
+                'local-repository': 'src/local-repository.ts',
                 'smart-http': 'src/smart-http.ts',
                 'pull-request-queue': 'src/pull-request-queue.ts',
                 'github-publication-host': 'src/github-publication-host.ts',

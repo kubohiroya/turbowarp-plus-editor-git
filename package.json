@@ -1,6 +1,6 @@
 {
   "name": "@kubohiroya/turbowarp-plus-editor-git",
-  "version": "0.35.14",
+  "version": "0.36.0",
   "description": "Read-only local Git panel for TurboWarp Plus Editor",
   "type": "module",
   "license": "MPL-2.0",
@@ -43,6 +43,10 @@
     "./initial-commit": {
       "types": "./dist/initial-commit.d.ts",
       "default": "./dist/initial-commit.js"
+    },
+    "./local-repository": {
+      "types": "./dist/local-repository.d.ts",
+      "default": "./dist/local-repository.js"
     },
     "./pull-request-queue": {
       "types": "./dist/pull-request-queue.d.ts",

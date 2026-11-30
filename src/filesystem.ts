@@ -3,7 +3,7 @@ export class GitPanelError extends Error {
         'session' | 'pushUnknown' | 'pushRefresh' | 'rollbackFailed' | 'remoteFailed' |
         'saveFirst' | 'saveFilesFailed' | 'author' | 'nothingStaged' | 'commitMessage' | 'ignoredProjectFile' |
         'switchUnsafe' | 'branchExists' | 'branchConflict' | 'pullRequestBranch' | 'branchName' | 'locked' |
-        'pullRequestNotFound' | 'forbidden' | 'network' | 'baseMissing' | 'publicationConflict' | 'versionMissing' | 'versionOpenFailed' | 'versionIdentical' | 'restoreUnsafe' | 'notEmpty' |
+        'pullRequestNotFound' | 'forbidden' | 'network' | 'baseMissing' | 'publicationConflict' | 'versionMissing' | 'versionOpenFailed' | 'versionIdentical' | 'restoreUnsafe' | 'notEmpty' | 'exists' |
         'mergePlanNoBase' | 'mergePlanMultipleBases' | 'mergePlanEditUnsupported' | 'mergePlanEditUnchanged' |
         'mergePlanEditConflict' | 'mergePlanImportFormat' | 'mergePlanImportBase' | 'mergePlanImportInvalid' |
         'mergePlanImportUnchanged' | 'mergeCommitUnresolved' | 'mergeCommitDirty' | 'mergeCommitTipsChanged' |
