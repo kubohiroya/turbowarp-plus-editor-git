@@ -33,13 +33,7 @@
     border-radius: 6px;
 }
 .twgit-block-diff-surface { position: absolute; inset: 0; }
-.twgit-diff-bands, .twgit-diff-scroll-marks { pointer-events: none; fill: #facc15; }
-.twgit-diff-bands rect { fill-opacity: .25; }
-.twgit-diff-bands rect[data-hover] { fill-opacity: .62; }
-.twgit-diff-scroll-marks { fill-opacity: .8; stroke: #986400; stroke-width: .5; }
-@media (forced-colors: active) {
-    .twgit-diff-bands, .twgit-diff-scroll-marks { forced-color-adjust: none; }
-}
+/* The yellow guides to the changed blocks come with their own stylesheet from turbowarp-plus-editor-block-guides. */
 .twgit-block-diff-link { display: block; padding: 6px 12px 0; }
 /* These markers also apply to the live Editor workspace returned by the host. */
 .twgit-changed-block > .blocklyPath { stroke: var(--twgit-change, #635bce); stroke-width: 2.5px; }

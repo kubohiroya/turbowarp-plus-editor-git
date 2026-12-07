@@ -2,7 +2,7 @@ import {isRecord} from './project-source-patch.js';
 import type {BlockChangeKind, BlockPart, BlockSide, BlockTable} from './project-source-patch.js';
 import {markBlockLocation} from './block-diff-location.js';
 import type {DiffSvgBlock} from './block-diff-location.js';
-import {attachBlockDiffGuides} from './block-diff-guides.js';
+import {attachBlockGuides} from '@kubohiroya/turbowarp-plus-editor-block-guides';
 
 interface BlockWorkspace {
     dispose(): void;
@@ -192,7 +192,7 @@ function createView(workspace: BlockWorkspace, blockly: ScratchBlocksPort, surfa
     const scale = Math.max(0.25, Math.min(startScale, (width - padding - gutter) / Math.max(1, bounds.width),
         (maxHeight - 2 * padding) / Math.max(1, bounds.height)));
     const fit = {scale, height: Math.min(maxHeight, Math.max(minHeight, Math.ceil(bounds.height * scale + 2 * padding)))};
-    const guides = attachBlockDiffGuides(surface, targets, () => workspace.getMetrics?.(), () => workspace.scale ?? fit.scale);
+    const guides = attachBlockGuides(surface, targets, () => workspace.getMetrics?.(), () => workspace.scale ?? fit.scale);
     const listeners = new Set<() => void>();
     const translate = workspace.translate?.bind(workspace);
     let quiet = false;
