@@ -39,10 +39,10 @@ test('the comparison dialog draws both versions of a changed script with the rea
     assert.match(await sides.nth(1).locator('svg.blocklySvg').textContent(), /turn/);
 
     const preview = sides.nth(1).locator('.twgit-block-diff-surface');
-    const verticalBands = preview.locator('[data-diff-band="x"]');
-    const horizontalBands = preview.locator('[data-diff-band="y"]');
-    const horizontalTicks = preview.locator('.blocklyScrollbarHorizontal .twgit-diff-scroll-marks rect');
-    const verticalTicks = preview.locator('.blocklyScrollbarVertical .twgit-diff-scroll-marks rect');
+    const verticalBands = preview.locator('[data-block-guide="x"]');
+    const horizontalBands = preview.locator('[data-block-guide="y"]');
+    const horizontalTicks = preview.locator('.blocklyScrollbarHorizontal .tw-block-guide-scroll-marks rect');
+    const verticalTicks = preview.locator('.blocklyScrollbarVertical .tw-block-guide-scroll-marks rect');
     await expect(verticalBands).toHaveCount(2);
     await expect(horizontalBands).toHaveCount(2);
     await expect(horizontalTicks).toHaveCount(2);
@@ -67,7 +67,7 @@ test('the comparison dialog draws both versions of a changed script with the rea
     await expect(horizontalBands.first()).toHaveCSS('fill-opacity', '0.62');
     await expect(verticalBands.first()).toHaveCSS('fill-opacity', '0.25');
     await page.mouse.move(frame.x + 2, frame.y - 2);
-    await expect(preview.locator('[data-diff-band][data-hover]')).toHaveCount(0);
+    await expect(preview.locator('[data-block-guide][data-hover]')).toHaveCount(0);
 
     // Dragging the workspace moves the bands with the blocks. Ticks stay at the same positions in the scroll range.
     const tickX = await center(horizontalTicks.first(), 'x');
