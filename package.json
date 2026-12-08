@@ -130,7 +130,7 @@
     }
   },
   "devDependencies": {
-    "@kubohiroya/sb3-toolchain": "0.33.4",
+    "@kubohiroya/sb3-toolchain": "0.34.1",
     "@kubohiroya/turbowarp-plus-editor-auth": "0.5.2",
     "@kubohiroya/turbowarp-plus-editor-block-guides": "0.1.0",
     "@kubohiroya/turbowarp-plus-editor-test-runtime": "0.3.2",
