@@ -27,7 +27,7 @@ const before = {targets: [{...target, isStage: true, name: 'Stage'}, {...target,
     }}]};
 
 globalThis.mountCommitSelection = async ({locale = 'ja', writable = true, sync = false, displayName,
-    sideHistory = false, pr = false, merged = false, tabs = false} = {}) => {
+    sideHistory = false, pr = false, merged = false, tabs = false, anonymous = false} = {}) => {
     document.head.append(Object.assign(document.createElement('style'), {textContent: style}));
     const storage = await navigator.storage.getDirectory();
     const root = await storage.getDirectoryHandle(crypto.randomUUID(), {create: true});
@@ -53,6 +53,11 @@ globalThis.mountCommitSelection = async ({locale = 'ja', writable = true, sync =
             {path: 'assets/old.svg', bytes: encode(svg('blue'))},
             {path: 'notes.txt', bytes: encode('first\n')}
         ]});
+    if (anonymous) {
+        // A repository without user.name and user.email, as in a new browser folder when no account is chosen.
+        const config = new TextDecoder().decode(await read('.git/config'));
+        await write('.git/config', encode(config.replace(/^\[user\][^[]*/mu, '')));
+    }
     const after = structuredClone(before);
     after.targets[1].x = 12;
     after.targets[1].blocks.move.inputs.STEPS = [1, [4, '20']];
