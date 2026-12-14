@@ -27,7 +27,7 @@ const before = {targets: [{...target, isStage: true, name: 'Stage'}, {...target,
     }}]};
 
 globalThis.mountCommitSelection = async ({locale = 'ja', writable = true, sync = false, displayName,
-    sideHistory = false, pr = false, merged = false, tabs = false, anonymous = false} = {}) => {
+    sideHistory = false, pr = false, merged = false, tabs = false, anonymous = false, hostAuthor} = {}) => {
     document.head.append(Object.assign(document.createElement('style'), {textContent: style}));
     const storage = await navigator.storage.getDirectory();
     const root = await storage.getDirectoryHandle(crypto.randomUUID(), {create: true});
@@ -192,7 +192,7 @@ globalThis.mountCommitSelection = async ({locale = 'ja', writable = true, sync =
             disconnect: async () => {}, refresh: async () => {}
         }} : {},
         ...pr ? {pullRequestPublication: () => publication} : {},
-        ...writable ? {localWrite: {}} : {}
+        ...writable ? {localWrite: hostAuthor ? {author: () => hostAuthor} : {}} : {}
     }});
     await panel.selectRepository(root, root);
     globalThis.clearGitTestRepository = () => panel.clearRepository();
@@ -234,6 +234,12 @@ globalThis.mountCommitSelection = async ({locale = 'ja', writable = true, sync =
         };
     } else panel.open(locale);
     globalThis.refreshCommitSelection = () => panel.refresh();
+    globalThis.readCommitAuthor = async () => {
+        const options = {fs: createMutationFs(root, false).fs, dir: '/', gitdir: '/.git'};
+        const [{commit}] = await git.log({...options, depth: 1});
+        return {author: commit.author.name + ' <' + commit.author.email + '>',
+            configured: await git.getConfig({...options, path: 'user.name'}) ?? null};
+    };
     // Simulate a successful fetch/push observation in the disposable local fixture; no GitHub request is sent.
     globalThis.observeRemoteCommit = async ({oid = initialHead, repository = 'example/commit-selection'} = {}) => {
         await write('.git/refs/remotes/origin/main', encode(oid + '\n'));

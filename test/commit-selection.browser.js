@@ -34,10 +34,12 @@ test('host refresh preserves a commit snackbar until its own dismissal timeout',
 });
 
 test('a commit without an author explains why, and a host refresh right after keeps that explanation', async t => {
-    const {page, panel} = await open(t, {locale: 'ja', anonymous: true});
+    // The host offers an author, but an empty one: the form does not ask, and the commit fails on the missing author.
+    const {page, panel} = await open(t, {locale: 'ja', anonymous: true, hostAuthor: {name: '', email: ''}});
     await panel.getByRole('list', {name: 'ローカル Git の表示'}).getByRole('button', {name: 'コミット', exact: true}).click();
     await panel.locator('[data-git-element="code"]').locator('..').getByRole('checkbox').check();
     await panel.getByLabel('コミットメッセージ').fill('作者なし');
+    await expect(panel.getByRole('group', {name: 'コミットの作者'})).toHaveCount(0);
     await panel.getByRole('button', {name: 'コミットの実行', exact: true}).click();
     const alert = panel.getByRole('alert').filter({hasText: 'コミットの作者の名前とメールが決まっていません'});
     await expect(alert).toBeVisible();
@@ -46,6 +48,30 @@ test('a commit without an author explains why, and a host refresh right after ke
     await page.evaluate(() => refreshCommitSelection());
     await expect(alert).toBeVisible();
     await expect(panel.getByLabel('コミットメッセージ')).toHaveValue('作者なし');
+});
+
+test('without an author in Git settings, the commit form asks for one, records it and keeps it in this browser only', async t => {
+    const {page, panel} = await open(t, {locale: 'ja', anonymous: true});
+    await panel.getByRole('list', {name: 'ローカル Git の表示'}).getByRole('button', {name: 'コミット', exact: true}).click();
+    await panel.locator('[data-git-element="code"]').locator('..').getByRole('checkbox').check();
+    await panel.getByLabel('コミットメッセージ').fill('作者を入れて記録');
+    const author = panel.getByRole('group', {name: 'コミットの作者'});
+    await expect(author).toContainText('Git の設定は変えません');
+    const run = panel.getByRole('button', {name: 'コミットの実行', exact: true});
+    await expect(run).toBeDisabled();
+    await author.getByLabel('名前').fill('Neko');
+    await author.getByLabel('メール').fill('not-an-email');
+    await expect(author.getByLabel('メール')).toHaveAttribute('aria-invalid', 'true');
+    await expect(run).toBeDisabled();
+    await author.getByLabel('メール').fill('neko@example.invalid');
+    await expect(run).toBeEnabled();
+    await run.click();
+    await expect(panel.locator('[data-git-snackbar]').getByRole('status')).toHaveText('コミット「作者を入れて記録」を履歴に追加しました。');
+    // The typed author is on the commit; the repository's Git settings stay without one.
+    assert.deepEqual(await page.evaluate(() => readCommitAuthor()),
+        {author: 'Neko <neko@example.invalid>', configured: null});
+    assert.equal(await page.evaluate(() => localStorage.getItem('twgit-commit-author')),
+        JSON.stringify({name: 'Neko', email: 'neko@example.invalid'}));
 });
 
 test('timeline zoom stays at the chart bottom right beside remote counts without repeated captions', async t => {
