@@ -84,6 +84,24 @@ export {changeMarks} from './change-marks.js';
 export type {ChangeMark, FileStatus} from './change-marks.js';
 export type {ProjectRestorePlan} from './project-version.js';
 export type {GitAuthor, LocalOperation} from './local-operations.js';
+
+// The author a person typed in the commit form, kept in this browser only. Git's own settings stay unchanged.
+const authorStorageKey = 'twgit-commit-author';
+function readSavedAuthor(): GitAuthor {
+    try {
+        const saved = JSON.parse(globalThis.localStorage?.getItem(authorStorageKey) ?? 'null');
+        if (saved && typeof saved.name === 'string' && typeof saved.email === 'string') return {name: saved.name, email: saved.email};
+    } catch {}
+    return {name: '', email: ''};
+}
+function saveAuthor(author: GitAuthor) {
+    try {globalThis.localStorage?.setItem(authorStorageKey, JSON.stringify({name: author.name, email: author.email}));} catch {}
+}
+/** The same rule the commit applies to an author it is given. */
+export const isValidAuthor = (author: GitAuthor) => {
+    const name = author.name.trim(), email = author.email.trim();
+    return !!name && !/[\r\n<>\u0000]/u.test(name + email) && /^[^\s@]+@[^\s@]+$/u.test(email);
+};
 export {pullRequestBranch} from './local-operations.js';
 export {inspectPublicationRepository, pushPublicationCommit} from './publish-ref.js';
 export type {PullRequestPublication} from './publication-ui-port.js';
@@ -855,6 +873,18 @@ function GitPanel({vm, document, host, controller, views}: {
             reviewGranted: () => settings.getView().review === true, writeGranted: () => settings.getView().write === true} : undefined;
     }, [host]);
     const [message, setMessage] = useState('');
+    // undefined while unknown, null when this repository's Git settings name no author.
+    const [configuredAuthor, setConfiguredAuthor] = useState<GitAuthor | null | undefined>(undefined);
+    const [authorDraft, setAuthorDraft] = useState<GitAuthor>(readSavedAuthor);
+    useEffect(() => {
+        const repository = state.repository;
+        if (!repository?.readConfiguredAuthor) {setConfiguredAuthor(undefined); return;}
+        let live = true;
+        repository.readConfiguredAuthor().then(author => {if (live) setConfiguredAuthor(author);},
+            () => {if (live) setConfiguredAuthor(undefined);});
+        return () => {live = false;};
+    // Plus Editor never writes Git settings, so the author is read once for each repository, not after every commit.
+    }, [state.repository]);
     const [recentCommit, setRecentCommit] = useState<{repository: Repository; oid: string} | null>(null);
     const [commitSelection, setCommitSelection] = useState<{
         repository: Repository; branch: string; head: string | null; scope: string; paths: ReadonlySet<string>;
@@ -1172,6 +1202,8 @@ function GitPanel({vm, document, host, controller, views}: {
     const branching = !!host.localWrite && !!snapshot;
     const canRecord = !!host.localWrite && !!snapshot?.branch;
     const writable = canRecord && !commitView;
+    // Without an author from the host or from the repository's Git settings, the commit form asks for one.
+    const needsAuthor = writable && configuredAuthor === null && !host.localWrite?.author?.();
     const filesToSave = [...unsaved].sort();
     const publication = host.pullRequestPublication?.();
     const selectedPaths = commitSelection && commitSelection.repository === state.repository &&
@@ -1534,14 +1566,26 @@ function GitPanel({vm, document, host, controller, views}: {
                 {writable && snapshot?.branch && savedFiles.length > 0 && <footer className="twgit-commit-footer">
                     <form className="twgit-commit" aria-label={labels.nextRecord} onSubmit={event => {
                         event.preventDefault();
-                        if (!filesToCommit.length || !message.trim() || panelBusy) return;
-                        void localOperation({kind: 'commit', message, author: host.localWrite?.author?.(),
+                        if (!filesToCommit.length || !message.trim() || panelBusy || needsAuthor && !isValidAuthor(authorDraft)) return;
+                        const typed = needsAuthor ? {name: authorDraft.name.trim(), email: authorDraft.email.trim()} : undefined;
+                        if (typed) saveAuthor(typed);
+                        void localOperation({kind: 'commit', message, author: host.localWrite?.author?.() ?? typed,
                             selection: {branch: snapshot.branch!, head: snapshot.head, files: filesToCommit}}, labels.committed);
                     }}>
                         <p role="status">{labels.selectedFiles.replace('{count}', String(filesToCommit.length))}</p>
                         <label>{labels.commitLabel}<textarea value={message} rows={3} disabled={panelBusy}
                             onChange={event => setMessage(event.currentTarget.value)}/></label>
-                        <button className="twgit-primary" type="submit" disabled={panelBusy || !filesToCommit.length || !message.trim()}>
+                        {needsAuthor && <fieldset className="twgit-commit-author" disabled={panelBusy}>
+                            <legend>{labels.commitAuthorTitle}</legend>
+                            <p>{labels.commitAuthorHelp}</p>
+                            <label>{labels.commitAuthorName}<input type="text" autoComplete="name" maxLength={256} value={authorDraft.name}
+                                onChange={event => {const name = event.currentTarget.value; setAuthorDraft(author => ({...author, name}));}}/></label>
+                            <label>{labels.commitAuthorEmail}<input type="email" autoComplete="email" maxLength={256} value={authorDraft.email}
+                                aria-invalid={authorDraft.email.trim() !== '' && !isValidAuthor({name: 'x', email: authorDraft.email}) || undefined}
+                                onChange={event => {const email = event.currentTarget.value; setAuthorDraft(author => ({...author, email}));}}/></label>
+                        </fieldset>}
+                        <button className="twgit-primary" type="submit"
+                            disabled={panelBusy || !filesToCommit.length || !message.trim() || needsAuthor && !isValidAuthor(authorDraft)}>
                             {labels.commitButton}</button>
                     </form>
                 </footer>}

@@ -1045,6 +1045,15 @@ export async function openRepository(root: FileSystemDirectoryHandle) {
     return {root, openProject, browse, defaultProject, probe,
         readHead: () => serial(readHead),
         readOrigin: () => serial(() => git.getConfig({...options, path: 'remote.origin.url'})),
+        /** The author this repository's Git settings name, or null when user.name or user.email is missing. */
+        readConfiguredAuthor: () => serial(async () => {
+            const read = async (path: string) => {
+                const value = await git.getConfig({...options, path});
+                return typeof value === 'string' && value.trim() ? value.trim() : undefined;
+            };
+            const name = await read('user.name'), email = await read('user.email');
+            return name && email ? {name, email} : null;
+        }),
         /** Reads only local Git metadata and commit objects, without a fetch or a working-tree scan. */
         readSummary: () => serial(async () => {
             fs.clearReads();

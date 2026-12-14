@@ -269,6 +269,11 @@
 .twgit-commit { display: grid; gap: 6px; margin: 10px 0; padding: 8px; border: 1px solid color-mix(in srgb, CanvasText 18%, Canvas); border-radius: 6px; }
 .twgit-commit label { display: grid; gap: 4px; font-size: 12px; }
 .twgit-commit textarea { font: inherit; resize: vertical; min-height: 3em; }
+.twgit-commit-author { display: grid; gap: 6px; margin: 0; padding: 6px 8px 8px; border: 1px solid color-mix(in srgb, CanvasText 18%, Canvas); border-radius: 6px; }
+.twgit-commit-author legend { padding: 0 4px; font-size: 12px; font-weight: 600; }
+.twgit-commit-author p { font-size: 11px; color: color-mix(in srgb, CanvasText 70%, Canvas); }
+.twgit-commit-author input { font: inherit; min-width: 0; }
+.twgit-commit-author input[aria-invalid="true"] { border-color: #c22; }
 .twgit-diff { padding: 0 16px 16px; min-width: 0; overflow: auto; }
 .twgit-diff .diff { font-size: 12px; }
 .twgit-panel > footer { font-size: 11px; padding: 8px 16px; border-top: 1px solid GrayText; }
