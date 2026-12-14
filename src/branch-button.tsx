@@ -214,6 +214,8 @@ export function BranchButton({state, locale = 'en', ...actions}: BranchButtonPro
     }
     if (!state.tabbed) items.push({id: 'open', label: labels.openPanel, separatorBefore: items.length > 0 && items[items.length - 1].id !== 'create',
         run: () => {close(); actions.open();}});
+    // A repository with no commit yet, shown in a tab, has nothing to list: say so rather than open an empty menu.
+    if (state.repository && !items.length) items.push({id: 'unborn', label: labels.unborn, disabled: true, run: () => {}});
 
     const onMenuKey = (event: React.KeyboardEvent<HTMLElement>) => {
         if (event.key === 'Escape') {
