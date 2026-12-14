@@ -883,7 +883,8 @@ function GitPanel({vm, document, host, controller, views}: {
         repository.readConfiguredAuthor().then(author => {if (live) setConfiguredAuthor(author);},
             () => {if (live) setConfiguredAuthor(undefined);});
         return () => {live = false;};
-    }, [state.repository, state.snapshot?.head]);
+    // Plus Editor never writes Git settings, so the author is read once for each repository, not after every commit.
+    }, [state.repository]);
     const [recentCommit, setRecentCommit] = useState<{repository: Repository; oid: string} | null>(null);
     const [commitSelection, setCommitSelection] = useState<{
         repository: Repository; branch: string; head: string | null; scope: string; paths: ReadonlySet<string>;
