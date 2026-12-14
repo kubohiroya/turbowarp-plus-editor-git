@@ -588,3 +588,14 @@ test('unified account settings replace both legacy connection entry points when 
     await side.getByRole('button',{name:'GitHub に接続…',exact:true}).click();
     assert.deepEqual(await page.evaluate(()=>host.accountSettings),['ja','ja']);assert.equal(await page.getByRole('dialog').count(),0);
 });
+
+test('a repository with no commit yet says so instead of opening an empty menu', async t => {
+    const {page, mount} = await open(t, 'ja');
+    await mount({...repository, branch: 'main', head: null, branches: [], remoteBranches: [], tabbed: true});
+    await page.getByRole('button', {name: /ブランチ: main/}).click();
+    const menu = page.getByRole('menu', {name: 'ブランチ'});
+    await menu.waitFor();
+    const items = menu.locator('[role^="menuitem"]');
+    assert.deepEqual(await items.allTextContents(), ['コミットはまだありません']);
+    assert.equal(await items.first().getAttribute('aria-disabled'), 'true');
+});

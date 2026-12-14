@@ -256,9 +256,9 @@ export function ConnectionSettings({view, settings, locale, readOrigin, projectN
         await settings.restoreDesktop?.(remote, true, true);
     });
     const connected = !!mode && state.status === 'connected';
+    // The action row holds only the step this dialog is for. Disconnecting changes the connection shown in the body,
+    // so its button sits beside that status instead.
     const actions = mode && settings.modes.length > 0 && <PlusDialogActions>
-        <button type="button" disabled={busy || state.status === 'disconnected'} onClick={() => void run(settings.disconnect)}>
-            {labels.disconnect}</button>
         <button type="button" data-dialog-action="confirm" aria-label={labels.connect}
             disabled={locked || !repository || !desktopReady ||
                 (mode === 'desktop' && auth.method === 'git-credential-helper' && !auth.login)} onClick={connect}>
@@ -270,6 +270,8 @@ export function ConnectionSettings({view, settings, locale, readOrigin, projectN
             {settings.modes.length > 0 && <p className="twgit-connection-status" data-git-connection-state="" role="status">
                 <span aria-hidden="true">{connectionStatusIcons[state.status]}</span> {labels[state.status]}
             </p>}
+            {mode && settings.modes.length > 0 && <button type="button" className="twgit-connection-disconnect"
+                disabled={busy || state.status === 'disconnected'} onClick={() => void run(settings.disconnect)}>{labels.disconnect}</button>}
             {!settings.modes.length ? <p>{labels.unavailable}</p> : <>
                 <ConnectionRoute state={state} mode={mode ?? undefined} repository={repository} locale={locale}
                     projectName={projectName} proxyOrigin={sessionMode === mode ? proxyOrigin : undefined}/>

@@ -207,6 +207,9 @@ test('connection dialogs fit their content and remain usable on narrow or short 
         assert.ok(bounds.height <= viewport.height - 32 + 1);
         if (viewport.height > 400) assert.ok(bounds.height < 500, 'content should not stretch to the maximum height');
         await expect(dialog.getByRole('button', {name: '切断', exact: true})).toBeVisible();
+        // The action row holds only the step the dialog is for; Disconnect sits by the status instead.
+        assert.deepEqual(await dialog.locator('.tw-plus-dialog-actions > button').evaluateAll(buttons =>
+            buttons.map(button => button.dataset.dialogAction)), ['confirm']);
         if (process.env.TWGIT_SCREENSHOTS) {
             await mkdir(process.env.TWGIT_SCREENSHOTS, {recursive: true});
             await dialog.screenshot({path: `${process.env.TWGIT_SCREENSHOTS}/connection-${viewport.width}x${viewport.height}.png`});
@@ -241,7 +244,9 @@ test('the visual route shows four nodes, authentication colors, the avatar and r
             .toHaveAttribute('href', 'https://github.com/fixture/project');
         await expect(dialog.locator('input[type="checkbox"]')).toHaveCount(0);
         await expect(dialog.getByRole('button', {name: '接続を確認', exact: true})).toHaveCount(0);
-        await expect(dialog.locator('.tw-plus-dialog-actions button')).toHaveCount(2);
+        // Connect is the only step in the action row; Disconnect sits by the status.
+        await expect(dialog.locator('.tw-plus-dialog-actions button')).toHaveCount(1);
+        await expect(dialog.getByRole('button', {name: '切断', exact: true})).toBeVisible();
         if (state === 'connected') {
             await expect(nodes.first()).toContainText('fixture');
             const avatar = nodes.first().locator('img[data-git-account-avatar]');

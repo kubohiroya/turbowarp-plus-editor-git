@@ -240,6 +240,7 @@
 }
 .twgit-connection-repository svg { flex: none; margin-block-start: 1px; }
 .twgit-connection-visual > .twgit-connection-status { margin: 0 0 8px; font-size: 13px; font-weight: 600; }
+.twgit-connection-visual > .twgit-connection-disconnect { align-self: flex-start; margin: 0 0 12px; }
 .twgit-connection-icon { display: inline-flex; position: relative; flex: none; }
 .twgit-connection-badge {
     position: absolute; right: -3px; top: -2px; width: 7px; height: 7px;
