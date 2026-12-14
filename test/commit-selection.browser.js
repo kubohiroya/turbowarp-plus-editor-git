@@ -33,6 +33,21 @@ test('host refresh preserves a commit snackbar until its own dismissal timeout',
     await page.clock.runFor(1100); await expect(snack).toHaveCount(0);
 });
 
+test('a commit without an author explains why, and a host refresh right after keeps that explanation', async t => {
+    const {page, panel} = await open(t, {locale: 'ja', anonymous: true});
+    await panel.getByRole('list', {name: 'ローカル Git の表示'}).getByRole('button', {name: 'コミット', exact: true}).click();
+    await panel.locator('[data-git-element="code"]').locator('..').getByRole('checkbox').check();
+    await panel.getByLabel('コミットメッセージ').fill('作者なし');
+    await panel.getByRole('button', {name: 'コミットの実行', exact: true}).click();
+    const alert = panel.getByRole('alert').filter({hasText: 'コミットの作者の名前とメールが決まっていません'});
+    await expect(alert).toBeVisible();
+    await expect(alert).toContainText('コミットに使うアカウント');
+    // A host refresh, such as the one a save or a file watcher queues during the commit, must not hide why it failed.
+    await page.evaluate(() => refreshCommitSelection());
+    await expect(alert).toBeVisible();
+    await expect(panel.getByLabel('コミットメッセージ')).toHaveValue('作者なし');
+});
+
 test('timeline zoom stays at the chart bottom right beside remote counts without repeated captions', async t => {
     const {page, panel} = await open(t, {locale: 'ja', sync: true, displayName: 'タイムライン配置の検証作品'});
     await page.evaluate(() => configureSendPreview({kind: 'same', connected: false}));

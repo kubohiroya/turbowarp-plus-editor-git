@@ -460,7 +460,10 @@ function GitPanel({vm, document, host, controller, views}: {
         // An automatic refresh keeps the current error and notice, such as an uncertain push result. It also
         // leaves the controls enabled: an operation clicked meanwhile waits for it above, whereas a button
         // that turned disabled under the pointer would swallow the click.
-        if (!automatic) setState(previous => ({...previous, busy: true, error: null, notice: keepNotice ? previous.notice : undefined}));
+        // A host-triggered read (keepNotice) runs right after the operation it follows, so it keeps that operation's
+        // error as well as its notice: clearing it here would hide why the operation did nothing.
+        if (!automatic) setState(previous => ({...previous, busy: true, error: keepNotice ? previous.error : null,
+            notice: keepNotice ? previous.notice : undefined}));
         try {
             const update = await operation();
             if (epoch.current === ticket) {
