@@ -289,6 +289,28 @@ AIエージェントは読み取り専用MCPの `merge_plan_get_generation` と 
 
 `readOriginUrl(root)` は、パネルが接続に使う、Git の設定にあるままの origin を読みます。続いて `writeOriginUrl(root, {from, to})` が、Git の変更のロックの中で、今の origin がまだ `from` のときだけ `remote.origin.url` を書き換えます。パネルが `.git/config` に書くのはこれだけで、ほかのキーはそのまま残します。ホストは auth パッケージの `renameRemote(from, to)` で接続を移すので、ログインはやり直しません。
 
+## リリースのダイアログ
+
+`GitFileMenu` は、ファイルメニューに **リリース…** を足します。選んでいるリポジトリについて、3つの項目を持つダイアログを開きます。下の書き出しボタンを出すには、`GitFileMenu` に `exportProject` を渡します。
+
+- **npm パッケージを公開** は、`npm publish --dry-run` と `npm publish` を示し、それぞれをコピーするボタンを持ちます。Editor はこれを実行しません。認証済みの端末で、パッケージのディレクトリから実行します。
+- **GitHub にリビジョンタグを作成** は、今のコミット（先頭 12 文字を表示）にタグを付けて GitHub に送ります。タグ名は英数字で始まり、英数字・`.`・`-`・`_` を使えます（100 文字まで。`..`、末尾の `.` と `.lock` は不可）。例は `v1.0.0`。送るには push を許可した GitHub 接続が要り、先に確認を求めます。別のコミットに使われているタグ名は断ります。push の許可がないときは、代わりに同じ内容の `git push origin <コミット>:refs/tags/<タグ>` を示します。**GitHub Releases を開く** でリポジトリのリリースのページを開きます。
+- **GitHub Pages に HTML を公開** は、**Packager で HTML を書き出す** で作った HTML などの1ファイルを、Pages の公開元に `index.html` として送ります。**公開先のブランチを取得** でブランチを読み、ブランチ、フォルダ（`/` か `/docs`）、HTML ファイル（`.html` か `.htm`、31 MB まで）を選びます。**HTML を GitHub に送る** は、確認のあと、そのリポジトリの Git の作者（`user.name` と `user.email`）でコミットして送ります。その間にブランチが動いていたら何も送らないので、ブランチを取り直します。**Pages の公開設定を開く** でリポジトリの Pages の設定を開きます。push の許可がないときは、**GitHub でファイルを追加** でリポジトリを開きます。
+
+## 履歴の検索と拡大
+
+`renderHistoryView(createElement, {vm, locale, query})` は、任意の `query` を受け取ります。すでに読み込んだコミットの、メッセージ・全文のメッセージ・作者・コミット ID・付いているブランチやタグの名前を、大文字小文字を区別せずに照合し、一致したものをグラフなしの一覧で示します。読み込んだコミットに一致がないときはそう伝え、**さらに表示** で検索を続けられます。`historySearchLabel(locale)` は、ホストが履歴の上に置く検索欄の文言（「コミットを検索」）です。
+
+`renderHistoryView` が描く表示には拡大・縮小のボタン（**−**・**＋**、50〜300%）があり、見ているコミットは動かしません。パネルでは、**保存** 以外のすべての画面の上に、コミットのタイムラインを出します。コミットを等間隔に並べて日付を添え、**作業中の変更へ戻る**・**以前のコミットを表示** があり、同じボタンか Ctrl+ホイール、ピンチで拡大・縮小できます。各コミットには、取得済みの `origin/*` と比べて **push済み**・**未push**・**未確認** の印と、最後に確かめた時刻を付け、記録したばかりのコミットには **新規** も付けます。タイムラインの下の仕切りで、編集領域との大きさを変えられます。ドラッグか矢印キーで動かし、ダブルクリックで既定（3分の1）に戻ります。
+
+## フォルダのツリーから作業ツリーを追う
+
+`followChangeMarks` のほかに、ホストは `vm` に結び付いたパネルのリポジトリを、パネルを開かなくても、フォルダのツリー向けに追えます。どれも、止める関数を返します。
+
+- `followFileStatuses(vm, directory, listener)` は、`directory` からの相対パスごとの `{change?, staged?, revision?}` の対応を `listener` に渡します。`change` は `added`・`modified`・`deleted`・`untracked`、`staged` は変更が index に入っているとき `true`、変更のないファイルには `revision` が付き、`committed`、`pushed`（上流のブランチと同じ内容）、`merged`（GitHub でマージされたプルリクエストと同じ内容。確認は2分に1回まで）のいずれかです。リポジトリが選ばれていないとき、`directory` がその外にあるときは、空の対応を渡します。
+- `followExplorerGit(vm, directory, listener)` は、`directory` が選択中のリポジトリのもので、そのリポジトリが書き込めてブランチ上にあるあいだ、`{change(kind, entry, isCurrent), refresh()}` を、そうでないときは何も渡さずに `listener` を呼びます。`change('stage' | 'unstage', {path, kind: 'file' | 'directory'}, isCurrent)` は、そのエントリ（ファイル、またはフォルダの下のすべての変更）を次の記録に加え、または外して、結果を返します。`isCurrent()` が `false` になったあとは何もしません。
+- `readProjectHeadFile(vm, directory, path, limit)` は、`directory` のファイルを、最新のローカルコミットにあるとおりに `{head, branch, bytes}` で読みます。ファイルがコミットにないとき、ブランチにコミットがまだないときは `bytes` が `null` です。`limit` バイトより大きいファイルは `GitPanelError('large')` を投げます。リポジトリがなければ `null` を返し、パネルが選んでいない、`directory` 自身がリポジトリの場合も読みます。
+
 ## 公開
 
 npm への公開は `.github/workflows/release.yml` が行う。`package.json` の版と同じ `v<版>` のタグを

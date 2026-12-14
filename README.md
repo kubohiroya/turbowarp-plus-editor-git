@@ -136,6 +136,28 @@ Each kind of file merges as follows.
 
 `readOriginUrl(root)` reads the origin as Git config holds it, the value the panel connects with. `writeOriginUrl(root, {from, to})` then rewrites `remote.origin.url`, under the Git mutation lock, only when the current origin is still `from`. It is the panel's only write to `.git/config`; every other key is kept. The host moves the connection with the auth package's `renameRemote(from, to)`, so no new login is needed.
 
+## Releases dialog
+
+`GitFileMenu` adds **Releases…** to the File menu. It opens a dialog with three sections for the selected repository. Pass `exportProject` to `GitFileMenu` to offer the export button below.
+
+- **Publish an npm package** shows `npm publish --dry-run` and `npm publish`, with buttons that copy each command. The Editor does not run them; run them from an authenticated terminal in the package directory.
+- **Create a GitHub revision tag** tags the current commit (its first 12 characters are shown) and sends the tag to GitHub. A tag name starts with a letter or digit and uses letters, digits, `.`, `-` and `_` (up to 100 characters; no `..`, no trailing `.` or `.lock`), such as `v1.0.0`. Sending needs a GitHub connection that allows push, and asks to confirm first. A tag name that already points to another commit is refused. Without push permission the dialog shows the equivalent `git push origin <commit>:refs/tags/<tag>` command instead. **Open GitHub Releases** opens the repository's releases page.
+- **Publish HTML to GitHub Pages** sends one HTML file, such as the one **Export HTML with Packager** makes, as `index.html` to a Pages source. **Load publishing branches** reads the branches; choose one, the folder (`/` or `/docs`) and an HTML file (`.html` or `.htm`, up to 31 MB). **Send HTML to GitHub** asks to confirm and commits it with the repository's Git author (`user.name` and `user.email` must be set). If the branch moved in the meantime, nothing is sent: load the branches again. **Open Pages publishing settings** opens the repository's Pages settings; without push permission, **Add files on GitHub** opens the repository instead.
+
+## Searching and zooming the history
+
+`renderHistoryView(createElement, {vm, locale, query})` takes an optional `query`. It matches the commits already read, case-insensitively, against the message, the full message, the author, the commit ID and the names of the branches and tags on it, and lists the matches in a flat list without the graph. When none of the commits read matches, it says so and offers **Show more** to keep searching. `historySearchLabel(locale)` is the text for the search box the host puts above the view ("Search commits").
+
+The view drawn by `renderHistoryView` has a zoom control (**−** and **＋**, 50% to 300%) that keeps the commit in view in place. In the panel, every view except **Save** has a commit timeline above its content: commits at equal intervals with their dates, **Back to working changes**, **Show earlier commits**, and zoom by the same buttons, Ctrl+wheel or a pinch. Each commit is marked **Pushed**, **Not pushed** or **Unknown** by comparing it with the fetched `origin/*` refs, with the time of the last check; the commit just recorded also shows **New**. A splitter below the timeline resizes it against the editing area: drag it, press the arrow keys, or double-click to restore the default (one third).
+
+## Following the working tree from a folder explorer
+
+Besides `followChangeMarks`, a host can follow the repository of the panel mounted for `vm` for a folder explorer, without the panel being open. Each returns the function that stops it.
+
+- `followFileStatuses(vm, directory, listener)` calls `listener` with a map from path (relative to `directory`) to `{change?, staged?, revision?}`. `change` is `added`, `modified`, `deleted` or `untracked`; `staged` is `true` when the index holds the change; a file without changes gets `revision`: `committed`, `pushed` (the same content as the upstream branch) or `merged` (the same content as a merged pull request on GitHub, checked at most every two minutes). The map is empty while no repository is chosen or `directory` is outside it.
+- `followExplorerGit(vm, directory, listener)` calls `listener` with `{change(kind, entry, isCurrent), refresh()}` while `directory` belongs to the selected repository, which is writable and on a branch, and with nothing otherwise. `change('stage' | 'unstage', {path, kind: 'file' | 'directory'}, isCurrent)` adds the entry (a file, or every change under a directory) to the next record or removes it from there, and resolves with the result; it does nothing once `isCurrent()` returns `false`.
+- `readProjectHeadFile(vm, directory, path, limit)` reads a file of `directory` as the latest local commit has it, as `{head, branch, bytes}`. `bytes` is `null` when the file is not in the commit or the branch has no commit yet. A file larger than `limit` bytes throws `GitPanelError('large')`. It resolves with `null` when there is no repository, and also reads a repository at `directory` itself that the panel has not chosen.
+
 ## Release
 
 `.github/workflows/release.yml` publishes to npm. Push a `v<version>` tag that names the
