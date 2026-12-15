@@ -3,7 +3,7 @@
 // and refusing to commit a generation with broken references.
 import assert from 'node:assert/strict';
 import {existsSync, readFileSync} from 'node:fs';
-import {rm} from 'node:fs/promises';
+import {rm, writeFile} from 'node:fs/promises';
 import {registerHooks} from 'node:module';
 import path from 'node:path';
 import {test} from 'node:test';
@@ -37,7 +37,7 @@ registerHooks({
         return {format: 'module', source: outputText, shortCircuit: true};
     }
 });
-const {createMergePlan, saveMergePlanProject} = await import('../src/merge-plan.ts');
+const {createMergePlan, saveMergePlanProject, reviseMergePlan, mergePlanConflictResolved} = await import('../src/merge-plan.ts');
 const {mergePlaytestRequest, observePlaytest, resumeScriptEdit} = await import('../src/merge-playtest.ts');
 const {formatProjectSource, parseSourceProject} = await import('../src/project-source-merge.ts');
 
@@ -202,4 +202,26 @@ test('a generation whose saved project has a broken reference is not committed',
     await assert.rejects(repository.localOperation({kind: 'finalizeMergePlan', plan: saved.plan, files: saved.files,
         message: 'Merge a broken generation', validate: validateSourceFiles}, () => {}), {code: 'mergeCommitInvalid'});
     assert.deepEqual(await fixture.snapshot(), before);
+});
+
+test('keeps the destination\'s Editor state without listing its conflict, also in later generations', async t => {
+    const fixture = await mergePlanFixture(t);
+    const state = path.join(fixture.project, '.tw-plus/workspace.json');
+    await writeFile(state, '{"layout": "main"}\n');
+    const head = fixture.commit('Main layout');
+    fixture.git('switch', '-q', 'incoming');
+    await writeFile(state, '{"layout": "incoming"}\n');
+    const incoming = fixture.commit('Incoming layout');
+    fixture.git('switch', '-q', 'main');
+    const repository = await openRepository(directoryHandle(fixture.root));
+    const {plan, files, seed} = await repository.planMerge(fixture.folder, {branch: 'main', head}, 'refs/heads/incoming');
+    assert.equal(plan.inputs.incoming.oid, incoming);
+    assert.ok(seed!.conflicts.some(({path}) => path === '.tw-plus/workspace.json'), 'the layouts do conflict');
+    assert.ok(!plan.conflicts.some(({path}) => path === '.tw-plus/workspace.json'));
+    const layout = (files: MergePlanFiles) => JSON.parse(new TextDecoder().decode(files.get('.tw-plus/workspace.json')!)).layout;
+    assert.equal(layout(files), 'main');
+    const choices = Object.fromEntries(plan.conflicts.map(({id}) => [id, 'incoming' as const]));
+    const next = await reviseMergePlan(plan, seed!, choices);
+    assert.equal(layout(next.files), 'main');
+    assert.ok(plan.conflicts.every(({id}) => mergePlanConflictResolved(next.plan, id)));
 });

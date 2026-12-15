@@ -10,6 +10,15 @@
 .twgit-panel button:disabled { opacity: .5; cursor: default; }
 .twgit-panel button:focus-visible, .twgit-panel summary:focus-visible { outline: 2px solid Highlight; outline-offset: 2px; }
 .twgit-panel button[aria-pressed="true"] { color: HighlightText; background: Highlight; }
+/* The merge plan and the screens it opens are dialogs outside the panel: their own buttons look like the panel's. */
+:is(.twgit-merge-plan-dialog, .twgit-conflict-comparison, .twgit-version-preview) .tw-plus-dialog__body button {
+    color: inherit; background: Canvas; border: 1px solid GrayText; border-radius: 4px; padding: 4px 8px; cursor: pointer;
+    font: inherit; text-align: start;
+}
+:is(.twgit-merge-plan-dialog, .twgit-conflict-comparison, .twgit-version-preview) .tw-plus-dialog__body button:disabled { opacity: .5; cursor: default; }
+:is(.twgit-merge-plan-dialog, .twgit-conflict-comparison, .twgit-version-preview) .tw-plus-dialog__body button[aria-pressed="true"] {
+    color: HighlightText; background: Highlight;
+}
 .twgit-context { display: flex; gap: 8px 20px; flex-wrap: wrap; padding: 8px 16px; }
 .twgit-context { align-items: center; }
 .twgit-context-item { display: inline-flex; align-items: center; gap: 5px; min-width: 0; }
@@ -499,6 +508,7 @@
     overflow: auto;
     overflow-wrap: anywhere;
 }
+.twgit-merge-content-id { overflow-wrap: anywhere; font-size: 0.85em; }
 .twgit-merge-plan-create, .twgit-merge-plan-actions {
     display: flex;
     flex-wrap: wrap;
@@ -684,3 +694,7 @@
     to { box-shadow: 0 0 0 12px #16853b00; transform: scale(1); } }
 @media (prefers-reduced-motion: reduce) { .twgit-timeline-point[data-new-commit] .twgit-timeline-dot { animation: none; } }
 .twgit-version-preview-tools { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0 0; }
+
+.twgit-conflict-sides { display: flex; flex-wrap: wrap; gap: 4px; }
+.twgit-version-preview-fit { width: 100%; height: min(630px, 70vh); overflow: hidden; }
+.twgit-version-preview-fit > iframe { transform-origin: 0 0; }

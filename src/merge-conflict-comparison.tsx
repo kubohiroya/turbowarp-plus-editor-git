@@ -13,10 +13,10 @@ import type {ProjectBlockRenderer} from './scratch-block-diff-renderer.js';
 const sides = ['current', 'incoming', 'base'] as const;
 const decode = new TextDecoder('utf-8', {fatal: true});
 const messages = (locale: string) => locale.startsWith('ja') ? {
-    compare: '比較元を開く', close: '閉じる', current: '取り込み先', incoming: '取り込み元', base: '共通の元',
+    compare: '比較元を開く', title: '競合箇所を比べる', close: '閉じる', current: '取り込み先', incoming: '取り込み元', base: '共通の元',
     absent: 'この版には競合箇所がありません。', loading: 'コードを描画中…', unavailable: '比較元を表示できません。'
 } : {
-    compare: 'Open comparison sources', close: 'Close', current: 'Current', incoming: 'Incoming', base: 'Common base',
+    compare: 'Open comparison sources', title: 'Compare the conflict', close: 'Close', current: 'Current', incoming: 'Incoming', base: 'Common base',
     absent: 'The conflict location does not exist in this version.', loading: 'Rendering code…',
     unavailable: 'This comparison source could not be displayed.'
 };
@@ -29,7 +29,7 @@ export function openMergeConflictComparison(document: Document, locale: string, 
     const conflict = seed.conflicts.find(item => item.id === conflictId);
     if (!conflict) return;
     const previousFocus = document.activeElement;
-    const frame = createPlusDialog(document, {title: text.compare, closeLabel: text.close, size: 'large',
+    const frame = createPlusDialog(document, {title: text.title, closeLabel: text.close, size: 'large',
         className: 'twgit-conflict-comparison'});
     render(<Comparison plan={plan} seed={seed} conflict={conflict} text={text} renderBlock={renderBlock} point={point}/>, frame.body);
     frame.dialog.addEventListener('close', () => {
@@ -51,7 +51,7 @@ function Comparison({plan, seed, conflict, text, renderBlock, point}: {
     return <>
         <p>{mergePlanPathLabel(conflict.path)}{conflict.type === 'project' && conflict.conflict.location.target &&
             ` · ${conflict.conflict.location.target}`}</p>
-        <div>
+        <div className="twgit-conflict-sides">
             {sides.map(key => <button key={key} type="button" aria-pressed={side === key}
                 onClick={() => select(key)}>{text[key]}</button>)}
         </div>

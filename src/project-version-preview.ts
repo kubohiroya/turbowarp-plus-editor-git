@@ -79,13 +79,68 @@ export interface ProjectVersionPlaytest extends MergePlaytestRequest {
     importRevision?(): void;
 }
 
+/** The narrowest layout of the editor page: below it, the stage and the sprite pane are cut off. */
+const editorMinWidth = 1024;
+
+/**
+ * Puts the editor page in a box that keeps the dialog's width. When the box is narrower than the editor's own minimum,
+ * the page is laid out at that minimum and scaled down to fit, so nothing is cut off.
+ */
+function fitEditorFrame(document: Document, frame: HTMLIFrameElement) {
+    const box = document.createElement('div');
+    box.className = 'twgit-version-preview-fit';
+    box.append(frame);
+    const view = document.defaultView;
+    if (!view?.ResizeObserver) return box;
+    const fit = () => {
+        const width = box.clientWidth;
+        const height = box.clientHeight;
+        if (!width || !height) return;
+        const scale = Math.min(1, width / editorMinWidth);
+        frame.style.width = `${width / scale}px`;
+        frame.style.height = `${height / scale}px`;
+        frame.style.transform = scale < 1 ? `scale(${scale})` : '';
+    };
+    new view.ResizeObserver(fit).observe(box);
+    return box;
+}
+
+/**
+ * The player page keeps the stage at its own size at the left, and leaves the rest of a wide frame empty. Once the
+ * stage is drawn, the frame takes the stage's size and is centered, so the dialog shows no empty area beside it.
+ */
+function fitPlayerFrame(frame: HTMLIFrameElement) {
+    frame.addEventListener('load', () => {
+        let tries = 0;
+        const measure = () => {
+            let canvas: Element | null | undefined;
+            try {
+                canvas = frame.contentDocument?.querySelector('canvas');
+            } catch {
+                return;
+            }
+            const box = canvas?.getBoundingClientRect();
+            if (!box?.width || !box.height) {
+                if (++tries < 120) frame.contentWindow?.requestAnimationFrame(measure);
+                return;
+            }
+            frame.style.width = `${Math.ceil(box.right + box.left)}px`;
+            frame.style.height = `${Math.ceil(box.bottom + box.left)}px`;
+            frame.style.maxWidth = '100%';
+            frame.style.marginInline = 'auto';
+        };
+        measure();
+    }, {once: true});
+}
+
 export function openProjectVersionPreview(document: Document, oid: string, archive: ArrayBuffer, locale: string,
     {page, params = {}, title, playtest, observe}: ProjectVersionPreviewOptions) {
     const text = projectVersionPreviewMessages(locale);
     const heading = title ?? `${text.title} · ${oid.slice(0, 12)}`;
     // Saving a generation keeps the dialog open, so the result is not lost.
     const lock = {saving: false};
-    const plus = createPlusDialog(document, {title: heading, closeLabel: text.close, size: 'large',
+    // An observed playtest shows the whole editor, which needs the width of the block editor's own dialog.
+    const plus = createPlusDialog(document, {title: heading, closeLabel: text.close, size: observe ? 'full' : 'large',
         className: 'twgit-version-preview', onRequestClose: () => {if (!lock.saving) plus.close();}});
     const preview = plus.dialog;
     const frame = document.createElement('iframe');
@@ -112,7 +167,11 @@ export function openProjectVersionPreview(document: Document, oid: string, archi
             list.append(item);
         }
         plus.body.append(summary, list);
-    } else plus.body.append(frame);
+    } else if (observe) plus.body.append(fitEditorFrame(document, frame));
+    else {
+        plus.body.append(frame);
+        fitPlayerFrame(frame);
+    }
     const save = playtest?.saveGeneration && playtest.conflicts.length && !playtest.blocking.length ?
         connectPlaytestSave(preview, plus.body, frame, origin, lock, locale, playtest, playtest.saveGeneration) : undefined;
     const record = playtest?.record && observe && !playtest.blocking.length ?

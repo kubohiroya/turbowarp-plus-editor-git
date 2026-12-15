@@ -105,13 +105,21 @@ function materialize(plan: Omit<MergePlan, 'contentId' | 'problems'>, seed: Merg
     return snapshot(plan, files, problems);
 }
 
+/**
+ * The Editor's own state (layout and open panes), saved with every commit. Both sides almost always change it, and the
+ * person merging cannot judge it: the plan keeps the destination's and does not list its conflicts.
+ */
+const editorStatePath = '.tw-plus/workspace.json';
+
 export async function createMergePlan(folder: string, inputs: MergePlanInputs, versions: ReadonlyMap<string, FileVersions>,
     repositoryComplete = false) {
     const seed = mergeProjectFolder(versions);
     const id = crypto.randomUUID();
+    const editorState = (conflict: FolderConflict) => conflict.path === editorStatePath;
     const built = await materialize({
         id, planId: id, previousId: null, copiedFrom: null, seedId: id,
-        createdAt: Date.now(), folder, inputs, conflicts: seed.conflicts.map(summarize), choices: {}, repositoryComplete
+        createdAt: Date.now(), folder, inputs, conflicts: seed.conflicts.filter(conflict => !editorState(conflict)).map(summarize),
+        choices: Object.fromEntries(seed.conflicts.filter(editorState).map(({id}) => [id, 'current' as const])), repositoryComplete
     }, seed);
     return {...built, seed};
 }
@@ -135,10 +143,15 @@ export function saveImportedMergePlan(plan: MergePlan, files: MergePlanFiles, re
 }
 
 export function reviseMergePlan(plan: MergePlan, seed: MergePlanSeed, choices: MergePlanChoices, edited?: MergePlanFiles) {
-    const specific = Object.fromEntries(plan.conflicts.flatMap(({id}) => {
-        const side = choices[id];
-        return side === 'base' || side === 'current' || side === 'incoming' ? [[id, side]] : [];
-    }));
+    const listed = new Set(plan.conflicts.map(({id}) => id));
+    const specific = Object.fromEntries([
+        // Choices the plan made itself (the Editor's state) are not listed and stay as they are.
+        ...Object.entries(plan.choices).filter(([id]) => !listed.has(id)),
+        ...plan.conflicts.flatMap(({id}) => {
+            const side = choices[id];
+            return side === 'base' || side === 'current' || side === 'incoming' ? [[id, side]] : [];
+        })
+    ]);
     const importedResolutions = plan.importedResolutions?.filter(id => !Object.hasOwn(specific, id));
     const playtestResolutions = plan.playtestResolutions?.filter(id => !Object.hasOwn(specific, id));
     const playtestPoints = plan.playtestPoints?.filter(id => !Object.hasOwn(specific, id.slice(0, id.lastIndexOf(':'))));
