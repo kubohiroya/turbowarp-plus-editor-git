@@ -448,7 +448,7 @@ test('conflict choices save new generations, which can be reopened and played af
     await generation(1).selectOption({label: 'Generation 1'});
     await first.getByText(/Choose versions for conflicting changes/).click();
     await first.getByRole('button', {name: 'Open comparison sources'}).click();
-    const comparison = page.getByRole('dialog', {name: 'Open comparison sources'});
+    const comparison = page.getByRole('dialog', {name: 'Compare the conflict'});
     await comparison.getByRole('button', {name: 'Incoming', exact: true}).click();
     await expect(comparison.locator('.blocklySvg').getByText('25', {exact: true})).toBeVisible();
     await comparison.getByRole('button', {name: 'Close', exact: true}).click();
@@ -573,7 +573,7 @@ test('pauses before an unresolved command, edits it in place and resumes the sam
     await input.fill('42');
     await input.press('Enter');
     await editor.getByRole('button', {name: 'Open comparison sources'}).click();
-    const comparison = page.getByRole('dialog', {name: 'Open comparison sources'});
+    const comparison = page.getByRole('dialog', {name: 'Compare the conflict'});
     await expect(comparison.locator('.blocklySvg').getByText('35', {exact: true})).toBeVisible();
     await comparison.getByRole('button', {name: 'Common base', exact: true}).click();
     await expect(comparison.locator('.blocklySvg').getByText('10', {exact: true})).toBeVisible();

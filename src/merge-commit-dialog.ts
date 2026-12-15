@@ -14,12 +14,16 @@ export function confirmMergeCommit(document: Document, locale: string, title: st
     const frame = createPlusDialog(document, {title: headingText, closeLabel: dialogWords(locale).close,
         className: 'twgit-change-review'});
     const summary = document.createElement('p');
-    summary.textContent = `${title} · ${plan.folder || '.'}`;
+    // The repository's root folder has no name worth showing.
+    summary.textContent = plan.folder ? `${title} · ${plan.folder}` : title;
     const parents = document.createElement('p');
     const {current, incoming} = plan.inputs;
     parents.textContent = `${incoming.name} @ ${incoming.oid.slice(0, 12)} → ${current.name} @ ${current.oid.slice(0, 12)}`;
     const content = document.createElement('p');
-    content.textContent = (ja ? '内容ID ' : 'Content ID ') + plan.contentId;
+    const contentId = document.createElement('code');
+    contentId.className = 'twgit-merge-content-id';
+    contentId.textContent = plan.contentId;
+    content.append(ja ? '内容ID ' : 'Content ID ', contentId);
     const list = document.createElement('ul');
     for (const {relative, before, after} of changes) {
         const row = document.createElement('li');
