@@ -130,11 +130,11 @@
     }
   },
   "devDependencies": {
-    "@kubohiroya/sb3-toolchain": "0.33.4",
-    "@kubohiroya/turbowarp-plus-editor-auth": "0.5.2",
-    "@kubohiroya/turbowarp-plus-editor-block-guides": "0.1.0",
-    "@kubohiroya/turbowarp-plus-editor-test-runtime": "0.3.2",
-    "@kubohiroya/turbowarp-plus-editor-windows": "0.3.0",
+    "@kubohiroya/sb3-toolchain": "^0.35.3",
+    "@kubohiroya/turbowarp-plus-editor-auth": "^0.5.4",
+    "@kubohiroya/turbowarp-plus-editor-block-guides": "^0.1.2",
+    "@kubohiroya/turbowarp-plus-editor-test-runtime": "^0.3.6",
+    "@kubohiroya/turbowarp-plus-editor-windows": "^0.3.3",
     "@playwright/test": "1.65.1",
     "@types/node": "24.19.4",
     "@types/react": "16.14.71",
