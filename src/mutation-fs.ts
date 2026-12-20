@@ -1,4 +1,5 @@
 import {createReadOnlyFs, errorCode, fileError, fileStat, GitPanelError, pathParts, sameBytes} from './filesystem.js';
+import {remoteCheckPath} from './remote-check.js';
 
 type Entry = {kind: 'directory'} | {kind: 'file'; bytes: Uint8Array<ArrayBuffer>; time: number} | null;
 type Change = {path: string; before: Entry; after: Entry};
@@ -193,6 +194,10 @@ export function createMutationFs(root: FileSystemDirectoryHandle, worktree: bool
                     applied.push(change);
                 } catch (error) {
                     const current = await readEntry(createReadOnlyFs(root).promises, change.path);
+                    // Chromium may forbid the optional check timestamp even while allowing Git's refs.
+                    // Skip only a policy denial that left the file untouched. All other failures roll back.
+                    if (change.path === remoteCheckPath && error instanceof DOMException &&
+                        error.name === 'SecurityError' && equal(current, change.before)) continue;
                     if (equal(current, change.after) && !(error instanceof GitPanelError)) applied.push(change);
                     throw error;
                 }

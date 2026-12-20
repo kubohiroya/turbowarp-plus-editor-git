@@ -31,7 +31,9 @@ test('panel operations preserve worktrees on rejected pulls and never retry an u
             bearer: allowWrite ? 'fixture-write' : 'fixture-read', expiresAt: Date.now() + 60000};
     };
     let failPath;
+    let protectedPath;
     const repository = await openRepository(directoryHandle(client, filename => {
+        if (filename === protectedPath) throw new DOMException('Blocked by the browser', 'SecurityError');
         if (filename === failPath) {failPath = undefined; throw new Error('Fixture write failure');}
     }));
     const operate = (action, guard = () => {}) => repository.remoteOperation(action, session, guard);
@@ -72,7 +74,13 @@ test('panel operations preserve worktrees on rejected pulls and never retry an u
     assert.deepEqual(await readFile(checkRecord), lastCheck);
     assert.equal(git(client, 'rev-parse', 'HEAD'), initial);
     assert.deepEqual(await capture(), beforeWriteFailure);
+    protectedPath = join(client, '.git/index');
+    await assert.rejects(operate('pull'), {name: 'SecurityError'});
+    assert.deepEqual(await capture(), beforeWriteFailure);
+    protectedPath = checkRecord;
     await operate('pull');
+    assert.deepEqual(await readFile(checkRecord), lastCheck);
+    protectedPath = undefined;
     assert.equal(git(client, 'rev-parse', 'HEAD'), incoming);
     assert.equal(await readFile(source, 'utf8'), 'incoming\n');
     assert.equal(git(client, 'status', '--porcelain'), '');
