@@ -213,6 +213,14 @@ body.twgit-review-window { margin: 0; padding: 16px; color: CanvasText; backgrou
 .twgit-review-legend [data-legend="part"] { --twgit-change: #b4510a; }
 .twgit-review-legend [data-legend="part"]::before { border-radius: 0; }
 .twgit-review-summary { color: color-mix(in srgb, CanvasText 72%, Canvas); }
+.twgit-review-values { padding: 6px 12px 10px; }
+.twgit-review-values h4 { margin: 0 0 4px; }
+.twgit-review-values dl { display: grid; gap: 6px; margin: 0; }
+.twgit-review-values dt { font-weight: 600; }
+.twgit-review-values dd { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.twgit-review-values del, .twgit-review-values ins { color: inherit; text-decoration: none; }
+.twgit-review-values del { opacity: .75; }
+.twgit-review-values ins { font-weight: 600; }
 .twgit-review-target-status { font-weight: 600; }
 .twgit-review-asset { display: flex; align-items: center; gap: 8px; }
 .twgit-review-asset img { width: 32px; height: 32px; object-fit: contain; }
