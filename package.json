@@ -1,6 +1,6 @@
 {
   "name": "@kubohiroya/turbowarp-plus-editor-git",
-  "version": "0.38.2",
+  "version": "0.38.3",
   "description": "Read-only local Git panel for TurboWarp Plus Editor",
   "type": "module",
   "license": "MPL-2.0",
@@ -130,9 +130,9 @@
     }
   },
   "devDependencies": {
-    "@kubohiroya/sb3-toolchain": "^0.35.3",
+    "@kubohiroya/sb3-toolchain": "^0.39.0",
     "@kubohiroya/turbowarp-plus-editor-auth": "^0.5.4",
-    "@kubohiroya/turbowarp-plus-editor-block-guides": "^0.1.2",
+    "@kubohiroya/turbowarp-plus-editor-block-guides": "^0.2.1",
     "@kubohiroya/turbowarp-plus-editor-test-runtime": "^0.3.6",
     "@kubohiroya/turbowarp-plus-editor-windows": "^0.3.3",
     "@playwright/test": "1.65.1",
