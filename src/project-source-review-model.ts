@@ -1,5 +1,6 @@
 import {compareProjectBlocks, equal, isRecord, targetKey} from './project-source-patch.js';
-import type {BlockChange, BlockSide, ProjectSource, ProjectTarget} from './project-source-patch.js';
+import {kamishibaiCommand} from './review-words.js';
+import type {BlockChange, BlockPart, BlockSide, ProjectSource, ProjectTarget} from './project-source-patch.js';
 import type {ScriptBlockMark} from './scratch-block-diff-renderer.js';
 
 export interface ScriptReviewSide extends BlockSide { marks: ScriptBlockMark[] }
@@ -13,17 +14,22 @@ export type ScriptSummaryItem =
     | {kind: 'hatReplaced'; before: string; after: string}  // hat block opcodes
     | {kind: 'wrapped'; opcode: string}                     // a new C block now holds blocks that existed before
     | {kind: 'branchAdded'; opcode: string}                 // control_if or control_if_else added
-    | {kind: 'valueChanged'; opcode: string; name: string; values?: {before: number; after: number}}
+    // `subject` is the character a Kamishibai block names, such as who says a line.
+    | {kind: 'valueChanged'; opcode: string; name: string; values?: {before: number; after: number}; subject?: string}
     | {kind: 'blocksAdded'; count: number}
     | {kind: 'blocksRemoved'; count: number}
     | {kind: 'reordered'}
     | {kind: 'moved'};
+/** One changed value written in a block, in full: previews shorten long texts. `blockId` keeps equal changes apart. */
+export interface ScriptValueChange {blockId: string; opcode: string; name: string; subject?: string; before: string; after: string}
 export interface ScriptReview {
     id: string;
     before: ScriptReviewSide[];
     after: ScriptReviewSide[];
     kind: ScriptChangeKind;
     summary: ScriptSummaryItem[];
+    /** The written values that changed, in the order the blocks run. */
+    values: ScriptValueChange[];
 }
 export interface TargetReview {
     name: string;
@@ -85,7 +91,8 @@ function groupScripts(before: ProjectTarget | undefined, after: ProjectTarget | 
         for (const root of new Set(roots[version].values())) {
             const key = version + ':' + root;
             const id = groupOf(key);
-            const group = groups.get(id) ?? {id, before: [], after: [], kind: 'updated' as ScriptChangeKind, summary: [] as ScriptSummaryItem[]};
+            const group = groups.get(id) ?? {id, before: [], after: [], kind: 'updated' as ScriptChangeKind, summary: [] as ScriptSummaryItem[],
+                values: [] as ScriptValueChange[]};
             const side: ScriptReviewSide = {target, id: root, marks: []};
             group[version].push(side);
             groups.set(id, group);
@@ -110,6 +117,7 @@ function groupScripts(before: ProjectTarget | undefined, after: ProjectTarget | 
         const group = groups.get(id)!;
         group.kind = scriptKind(group, list);
         group.summary = summarize(group, list, before, after);
+        group.values = changedValues(group, list);
         return group;
     });
 }
@@ -156,6 +164,85 @@ function inputBlock(block: unknown, name: string) {
     if (!isRecord(block) || !isRecord(block.inputs)) return undefined;
     const input = block.inputs[name];
     return Array.isArray(input) && typeof input[1] === 'string' ? input[1] : undefined;
+}
+
+const literalTypes = new Set([4, 5, 6, 7, 8, 9, 10]);
+
+/** The text written in a block's input or menu, or undefined when another block supplies it. */
+function literalText(side: BlockSide | undefined, {kind, name}: BlockPart): string | undefined {
+    const block = blockOf(side);
+    if (!side || !isRecord(block)) return undefined;
+    const text = (value: unknown) => typeof value === 'string' || typeof value === 'number' ? String(value) : undefined;
+    if (kind === 'field') {
+        const field = isRecord(block.fields) ? block.fields[name] : undefined;
+        return Array.isArray(field) ? text(field[0]) : undefined;
+    }
+    const input = isRecord(block.inputs) ? block.inputs[name] : undefined;
+    if (!Array.isArray(input) || input[0] !== 1) return undefined;
+    const value = input[1];
+    if (Array.isArray(value)) return literalTypes.has(value[0]) ? text(value[1]) : undefined;
+    const shadow = typeof value === 'string' ? side.target.blocks[value] : undefined;
+    if (!isRecord(shadow) || shadow.shadow !== true || !isRecord(shadow.fields)) return undefined;
+    const fields = Object.values(shadow.fields);
+    return fields.length === 1 && Array.isArray(fields[0]) ? text(fields[0][0]) : undefined;
+}
+
+/** Who a Kamishibai block is about. Other blocks have no such input. */
+function subjectOf(side: BlockSide | undefined, opcode: string) {
+    if (!kamishibaiCommand(opcode)) return {};
+    const subject = literalText(side, {kind: 'input', name: 'TARGET'});
+    return subject ? {subject} : {};
+}
+
+/** Block IDs of a script in the order they run, each block before the blocks inside it. */
+function blockOrder({target, id}: BlockSide) {
+    const order = new Map<string, number>();
+    const pending = [id];
+    while (pending.length) {
+        const current = pending.pop()!;
+        const block = target.blocks[current];
+        if (order.has(current) || !isRecord(block)) continue;
+        order.set(current, order.size);
+        if (typeof block.next === 'string') pending.push(block.next);
+        const inputs = isRecord(block.inputs) ? Object.values(block.inputs) : [];
+        for (const input of inputs.reverse()) if (Array.isArray(input) && typeof input[1] === 'string') pending.push(input[1]);
+    }
+    return order;
+}
+
+function changedValues(group: ScriptReview, changes: readonly BlockChange[]): ScriptValueChange[] {
+    const orders = group.after.map(blockOrder);
+    const values: (ScriptValueChange & {script: number; order: number})[] = [];
+    for (const change of changes) {
+        if (change.kind !== 'updated') continue;
+        const before = blockOf(change.before), after = blockOf(change.after);
+        const opcode = opcodeOf(after);
+        if (!opcode || opcode !== opcodeOf(before)) continue;
+        const holder = isShadow(after) ? shadowHolder(change) : undefined;
+        for (const part of change.parts) {
+            const a = literalText(change.before, part), b = literalText(change.after, part);
+            if (a === undefined || b === undefined || a === b) continue;
+            const id = holder?.id ?? change.after!.id;
+            const script = orders.findIndex(order => order.has(id));
+            const shown = holder?.opcode ?? opcode;
+            values.push({blockId: id, opcode: shown, name: holder?.name ?? part.name, ...subjectOf({target: change.after!.target, id}, shown),
+                before: a, after: b, script, order: orders[script]?.get(id) ?? Infinity});
+        }
+    }
+    return values.sort((a, b) => a.script - b.script || (a.order === b.order ? 0 : a.order - b.order))
+        .map(({script: _script, order: _order, ...value}) => value);
+}
+
+/** The block and input that show a shadow block, such as the text field of a say block. */
+function shadowHolder(change: BlockChange) {
+    const {target, id} = change.after!;
+    const shadow = target.blocks[id];
+    const holderId = isRecord(shadow) && typeof shadow.parent === 'string' ? shadow.parent : undefined;
+    const holder = holderId === undefined ? undefined : target.blocks[holderId];
+    const opcode = opcodeOf(holder);
+    if (holderId === undefined || !opcode || !isRecord(holder) || !isRecord(holder.inputs)) return undefined;
+    const input = Object.entries(holder.inputs).find(([, value]) => Array.isArray(value) && value[1] === id);
+    return input && {id: holderId, opcode, name: input[0]};
 }
 
 function literalNumber(side: BlockSide | undefined, name: string) {
@@ -240,7 +327,7 @@ function summarize(group: ScriptReview, changes: readonly BlockChange[], before?
                     continue;
                 }
             }
-            add({kind: 'valueChanged', opcode, name: part.name});
+            add({kind: 'valueChanged', opcode, name: part.name, ...subjectOf(change.after ?? change.before, opcode)});
         }
     }
     const count = (kind: 'added' | 'removed') => changes.filter(change => change.kind === kind && !explained.has(change) &&

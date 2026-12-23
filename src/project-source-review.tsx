@@ -11,7 +11,7 @@ import type {ProjectBlockLocator} from './block-diff-location.js';
 import type {LocationStatus} from './block-diff-preview.js';
 import {currentCostume, useAssetImage, useCostumeImage} from './project-assets.js';
 import {assetFileName, projectPropertyLabel} from './project-change-model.js';
-import {hatName, legend, summaryPhrase} from './review-words.js';
+import {hatName, legend, summaryPhrase, valueName} from './review-words.js';
 import {FileIdentity} from './file-presentation.js';
 import type {ProjectAssetLoader, ProjectVersion} from './project-assets.js';
 import {changeReviewDraft, useReviewDraft} from './review-composer.js';
@@ -63,7 +63,7 @@ const ja = {
     related: '関連ファイル', properties: 'コード以外の変更', invalid: 'この作品の差分を読み込めません。',
     flag: '緑の旗が押されたとき', broadcast: 'を受け取ったとき', key: 'キーが押されたとき',
     click: 'このスプライトが押されたとき', script: 'コード', noChanges: '作品に内容の変更はありません。',
-    comparison: '作品の変更', unreadable: '作品データとして読み込めないため、テキストの差分を表示します。',
+    values: '変わった内容', empty: '（空）', comparison: '作品の変更', unreadable: '作品データとして読み込めないため、テキストの差分を表示します。',
     locate: '編集画面で強調', locating: '編集画面でブロックを検索中…', located: '編集画面で強調しました。',
     missingLocation: '編集画面に該当する版またはブロックがありません。'
 };
@@ -81,7 +81,7 @@ const en: typeof ja = {
     related: 'Related file', properties: 'Changes outside the code', invalid: 'This project diff could not be read.',
     flag: 'When green flag clicked', broadcast: 'received', key: 'When key pressed',
     click: 'When this sprite clicked', script: 'Code', noChanges: 'No changes to the project contents.',
-    comparison: 'Project changes', unreadable: 'This file could not be read as project data, so its text diff is shown.',
+    values: 'What changed', empty: '(empty)', comparison: 'Project changes', unreadable: 'This file could not be read as project data, so its text diff is shown.',
     locate: 'Highlight in Plus Editor', locating: 'Finding the block in Plus Editor…', located: 'Highlighted in Plus Editor.',
     missingLocation: 'This version or block is unavailable in the Editor.'
 };
@@ -181,6 +181,15 @@ function ScriptComparison({script, labels, reviewed = false, setReviewed, render
                 </div>)}
             </div>
             {toggle}
+            {script.values.length > 0 && <section className="twgit-review-values" aria-label={labels.values}>
+                <h4>{labels.values}</h4>
+                <dl>{script.values.map(value => <div key={JSON.stringify([value.blockId, value.name])}>
+                    <dt>{valueName(value, locale)}</dt>
+                    <dd><del aria-label={`${labels.before}: ${value.before || labels.empty}`}>{value.before || labels.empty}</del>
+                        <span aria-hidden="true"> → </span>
+                        <ins aria-label={`${labels.after}: ${value.after || labels.empty}`}>{value.after || labels.empty}</ins></dd>
+                </div>)}</dl>
+            </section>}
             {comment && <label className="twgit-review-field twgit-review-comment">{reviewLabelsFor(locale).scriptComment}
                 <textarea rows={3} value={comment.value} onChange={event => comment.set(event.currentTarget.value,
                     `${target?.isStage ? labels.stage : target?.name ?? ''} · ${title} · ${script.id}`)}/></label>}
