@@ -66,6 +66,8 @@ export type {ScratchBlockDiffRendererOptions, ScratchBlocksPort} from './scratch
 export {openRepository, createReadOnlyFs, GitPanelError, pullRequestRef} from './repository.js';
 export {readBrowserRepositoryInfo} from './browser-repository-info.js';
 export {openProjectComparison} from './project-comparison.js';
+export {attachProjectComparisonLink, readProjectComparisonLink, PROJECT_COMPARISON_PARAMETER} from './project-comparison-link.js';
+export type {ProjectComparisonLink, ProjectComparisonLinkPorts, ProjectComparisonZip} from './project-comparison-link.js';
 export {cloneRemoteProject, openRemoteRepositoryDialog, PROJECT_ROOT_FILES, readProjectRemote, writeClonedProject} from './remote-repository-dialog.js';
 export type {
     ClonedProject, CloneFailureReason, CloneRemoteProjectOptions, CloneRemoteProjectResult, RemoteRepositoryDialogOptions
