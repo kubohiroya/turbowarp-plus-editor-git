@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {after, before, test} from 'node:test';
 import {fileURLToPath} from 'node:url';
-import {chromium, expect} from '@playwright/test';
+import {chromium, devices, expect} from '@playwright/test';
 import {serveEditorRuntime} from '@kubohiroya/turbowarp-plus-editor-test-runtime';
 
 const project = steps => JSON.stringify({targets: [
@@ -80,4 +80,43 @@ test('no comparison opens without compare_url, after a failed load, or once disp
         await page.waitForTimeout(200);
         await expect(page.getByRole('dialog')).toHaveCount(0);
     }
+});
+
+test('on a phone the comparison fills the screen of a wider page, and its actions stay within reach', async t => {
+    const {defaultBrowserType, ...phone} = devices['iPhone 13'];
+    const context = await browser.newContext(phone);
+    t.after(() => context.close());
+    const page = await context.newPage();
+    await page.goto(server.url);
+    // The editor lays its page out for at least 1024px, whatever the screen.
+    await page.evaluate(() => {
+        document.querySelector('meta[name=viewport]')?.remove();
+        document.head.append(Object.assign(document.createElement('meta'), {name: 'viewport', content: 'width=device-width,initial-scale=1'}));
+    });
+    await page.addStyleTag({content: 'body { min-width: 1024px; min-height: 900px; }'});
+    await page.evaluate(value => openLink(value), {search, responses: {[old]: project('10'), [current]: project('25')}});
+    await page.evaluate(() => setProjectState('SHOWING_WITH_ID'));
+    const dialog = page.getByRole('dialog', {name: 'Compare Project Versions'});
+    await expect(dialog.locator('.twgit-block-diff-side svg.blocklySvg')).toHaveCount(2);
+    const outside = () => page.evaluate(() => {
+        const view = visualViewport;
+        return [...document.querySelectorAll('dialog, dialog h2, dialog [data-twgit-action]')].filter(element => {
+            const box = element.getBoundingClientRect();
+            return box.left < view.offsetLeft - 1 || box.top < view.offsetTop - 1 ||
+                box.right > view.offsetLeft + view.width + 1 || box.bottom > view.offsetTop + view.height + 1;
+        }).map(element => element.tagName);
+    });
+    await expect.poll(outside).toEqual([]);
+    const body = dialog.locator('.tw-plus-dialog__body');
+    assert.ok(await body.evaluate(element => element.scrollHeight > element.clientHeight), 'The comparison is longer than the screen');
+    assert.ok(await body.evaluate(element => element.scrollWidth <= element.clientWidth), 'The comparison does not scroll sideways');
+    await body.evaluate(element => element.scrollTo(0, element.scrollHeight));
+    assert.deepEqual(await outside(), []);
+    // Touch the screen itself: a locator's tap misses once the page is panned under the visual viewport.
+    const button = await page.evaluate(() => {
+        const box = document.querySelector('dialog [data-twgit-action]').getBoundingClientRect();
+        return {x: box.x + box.width / 2 - visualViewport.offsetLeft, y: box.y + box.height / 2 - visualViewport.offsetTop};
+    });
+    await page.touchscreen.tap(button.x, button.y);
+    await expect(dialog).toHaveCount(0);
 });
