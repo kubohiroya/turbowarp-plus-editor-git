@@ -184,6 +184,18 @@ const choice = await openProjectComparison(document, {
 });
 ```
 
+### Open a comparison from a link
+
+`attachProjectComparisonLink(document, ports)` opens the comparison from the page's own URL. `compare_url` names the version before the change, and `project_url` the version after it, which the Editor opens as usual. Once that project is on screen, the dialog shows the changes between the two.
+
+```text
+editor.html?project_url=<URL-encoded SB3 after the change>&compare_url=<URL-encoded SB3 before the change>
+```
+
+Both URLs must be HTTPS (HTTP only on loopback) without credentials, and their servers must allow the read (CORS). The version before the change is read as data and never loaded into the VM, so its extensions do not run. Blocks are matched by ID: make the changed version by editing and saving the earlier one. A link without `compare_url` behaves as before. When the projects cannot be compared, the dialog says so and the opened project stays usable.
+
+The host passes its query string, its project state and store subscription, the function that reads project URLs, JSZip and `renderBlock`.
+
 ## Sending commits as a pull request
 
 Register the repository ID the user confirmed, the target branch, the commit OIDs, and the contents of the pull request and the issue with `createPullRequestQueue` from `/pull-request-queue`. The fixed commits are pushed with `pushPublicationCommit` to a `tw-plus/pr-…` branch dedicated to the job. Later local edits and commits are treated as separate changes.

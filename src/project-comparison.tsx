@@ -10,6 +10,8 @@ export interface ProjectComparisonSection {
     title: string;
     before: string | null;
     after: string | null;
+    /** Starts with the first changed code open. */
+    expandFirst?: boolean;
 }
 export interface ProjectComparisonAction {
     id: string;
@@ -48,7 +50,8 @@ export function ProjectComparisonDialog({title, description, notes = [], section
             {notes.map(note => <p key={note} role="note">{note}</p>)}
             {sections.map(section => <section key={section.title} aria-label={section.title} data-twgit-comparison="">
                 <h3>{section.title}</h3>
-                <ProjectSourceComparison before={section.before} after={section.after} renderBlock={renderBlock} locale={locale}/>
+                <ProjectSourceComparison before={section.before} after={section.after} expandFirst={section.expandFirst}
+                    renderBlock={renderBlock} locale={locale}/>
             </section>)}
         </div>
     </PlusDialogFrame>;

@@ -183,6 +183,18 @@ const choice = await openProjectComparison(document, {
 });
 ```
 
+### リンクから比較を開く
+
+`attachProjectComparisonLink(document, ports)` は、ページの URL から比較を開きます。`compare_url` に変更前の作品、`project_url` に変更後の作品を指定します。変更後の作品はいつもどおり Editor で開き、表示されたところで 2 つの版の差分をダイアログに出します。
+
+```text
+editor.html?project_url=<変更後のSB3のURLをエンコードしたもの>&compare_url=<変更前のSB3のURLをエンコードしたもの>
+```
+
+どちらの URL も、認証情報を含まない HTTPS（ループバックだけは HTTP も可）とし、配信元が読み取り（CORS）を許可している必要があります。変更前の作品はデータとして読むだけで VM には読み込まないので、その拡張は動きません。ブロックは ID で照合するため、変更後の作品は、変更前の作品を編集して保存したものにします。`compare_url` がないリンクの動作は変わりません。比較できないときはダイアログで知らせ、開いた作品はそのまま使えます。
+
+ホストは、クエリ文字列、作品の状態とストアの購読、作品の URL を読む関数、JSZip、`renderBlock` を渡します。
+
 ## コミットをプルリクエストとして送る
 
 `/pull-request-queue` の `createPullRequestQueue` に、利用者が確認したリポジトリ ID、対象ブランチ、コミット OID、PR と Issue の内容を登録します。固定したコミットは `pushPublicationCommit` でジョブ専用の `tw-plus/pr-…` ブランチに送ります。その後のローカル編集やコミットは別の変更として扱われます。
