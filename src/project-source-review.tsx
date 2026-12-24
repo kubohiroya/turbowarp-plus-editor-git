@@ -233,13 +233,14 @@ function TargetThumbnails({target, labels, loadAsset}: {target: TargetReview; la
 }
 
 /** Lists the changed stages and sprites of one project file, each with its code comparisons. */
-function ComparisonTargets({comparison, labels, renderBlock, locateBlock, review, expandSingle}: {
+function ComparisonTargets({comparison, labels, renderBlock, locateBlock, review, expandSingle, expandFirst}: {
     comparison: Comparison; labels: typeof ja; renderBlock: ProjectBlockRenderer;
-    locateBlock?: ProjectBlockLocator; expandSingle?: boolean;
+    locateBlock?: ProjectBlockLocator; expandSingle?: boolean; expandFirst?: boolean;
     review?: {file: string; keys: ReadonlySet<string>; set(key: string, value: boolean): void;
         comments?: {get(key: string): string; set(key: string, value: string, heading: string): void}};
 }) {
     const location = useBlockLocation(comparison, locateBlock);
+    const first = expandFirst ? comparison.targets.find(target => target.scripts.length)?.scripts[0] : undefined;
     return <>
         {comparison.properties.length > 0 && <p>{labels.properties}: {propertyNames(comparison.properties, labels)}</p>}
         {!comparison.targets.length && !comparison.properties.length && <p>{labels.noChanges}</p>}
@@ -253,7 +254,7 @@ function ComparisonTargets({comparison, labels, renderBlock, locateBlock, review
                 const key = reviewKey(review?.file, target, script);
                 const comments = review?.comments;
                 return <ScriptComparison key={key} script={script} labels={labels} renderBlock={renderBlock}
-                    expanded={expandSingle && countScripts(comparison) === 1} location={location}
+                    expanded={script === first || (expandSingle && countScripts(comparison) === 1)} location={location}
                     reviewed={review?.keys.has(key)} setReviewed={review && (value => review.set(key, value))}
                     target={target} comment={comments && {value: comments.get(key), set: (value, heading) => comments.set(key, value, heading)}}/>;
             })}
@@ -323,10 +324,13 @@ export interface ProjectSourceComparisonProps {
     locateBlock?: ProjectBlockLocator;
     /** Shows only the code of this stage or sprite, without the overview and the changes outside the code. */
     target?: {isStage: boolean; name: string};
+    /** Starts with the first changed code open. */
+    expandFirst?: boolean;
 }
 
 /** Compares two versions of a project.source.json by stage, sprite and code, as the pull request review does. */
-export function ProjectSourceComparison({before, after, renderBlock, locale = 'en', fallback, locateBlock, target}: ProjectSourceComparisonProps) {
+export function ProjectSourceComparison({before, after, renderBlock, locale = 'en', fallback, locateBlock, target,
+    expandFirst}: ProjectSourceComparisonProps) {
     const labels = locale.startsWith('ja') ? ja : en;
     const only = target && JSON.stringify([target.isStage, target.isStage || target.name]);
     const comparison = useMemo(() => {
@@ -351,7 +355,7 @@ export function ProjectSourceComparison({before, after, renderBlock, locale = 'e
             </dl>
         </header>}
         <ComparisonTargets comparison={comparison} labels={labels} renderBlock={renderBlock}
-            locateBlock={locateBlock} expandSingle={!!only}/>
+            locateBlock={locateBlock} expandSingle={!!only} expandFirst={expandFirst}/>
     </section>;
 }
 

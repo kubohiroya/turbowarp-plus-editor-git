@@ -98,7 +98,7 @@ export function attachProjectComparisonLink(document: Document, ports: ProjectCo
         const {before, after} = readProjectComparisonLink(ports.search)!;
         const [beforeSource, afterSource] = await Promise.all([readProjectJSON(before, ports), readProjectJSON(after, ports)]);
         return {description: text.versions(fileName(before), fileName(after)),
-            sections: [{title: text.section, before: beforeSource, after: afterSource}]};
+            sections: [{title: text.section, before: beforeSource, after: afterSource, expandFirst: true}]};
     };
     // Read while the project loads. A failure waits for the project too, so it does not cover the loading screen.
     const comparison = read().catch(error => {

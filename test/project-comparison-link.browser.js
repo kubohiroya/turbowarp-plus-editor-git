@@ -41,7 +41,7 @@ test('a link shows its changes once the project is on screen, and only once', as
     await expect(dialog).toHaveCount(0);
     await page.evaluate(() => setProjectState('SHOWING_WITH_ID'));
     await expect(dialog).toContainText('Before: before.sb3 / After: after.sb3');
-    await dialog.locator('.twgit-review-script summary').first().click();
+    // The first change is open without a click.
     const sides = dialog.locator('.twgit-block-diff-side');
     await expect(sides).toHaveCount(2);
     await expect(sides.nth(0).locator('svg.blocklySvg')).toContainText('10');
