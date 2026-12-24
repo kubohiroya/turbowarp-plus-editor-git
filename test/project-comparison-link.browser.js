@@ -119,4 +119,6 @@ test('on a phone the comparison fills the screen of a wider page, and its action
     });
     await page.touchscreen.tap(button.x, button.y);
     await expect(dialog).toHaveCount(0);
+    // Closing shows the start of the page again, not the part that the dialog's focus had panned to.
+    await expect.poll(() => page.evaluate(() => [visualViewport.pageLeft, visualViewport.pageTop].map(Math.round))).toEqual([0, 0]);
 });

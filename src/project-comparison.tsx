@@ -1,6 +1,6 @@
 import React, {useEffect, useRef} from 'react';
 import {PlusDialogActions, PlusDialogFrame} from '@kubohiroya/turbowarp-plus-editor-windows';
-import {keepDialogInView} from './dialog-viewport.js';
+import {keepDialogInView, rememberView} from './dialog-viewport.js';
 import {dialogWords} from './dialog-words.js';
 import {render, unmountComponentAtNode} from 'react-dom';
 import {ProjectSourceComparison} from './project-source-review.js';
@@ -67,10 +67,12 @@ export function ProjectComparisonDialog({title, description, notes = [], section
 export function openProjectComparison(document: Document, options: ProjectComparisonOptions): Promise<string | null> {
     const root = document.createElement('div');
     document.body.append(root);
+    const restoreView = rememberView(document);
     return new Promise(resolve => {
         const choose = (action: string | null) => {
             unmountComponentAtNode(root);
             root.remove();
+            restoreView();
             resolve(action);
         };
         render(<ProjectComparisonDialog {...options} onChoose={choose}/>, root);

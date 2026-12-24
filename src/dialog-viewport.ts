@@ -44,3 +44,24 @@ export function keepDialogInView(dialog: HTMLElement): () => void {
         window.removeEventListener('resize', resize);
     };
 }
+
+/**
+ * Remembers the part of the page on the screen. Focusing a dialog's control can pan a phone's screen
+ * over a wider page, and closing the dialog leaves it there, possibly on an empty part.
+ * @returns A function that brings the remembered part back.
+ */
+export function rememberView(document: Document): () => void {
+    const window = document.defaultView;
+    const view = window?.visualViewport;
+    if (!window || !view) return () => {};
+    const {pageLeft, pageTop} = view;
+    return () => {
+        if (Math.abs(view.pageLeft - pageLeft) <= 1 && Math.abs(view.pageTop - pageTop) <= 1) return;
+        // `scrollTo` moves the page but not the screen over it; bringing an element into view moves both.
+        const corner = document.createElement('div');
+        Object.assign(corner.style, {position: 'absolute', left: `${pageLeft}px`, top: `${pageTop}px`, width: '1px', height: '1px'});
+        document.documentElement.append(corner);
+        corner.scrollIntoView({block: 'start', inline: 'start', behavior: 'instant'});
+        corner.remove();
+    };
+}
