@@ -1,5 +1,6 @@
-import React from 'react';
+import React, {useEffect, useRef} from 'react';
 import {PlusDialogActions, PlusDialogFrame} from '@kubohiroya/turbowarp-plus-editor-windows';
+import {keepDialogInView, rememberView} from './dialog-viewport.js';
 import {dialogWords} from './dialog-words.js';
 import {render, unmountComponentAtNode} from 'react-dom';
 import {ProjectSourceComparison} from './project-source-review.js';
@@ -37,6 +38,11 @@ export interface ProjectComparisonDialogProps extends ProjectComparisonOptions {
 /** A modal that lays project comparisons side by side in sections and asks the user to choose an action. */
 export function ProjectComparisonDialog({title, description, notes = [], sections, actions, closeLabel,
     renderBlock, locale = 'en', onChoose}: ProjectComparisonDialogProps) {
+    const body = useRef<HTMLDivElement>(null);
+    useEffect(() => {
+        const dialog = body.current?.closest('dialog');
+        return dialog ? keepDialogInView(dialog) : undefined;
+    }, []);
     // The first action loses the least, so it takes the focus; the last is the main one, drawn on the right.
     return <PlusDialogFrame title={title} closeLabel={closeLabel ?? dialogWords(locale).close} size="full"
         className="twgit-comparison" onRequestClose={() => onChoose(null)} actions={<PlusDialogActions>
@@ -45,7 +51,7 @@ export function ProjectComparisonDialog({title, description, notes = [], section
                 data-dialog-action={index === actions.length - 1 && actions.length > 1 ? 'confirm' : undefined}
                 data-twgit-action={action.id} onClick={() => onChoose(action.id)}>{action.label}</button>)}
         </PlusDialogActions>}>
-        <div className="twgit-panel twgit-panel-embedded twgit-comparison-body">
+        <div ref={body} className="twgit-panel twgit-panel-embedded twgit-comparison-body">
             {description && <p>{description}</p>}
             {notes.map(note => <p key={note} role="note">{note}</p>)}
             {sections.map(section => <section key={section.title} aria-label={section.title} data-twgit-comparison="">
@@ -61,10 +67,12 @@ export function ProjectComparisonDialog({title, description, notes = [], section
 export function openProjectComparison(document: Document, options: ProjectComparisonOptions): Promise<string | null> {
     const root = document.createElement('div');
     document.body.append(root);
+    const restoreView = rememberView(document);
     return new Promise(resolve => {
         const choose = (action: string | null) => {
             unmountComponentAtNode(root);
             root.remove();
+            restoreView();
             resolve(action);
         };
         render(<ProjectComparisonDialog {...options} onChoose={choose}/>, root);
