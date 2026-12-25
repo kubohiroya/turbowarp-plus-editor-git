@@ -1,7 +1,7 @@
 import * as git from 'isomorphic-git';
 import {GitPanelError} from './filesystem.js';
 import {createMutationFs} from './mutation-fs.js';
-import {createGitSmartHttp, GitSmartHttpError} from './smart-http.js';
+import {createGitSmartHttp, createPublicGitHttp, GitSmartHttpError} from './smart-http.js';
 import type {GitSmartHttpOptions} from './smart-http.js';
 import {recordRemoteCheck} from './remote-check.js';
 
@@ -156,7 +156,8 @@ export async function pushWithoutForce(args: Parameters<typeof git.push>[0]) {
 }
 
 export async function runRemoteOperation(root: FileSystemDirectoryHandle, operation: RemoteOperation,
-    getSession: GetRemoteSession, guard: () => void, signal?: AbortSignal, offerMergePlan = false) {
+    getSession: GetRemoteSession, guard: () => void, signal?: AbortSignal, offerMergePlan = false,
+    publicProxyOrigin?: string) {
     const execute = async () => {
         guard();
         const transaction = createMutationFs(root, operation === 'pull');
@@ -180,11 +181,16 @@ export async function runRemoteOperation(root: FileSystemDirectoryHandle, operat
             }});
         }
         const write = operation === 'push';
-        const session = await getSession(remote, write);
-        if (!session) throw new GitPanelError('session');
+        let transport;
+        if (operation === 'fetch' && publicProxyOrigin) {
+            transport = createPublicGitHttp(remote, publicProxyOrigin, signal);
+        } else {
+            const session = await getSession(remote, write);
+            if (!session) throw new GitPanelError('session');
+            transport = createGitSmartHttp({remote, connection: session.connection,
+                getSession: () => getSession(remote, write), signal});
+        }
         guard();
-        const transport = createGitSmartHttp({remote, connection: session.connection,
-            getSession: () => getSession(remote, write), signal});
         const args = {...options, ...transport, remote: 'origin', ref,
             remoteRef: trackingRef || `refs/heads/${ref}`};
         try {

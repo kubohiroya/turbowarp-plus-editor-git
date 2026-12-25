@@ -154,3 +154,57 @@ test('the writer refuses a folder that is not empty and writes nothing', async t
     await assert.rejects(writeClonedProject(directoryHandle(path), snapshot), {code: 'notEmpty'});
     assert.deepEqual(await readdir(path), ['notes.txt']);
 });
+
+test('public clone and fetch transfer real Git objects without a session, but push still requires write access', async t => {
+    const fixture = await startFixture(t);
+    const head = await publishProject(fixture);
+    const proxy = 'https://proxy.example.test';
+    const requests = [];
+    const original = globalThis.fetch;
+    const read = async (url, init) => {
+        assert.equal(init.credentials, 'omit');
+        assert.equal(init.headers.has('Authorization'), false);
+        assert.equal(init.headers.has('Git-Push-Id'), false);
+        assert.ok(url.startsWith(proxy + '/v1/git-public/fixture/work.git/'));
+        assert.ok(url.endsWith('git-upload-pack'));
+        requests.push(init.method);
+        // Bridge only the test server's authenticated fixture to a real git-http-backend.
+        const headers = new Headers(init.headers);
+        headers.set('Origin', 'https://editor.example.invalid');
+        headers.set('Authorization', 'Bearer fixture-read');
+        return original(url.replace(proxy + '/v1/git-public/', fixture.origin + '/v1/git/'), {...init, headers});
+    };
+    const attempts = [];
+    const getSession = async (target, write) => {attempts.push([target, write]); return null;};
+    const result = await cloneRemoteProject({remote, getSession, publicProxyOrigin: proxy, fetch: read});
+    assert.equal(result.ok, true);
+    assert.deepEqual(requests, ['GET', 'POST']);
+    const folder = await emptyFolder(t);
+    const root = directoryHandle(folder);
+    await writeClonedProject(root, result.snapshot);
+    const repository = await openRepository(root);
+    await writeFile(join(fixture.seed, 'project.source.json'), '{"targets":[2]}\n');
+    const next = commitAll(fixture.seed, 'second public version');
+    git(fixture.seed, 'push', fixture.bare, 'trunk');
+    t.mock.method(globalThis, 'fetch', read);
+    const run = action => repository.remoteOperation(action, getSession, () => {}, undefined, false, proxy);
+    await run('fetch');
+    assert.equal(git(folder, 'rev-parse', 'HEAD'), head);
+    assert.equal(git(folder, 'rev-parse', 'refs/remotes/origin/trunk'), next);
+    assert.deepEqual(requests, ['GET', 'POST', 'GET', 'POST']);
+    assert.deepEqual(attempts, []);
+    await assert.rejects(run('push'), {code:'session'});
+    assert.deepEqual(attempts, [[remote, true]]);
+    assert.equal(requests.length, 4);
+    globalThis.fetch.mock.mockImplementation(async () => Response.json({code:'SESSION_REQUIRED'}, {status:401}));
+    await assert.rejects(run('fetch'), {code:'session'});
+});
+
+test('anonymous reads distinguish private repositories from network and rate limit failures', async () => {
+    for (const [status, reason] of [[401, 'auth'], [429, 'network'], [502, 'network'], [403, 'forbidden']]) {
+        const result = await cloneRemoteProject({remote, publicProxyOrigin: 'https://proxy.example.test',
+            getSession: async () => assert.fail('no credentials during anonymous access'),
+            fetch: async () => new Response(null, {status})});
+        assert.deepEqual(result, {ok: false, reason});
+    }
+});

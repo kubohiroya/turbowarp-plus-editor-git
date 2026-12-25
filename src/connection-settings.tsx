@@ -92,6 +92,16 @@ export function GitHubConnectionIcon({status}: {status: GitAuthState['status']})
     </span>;
 }
 
+// The host opts into the public relay at build time. Never derive it from repository content.
+declare const __TW_PLUS_PUBLIC_GIT_PROXY_ORIGIN__: string | null;
+export function publicReadOrigin(settings?: GitConnectionSettings) {
+    if (!settings?.getSession || !settings.modes.includes('cloudflare') ||
+        typeof __TW_PLUS_PUBLIC_GIT_PROXY_ORIGIN__ === 'undefined') return undefined;
+    const {mode, state} = settings.getView();
+    if (mode === 'desktop' || state.status === 'connecting' || state.status === 'connected') return undefined;
+    return __TW_PLUS_PUBLIC_GIT_PROXY_ORIGIN__ || undefined;
+}
+
 const preferenceKey = 'tw-plus-github-connection-mode';
 const temporaryModes = new WeakMap<Window, Mode>();
 

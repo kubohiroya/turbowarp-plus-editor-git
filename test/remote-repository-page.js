@@ -15,14 +15,16 @@ let state = {status: 'disconnected'};
 let authorization;
 let connectedRemote = null;
 
-globalThis.openDialog = async ({locale, deviceFolders, browserFolders, proxyOrigin, initialRemote, openProjectResult}) => {
+globalThis.openDialog = async ({locale, deviceFolders, browserFolders, proxyOrigin, initialRemote, openProjectResult, publicRelay}) => {
     if (!document.getElementById('twgit-style'))
         document.head.append(Object.assign(document.createElement('style'), {id: 'twgit-style', textContent: style}));
     const top = await navigator.storage.getDirectory();
     globalThis.calls = [];
+    const mode = publicRelay ? 'cloudflare' : 'desktop';
+    if (publicRelay) globalThis.__TW_PLUS_PUBLIC_GIT_PROXY_ORIGIN__ = publicRelay;
     const settings = {
-        modes: ['desktop'],
-        getView: () => ({mode: 'desktop', state, authorization}),
+        modes: [mode],
+        getView: () => ({mode, state, authorization}),
         async select() {},
         async connect(remote, write) {
             calls.push(['connect', remote, write]);

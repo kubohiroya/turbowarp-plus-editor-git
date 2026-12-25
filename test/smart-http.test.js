@@ -5,7 +5,7 @@ import {request as httpRequest} from 'node:http';
 import {join} from 'node:path';
 import {test} from 'node:test';
 import gitClient from 'isomorphic-git';
-import {createGitSmartHttp, MAX_GIT_REQUEST_BYTES} from '../dist/smart-http.js';
+import {createGitSmartHttp, createPublicGitHttp, MAX_GIT_REQUEST_BYTES} from '../dist/smart-http.js';
 import {adapterOptions, commit, git, proxyPath, readDiscovery, remote, startFixture, writeDiscovery} from './smart-http-fixture.js';
 
 const error = code => ({name: 'GitSmartHttpError', code});
@@ -229,4 +229,14 @@ test('adapter bounds uploads, streams successful responses, and sanitizes errors
     }), {headers: {'Content-Type': 'application/x-git-receive-pack-result'}})});
     const streamed = await interrupted.http.request({...receive, body: body(1)});
     await assert.rejects(Array.fromAsync(streamed.body), error('PUSH_OUTCOME_UNKNOWN'));
+});
+
+test('public transport rejects receive-pack, arbitrary paths and insecure relays before sending', async () => {
+    let sent = 0;
+    const {http} = createPublicGitHttp(remote, 'https://proxy.example.test', undefined, async () => {sent++;});
+    await assert.rejects(http.request({url: remote + writeDiscovery}), error('INVALID_REQUEST'));
+    await assert.rejects(http.request({...receive, body: body(4)}), error('INVALID_REQUEST'));
+    await assert.rejects(http.request({url: remote + '/config'}), error('INVALID_REQUEST'));
+    assert.throws(() => createPublicGitHttp(remote, 'http://proxy.example.test'), error('INVALID_CONNECTION'));
+    assert.equal(sent, 0);
 });

@@ -1099,11 +1099,11 @@ export async function openRepository(root: FileSystemDirectoryHandle) {
                 commits: outgoing.commits, complete: outgoing.complete};
         }),
         remoteOperation: (operation: RemoteOperation, getSession: GetRemoteSession, guard: () => void, signal?: AbortSignal,
-            offerMergePlan = false) =>
+            offerMergePlan = false, publicProxyOrigin?: string) =>
             serial(async () => {
                 if (operation === 'push' && pushNeedsFetch) throw new GitPanelError('pushUnknown');
                 try {
-                    const result = await runRemoteOperation(root, operation, getSession, guard, signal, offerMergePlan);
+                    const result = await runRemoteOperation(root, operation, getSession, guard, signal, offerMergePlan, publicProxyOrigin);
                     if (operation === 'fetch') pushNeedsFetch = false;
                     return result;
                 } catch (error) {
