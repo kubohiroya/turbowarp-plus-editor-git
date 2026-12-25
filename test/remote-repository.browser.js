@@ -25,7 +25,7 @@ async function open(t, locale = 'en') {
     const calls = () => page.evaluate(() => calls);
     const result = () => page.evaluate(() => result);
     const readFolder = name => page.evaluate(value => readFolder(value), name);
-    return {fixture, page, openDialog, calls, result, readFolder};
+    return {fixture, page, openDialog, calls, result, readFolder, errors};
 }
 
 async function publishProject({seed, bare}) {
@@ -126,4 +126,45 @@ test('opens a project repository saved in a folder on the device, then one saved
     assert.equal(await result(), true);
     assert.deepEqual(await calls(), [['createBrowserFolder', 'work'], ['openProject', 'browser-work'], ['closed', true]]);
     assert.deepEqual((await readFolder('browser-work')).names, ['.git', 'assets', 'project.source.json', 'project.txt', 'sb3-source.json']);
+});
+
+test('a public project opens without a popup and a private URL requests an explicit sign-in', async t => {
+    const {fixture, page, openDialog, calls, result, readFolder, errors} = await open(t);
+    const publicRelay = 'https://relay.example.test';
+    await publishProject(fixture);
+    let popups = 0;
+    page.on('popup', () => {popups++;});
+    const requests = [];
+    await page.route(publicRelay + '/v1/git-public/**', async route => {
+        const request = route.request();
+        const url = new URL(request.url());
+        assert.equal(request.headers().authorization, undefined);
+        assert.equal(request.headers().cookie, undefined);
+        if (url.pathname.includes('/private.git/')) {
+            return route.fulfill({status: 401, json: {code: 'SESSION_REQUIRED'}});
+        }
+        requests.push(request.method());
+        const response = await fetch(fixture.origin + url.pathname.replace('/git-public/', '/git/') + url.search, {
+            method: request.method(), body: request.postDataBuffer(),
+            headers: {origin: new URL(page.url()).origin, authorization: 'Bearer fixture-read',
+                'content-type': request.headers()['content-type'] || ''}
+        });
+        return route.fulfill({status: response.status, contentType: response.headers.get('content-type'),
+            body: Buffer.from(await response.arrayBuffer())});
+    });
+    await openDialog({publicRelay, deviceFolders: false, initialRemote: remote.replace('work.git', 'private.git')});
+    const dialog = page.getByRole('dialog', {name: 'Open Remote Git Repository'});
+    const submit = dialog.getByRole('button', {name: 'Open', exact: true});
+    await submit.click();
+    await dialog.getByRole('button', {name: 'Connect to GitHub and open'}).waitFor({timeout: 5000});
+    assert.deepEqual(await calls(), []);
+    assert.match(errors.shift(), /Failed to load resource: .*401/);
+    await dialog.getByLabel('Repository URL').fill(remote);
+    await submit.click();
+    await dialog.waitFor({state: 'hidden', timeout: 5000});
+    assert.equal(await result(), true);
+    assert.ok((await readFolder('browser-work')).head);
+    assert.equal((await calls()).some(call => call[0] === 'connect'), false);
+    assert.deepEqual(requests, ['GET', 'POST']);
+    assert.equal(popups, 0);
 });

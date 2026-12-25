@@ -2,7 +2,7 @@ import React, {useEffect, useRef, useState} from 'react';
 import {render, unmountComponentAtNode} from 'react-dom';
 import type {GitProgressEvent} from 'isomorphic-git';
 import {PlusDialogActions, PlusDialogFrame} from '@kubohiroya/turbowarp-plus-editor-windows';
-import {preferredMode} from './connection-settings.js';
+import {preferredMode, publicReadOrigin} from './connection-settings.js';
 import type {GitConnectionSettings} from './connection-settings.js';
 import {remoteRepositoryLabelsFor} from './messages.js';
 import type {RemoteRepositoryLabels} from './messages.js';
@@ -82,6 +82,7 @@ function RemoteRepositoryDialog({view, options, onDone}: {
     const snapshot = useRef<ClonedProject | null>(null);
     const result = useRef(false);
     const [url, setUrl] = useState(options.initialRemote ?? '');
+    const [needsAuth, setNeedsAuth] = useState(false);
     const [invalid, setInvalid] = useState(false);
     const [destination, setDestination] = useState<Destination>(deviceAvailable || !createBrowserFolder ? 'device' : 'browser');
     const [step, setStepState] = useState<Step>('form');
@@ -200,15 +201,22 @@ function RemoteRepositoryDialog({view, options, onDone}: {
         if (alive.current) close(true);
     }
 
-    async function run(remote: string, mode: 'desktop' | 'cloudflare', popup: Popup | null, signal: AbortSignal) {
+    async function run(remote: string, mode: 'desktop' | 'cloudflare', popup: Popup | null, signal: AbortSignal,
+        publicProxyOrigin?: string) {
         try {
-            setStep('connecting');
-            await authorize(remote, mode, popup, signal);
+            if (!publicProxyOrigin) {
+                setStep('connecting');
+                await authorize(remote, mode, popup, signal);
+            }
             setStep('cloning');
-            const cloned = await cloneRemoteProject({remote, getSession: settings.getSession!, signal,
+            const cloned = await cloneRemoteProject({remote, publicProxyOrigin, getSession: settings.getSession!, signal,
                 onProgress: event => setProgress(event)});
             setProgress(null);
             if (!cloned.ok) {
+                if (publicProxyOrigin && cloned.reason === 'auth') {
+                    setNeedsAuth(true);
+                    throw new DialogError('privateRepository');
+                }
                 if (cloned.reason === 'not-project') {
                     setStep('form');
                     setNotProject(true);
@@ -255,12 +263,14 @@ function RemoteRepositoryDialog({view, options, onDone}: {
             setError(labels.unavailable);
             return;
         }
-        // Reserve the authorization window now, while the click still allows it.
-        const popup = mode === 'cloudflare' && settings.getView().state.status !== 'connected' ? reserveWindow(view) : null;
-        setBlocked(mode === 'cloudflare' && settings.getView().state.status !== 'connected' && !popup);
+        // Wait for a separate click before opening OAuth after an anonymous 401.
+        const publicProxyOrigin = mode === 'cloudflare' && !needsAuth ? publicReadOrigin(settings) : undefined;
+        const reserve = !publicProxyOrigin && mode === 'cloudflare' && settings.getView().state.status !== 'connected';
+        const popup = reserve ? reserveWindow(view) : null;
+        setBlocked(reserve && !popup);
         const controller = new AbortController();
         abort.current = controller;
-        void run(remote, mode, popup, controller.signal);
+        void run(remote, mode, popup, controller.signal, publicProxyOrigin);
     };
     const choose = () => {
         const controller = abort.current;
@@ -288,14 +298,14 @@ function RemoteRepositoryDialog({view, options, onDone}: {
         {step !== 'opening' && <button type="button" data-dialog-action="cancel" onClick={busy ? cancel : () => close()}>{labels.cancel}</button>}
         {step === 'choosing' && <button type="button" data-dialog-action="confirm" onClick={choose}>{labels.chooseFolder}</button>}
         {!busy && <button type="submit" form={formId} data-dialog-action="confirm"
-            disabled={!canOpen || !url.trim()}>{error ? labels.retry : labels.open}</button>}
+            disabled={!canOpen || !url.trim()}>{needsAuth ? labels.connectAndOpen : error ? labels.retry : labels.open}</button>}
     </PlusDialogActions>;
     return <PlusDialogFrame title={labels.title} closeLabel={labels.close} onRequestClose={() => close()} actions={actions}>
         <form id={formId} className="twgit-panel twgit-panel-embedded twgit-remote-repository-dialog" onSubmit={start} noValidate>
             <label>{labels.url}
                 <input type="url" name="remote" value={url} placeholder={labels.urlHint} disabled={busy} required
                     autoComplete="off" spellCheck={false} aria-invalid={invalid || undefined}
-                    onChange={event => {setUrl(event.currentTarget.value); setInvalid(false);}}/>
+                    onChange={event => {setUrl(event.currentTarget.value); setInvalid(false); setNeedsAuth(false); setError(null);}}/>
             </label>
             {invalid && <p className="twgit-error" role="alert">{labels.invalidUrl}</p>}
             <fieldset disabled={busy}>

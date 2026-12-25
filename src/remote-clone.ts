@@ -7,7 +7,7 @@ import {createInitialCommitFs} from './initial-commit-fs.js';
 import type {InitialCommitEntry} from './initial-commit-fs.js';
 import {remoteError} from './remote-operations.js';
 import type {GetRemoteSession} from './remote-operations.js';
-import {createGitSmartHttp, remoteUrl} from './smart-http.js';
+import {createGitSmartHttp, createPublicGitHttp, remoteUrl} from './smart-http.js';
 
 /** The files at the root of a branch that make it a TurboWarp Plus Editor project. */
 export const PROJECT_ROOT_FILES = ['project.source.json', 'sb3-source.json'] as const;
@@ -59,6 +59,8 @@ export interface CloneRemoteProjectOptions {
     remote: string;
     /** Called with the normalised `.git` remote and `write: false`, as `GitConnectionSettings.getSession`. */
     getSession: GetRemoteSession;
+    /** A trusted host may request an anonymous clone through its public-only HTTPS relay. */
+    publicProxyOrigin?: string;
     signal?: AbortSignal;
     onProgress?(event: GitProgressEvent): void;
     fetch?: typeof fetch;
@@ -101,7 +103,7 @@ function failureOf(error: unknown): CloneFailureReason {
  *
  * Aborting `signal` rejects with its reason.
  */
-export async function cloneRemoteProject({remote, getSession, signal, onProgress, fetch}: CloneRemoteProjectOptions):
+export async function cloneRemoteProject({remote, getSession, publicProxyOrigin, signal, onProgress, fetch}: CloneRemoteProjectOptions):
 Promise<CloneRemoteProjectResult> {
     let url: string;
     try {
@@ -110,15 +112,15 @@ Promise<CloneRemoteProjectResult> {
         return {ok: false, reason: 'invalid-remote'};
     }
     signal?.throwIfAborted();
-    const session = await getSession(url, false);
+    const session = publicProxyOrigin ? null : await getSession(url, false);
     signal?.throwIfAborted();
-    if (!session) return {ok: false, reason: 'auth'};
+    if (!session && !publicProxyOrigin) return {ok: false, reason: 'auth'};
     let transport: ReturnType<typeof createGitSmartHttp>;
     try {
-        transport = createGitSmartHttp({remote: url, connection: session.connection, getSession: () => getSession(url, false),
-            signal, fetch});
+        transport = session ? createGitSmartHttp({remote: url, connection: session.connection,
+            getSession: () => getSession(url, false), signal, fetch}) : createPublicGitHttp(url, publicProxyOrigin!, signal, fetch);
     } catch {
-        return {ok: false, reason: 'auth'};
+        return {ok: false, reason: publicProxyOrigin ? 'failed' : 'auth'};
     }
     const memory = createInitialCommitFs();
     const options: Options = {fs: memory.fs, dir: '/', gitdir: '/.git', cache: {}};

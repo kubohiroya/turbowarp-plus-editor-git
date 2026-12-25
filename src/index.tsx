@@ -28,7 +28,7 @@ import {labelsFor} from './messages.js';
 import {GitWorkflow, PanelIcon, RepositoryIdentity, panelViews, repositoryTabIcon} from './panel-navigation.js';
 import type {PanelView} from './panel-navigation.js';
 import {GitPanelError, pathParts} from './filesystem.js';
-import {ConnectionSettings, GitConnectionPreferences, GitHubConnectionIcon, connectionStateLabel} from './connection-settings.js';
+import {ConnectionSettings, GitConnectionPreferences, GitHubConnectionIcon, connectionStateLabel, publicReadOrigin} from './connection-settings.js';
 import {GitHubSendPanel, ReceiveControls} from './github-send-panel.js';
 import type {SendStatus} from './github-send-panel.js';
 import type {GitConnectionMode as ConnectionMode} from '@kubohiroya/turbowarp-plus-editor-auth';
@@ -842,10 +842,15 @@ function GitPanel({vm, document, host, controller, views}: {
                     if (epoch.current !== ticket) throw new GitPanelError('changed');
                     if (operation === 'pull' && (host.isProjectDirty() || host.isProjectRunning?.()))
                         throw new GitPanelError('pullUnsafe');
-                }, request.signal, !!host.previewProjectVersion && current.current.project !== null);
+                }, request.signal, !!host.previewProjectVersion && current.current.project !== null,
+                operation === 'fetch' ? publicReadOrigin(host.connectionSettings) : undefined);
                 const result = operation === 'push' && host.collaboration ?
                     await host.collaboration.runPush(repository.root, execute) : await execute(getSession);
                 mergeFrom = result?.mergeFrom;
+            } catch (error) {
+                if (ticket === epoch.current && operation === 'fetch' && error instanceof GitPanelError &&
+                    error.code === 'session') controller.connect(locale);
+                throw error;
             } finally {
                 remoteRequest.current = undefined;
             }

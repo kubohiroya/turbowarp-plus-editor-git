@@ -120,6 +120,16 @@ async function proxyError(response: Response, writing: boolean) {
 }
 
 export function createGitSmartHttp(options: GitSmartHttpOptions) {
+    return createTransport(options, false);
+}
+
+/** An anonymous transport has no credential provider and cannot even discover receive-pack. */
+export function createPublicGitHttp(remote: string, proxyOrigin: string, signal?: AbortSignal, send?: typeof fetch) {
+    return createTransport({remote, connection: {mode: 'cloudflare', proxyOrigin}, signal, fetch: send}, true);
+}
+
+function createTransport(options: Omit<GitSmartHttpOptions, 'getSession'> & {getSession?: GitSmartHttpOptions['getSession']},
+    anonymous: boolean) {
     const url = remoteUrl(options.remote);
     const connection = {...options.connection};
     checkConnection(connection);
@@ -127,37 +137,41 @@ export function createGitSmartHttp(options: GitSmartHttpOptions) {
     if (!Number.isSafeInteger(maxRequestBytes) || maxRequestBytes <= 0 || maxRequestBytes > MAX_GIT_REQUEST_BYTES) {
         throw new GitSmartHttpError('INVALID_CONNECTION');
     }
-    const proxyPath = connection.proxyOrigin + '/v1/git' + url.slice('https://github.com'.length);
+    const proxyPath = connection.proxyOrigin + (anonymous ? '/v1/git-public' : '/v1/git') + url.slice('https://github.com'.length);
     const request = async ({url: requested, method = 'GET', body, signal}: Request) => {
         const path = requested.startsWith(url + '/') ? requested.slice(url.length) : '';
         const discovery = method === 'GET' && !body;
         const rpc = method === 'POST' && Boolean(body);
         const service = ['git-upload-pack', 'git-receive-pack'].find(name =>
             (discovery && path === `/info/refs?service=${name}`) || (rpc && path === `/${name}`));
-        if (!service) throw new GitSmartHttpError('INVALID_REQUEST');
+        if (!service || (anonymous && service !== 'git-upload-pack')) throw new GitSmartHttpError('INVALID_REQUEST');
 
         const abort = signal && operationSignal ? AbortSignal.any([signal, operationSignal]) : signal ?? operationSignal;
         checkAbort(abort);
         const payload = body ? await boundedBody(body, maxRequestBytes, abort) : undefined;
         checkAbort(abort);
-        let session: GitProxySession | null;
-        try {
-            session = await getSession();
-        } catch {
-            checkAbort(abort);
-            throw new GitSmartHttpError('SESSION_UNAVAILABLE');
-        }
-        checkAbort(abort);
-        if (!session) throw new GitSmartHttpError('SESSION_REQUIRED');
-        if (!Number.isFinite(session.expiresAt) || session.expiresAt <= Date.now()) {
-            throw new GitSmartHttpError('SESSION_EXPIRED');
-        }
-        if (session.connection?.mode !== connection.mode || session.connection.proxyOrigin !== connection.proxyOrigin ||
-            typeof session.bearer !== 'string' || !/^[A-Za-z0-9._~+\/-]+=*$/u.test(session.bearer)) {
-            throw new GitSmartHttpError('INVALID_SESSION');
-        }
         const contentType = `application/x-${service}-${discovery ? 'advertisement' : 'result'}`;
-        const headers = new Headers({Authorization: `Bearer ${session.bearer}`, Accept: contentType});
+        const headers = new Headers({Accept: contentType});
+        if (!anonymous) {
+            if (!getSession) throw new GitSmartHttpError('SESSION_REQUIRED');
+            let session: GitProxySession | null;
+            try {
+                session = await getSession();
+            } catch {
+                checkAbort(abort);
+                throw new GitSmartHttpError('SESSION_UNAVAILABLE');
+            }
+            checkAbort(abort);
+            if (!session) throw new GitSmartHttpError('SESSION_REQUIRED');
+            if (!Number.isFinite(session.expiresAt) || session.expiresAt <= Date.now()) {
+                throw new GitSmartHttpError('SESSION_EXPIRED');
+            }
+            if (session.connection?.mode !== connection.mode || session.connection.proxyOrigin !== connection.proxyOrigin ||
+                typeof session.bearer !== 'string' || !/^[A-Za-z0-9._~+\/-]+=*$/u.test(session.bearer)) {
+                throw new GitSmartHttpError('INVALID_SESSION');
+            }
+            headers.set('Authorization', `Bearer ${session.bearer}`);
+        }
         if (payload) headers.set('Content-Type', `application/x-${service}-request`);
         const writing = rpc && service === 'git-receive-pack';
         if (writing) headers.set('Git-Push-Id', crypto.randomUUID());

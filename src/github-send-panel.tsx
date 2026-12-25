@@ -1,4 +1,5 @@
 import React, {useEffect, useRef, useState} from 'react';
+import {publicReadOrigin} from './connection-settings.js';
 import type {GitConnectionSettings} from './connection-settings.js';
 import {CommitLog} from './commit-log.js';
 import {FileDiffView} from './file-diff-view.js';
@@ -63,14 +64,15 @@ export interface TransferControls {
 export function ReceiveControls({settings, status, locale, busy, canPull, dirty, runOperation}: TransferControls) {
     const labels = words(locale), connection = settings?.getView();
     const connected = !!settings?.getSession && !!connection?.mode && connection.state.status === 'connected';
-    const available = connected && !!gitHubRepositoryFromOrigin(status?.origin) && !busy;
+    const available = !!gitHubRepositoryFromOrigin(status?.origin) && !busy;
+    const canFetch = connected || !!publicReadOrigin(settings);
     const noIncoming = status?.upstream.state === 'same' || status?.upstream.state === 'ahead';
     return <div className="twgit-receive" role="group" aria-label={labels.receive}>
         <SendCounts status={status} locale={locale}/>
         <div className="twgit-receive-actions">
-            <button type="button" disabled={!available} onClick={() => void runOperation('fetch')}>
+            <button type="button" disabled={!available || !canFetch} onClick={() => void runOperation('fetch')}>
                 <PanelIcon name="refresh"/>{labels.fetch}</button>
-            <button type="button" disabled={!available || !status?.branch || !canPull || dirty || noIncoming}
+            <button type="button" disabled={!available || !connected || !status?.branch || !canPull || dirty || noIncoming}
                 title={dirty ? labels.dirty : labels.pullHint} onClick={() => void runOperation('pull')}>
                 <PanelIcon name="download"/>{labels.pull}</button>
         </div>
