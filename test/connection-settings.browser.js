@@ -85,7 +85,7 @@ test('the next-provider preference does not switch an active session', async t =
     await expect(repository.locator('.twgit-connection-node').nth(2)).toContainText('Cloudflare');
     await repository.getByRole('button', {name: 'Connect to GitHub', exact: true}).click();
     await expect(repository).toHaveCount(0);
-    assert.deepEqual(await calls(page), [['disconnect', 'desktop'], ['select', 'cloudflare'], ['connect', origin, true, true]]);
+    assert.deepEqual(await calls(page), [['disconnect', 'desktop'], ['select', 'cloudflare'], ['connect', origin, true, false]]);
 });
 
 test('available Desktop methods gate connect and keep credentials out of the browser', async t => {
@@ -118,8 +118,8 @@ test('available Desktop methods gate connect and keep credentials out of the bro
     await expect(dialog).toHaveCount(0);
     assert.deepEqual(await calls(page), [
         ['select', 'desktop'],
-        ['connect', origin, true, true, {method: 'git-credential-helper', login: 'fixture'}],
-        ['connect', origin, true, true, {method: 'fine-grained-pat', remember: true}]
+        ['connect', origin, true, false, {method: 'git-credential-helper', login: 'fixture'}],
+        ['connect', origin, true, false, {method: 'fine-grained-pat', remember: true}]
     ]);
 });
 
@@ -160,7 +160,7 @@ test('Cloudflare connect reserves the authorization tab before the URL arrives a
     assert.equal(await authorization.evaluate(() => window.opener), null);
     await page.evaluate(() => window.connectionFixture.startAuthorization());
     await expect(authorization).toHaveURL(/github\.com\/login\/oauth\/authorize\?/);
-    assert.deepEqual(await calls(page), [['select', 'cloudflare'], ['connect', origin, true, true]]);
+    assert.deepEqual(await calls(page), [['select', 'cloudflare'], ['connect', origin, true, false]]);
     await expect(status(dialog)).toHaveText('🟡 Waiting for GitHub');
     await expect(dialog.getByRole('link', {name: 'Open GitHub authorization', exact: true})).toHaveCount(0);
     await page.evaluate(() => window.connectionFixture.completeAuthorization());
@@ -286,5 +286,29 @@ test('Desktop device authentication also closes automatically after the host con
     await expect(dialog.getByRole('link', {name: 'Open GitHub authorization', exact: true})).toBeVisible();
     await page.evaluate(() => window.connectionFixture.completeAuthorization());
     await expect(dialog).toHaveCount(0);
-    assert.deepEqual(await calls(page), [['select', 'desktop'], ['connect', origin, true, true, {method: 'github-app'}]]);
+    assert.deepEqual(await calls(page), [['select', 'desktop'], ['connect', origin, true, false, {method: 'github-app'}]]);
+});
+
+test('review consent is explicit, scoped to the displayed repository and preserves the write grant', async t => {
+    const newPage = await open(t);
+    for (const write of [false, true]) {
+        const page = await newPage();
+        const dialog = await mount(page, {connected: true, modes: ['cloudflare'], reviewRequest: {remote: origin, write}});
+        assert.deepEqual(await calls(page), []);
+        await dialog.getByRole('button', {name: 'Allow sending reviews'}).click();
+        await expect(dialog).toHaveCount(0);
+        assert.deepEqual(await calls(page), [['connect', origin, write, true]]);
+    }
+    const page = await newPage();
+    const dialog = await mount(page, {connected: true, modes: ['cloudflare'], reviewRequest: {remote: origin + '-other', write: true}});
+    await dialog.getByRole('button', {name: 'Allow sending reviews'}).click();
+    await expect(dialog.getByRole('alert')).toBeVisible();
+    assert.deepEqual(await calls(page), []);
+});
+
+test('restoring a saved Desktop connection does not request review permissions', async t => {
+    const page = await (await open(t))();
+    const dialog = await mount(page, {modes: ['desktop'], restore: true});
+    await dialog.getByRole('button', {name: /Restore/}).click();
+    assert.deepEqual(await calls(page), [['select', 'desktop'], ['restore', origin, true, false]]);
 });

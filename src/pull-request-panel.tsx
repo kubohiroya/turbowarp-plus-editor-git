@@ -124,6 +124,7 @@ export interface PullRequestConnection {
     connected(): boolean;
     /** Whether the connection was made with the grant to send reviews; then a review can be sent through it. */
     reviewGranted?(): boolean;
+    requestReview?(remote: string): void;
     /** Optional for older hosts; the merge endpoint remains authoritative. */
     writeGranted?(): boolean;
 }
@@ -370,12 +371,15 @@ function PullRequests({name, remote, labels, locale, renderBlock, locateFor, ope
                     publication={canWrite ? publication : undefined} locale={locale}/>}
         {connected && !canWrite && <p>{labels.writeMerge}</p>}
     </>;
-    // A review is written and sent for contents read over the connection, when it was made with the review grant.
-    const reviewing = !!pr?.git && !!reviewApi && !!connection?.connected() && !!connection.reviewGranted?.();
+    // Drafts are local. Only a deliberate submission can ask for a new grant.
+    const granted = connection?.reviewGranted?.();
+    const requestReview = remote && connection?.requestReview && !granted ?
+        () => connection.requestReview?.(remote) : undefined;
+    const reviewing = !!pr?.git && !!reviewApi && connected && (granted || !!requestReview);
     const itemStatus = (item: PullRequestListItem & {checks?: PullRequestObservation['checks']}) =>
         mergeLayout && item.status === 'mergeable' && item.checks && item.checks !== 'passed' && item.checks !== 'absent' ? 'blocked' : item.status;
     const reviewComposer = reviewing && reviewApi && pr && <PullRequestReviewComposer key={`${name}#${pr.number}`} api={reviewApi} name={`${name}#${pr.number}`}
-        number={pr.number} head={pr.head.sha} changedFiles={pr.files.map(file => file.path)} url={pr.url} locale={locale}/>;
+        requestReview={requestReview} number={pr.number} head={pr.head.sha} changedFiles={pr.files.map(file => file.path)} url={pr.url} locale={locale}/>;
     return <div className={`twgit-content twgit-pr-content${mergeLayout ? ' twgit-pr-merge-layout' : ''}`}>
         <aside className="twgit-pr-picker" aria-label={labels.choose}>
             <h3>{labels.choose}</h3>
@@ -501,8 +505,8 @@ function PullRequests({name, remote, labels, locale, renderBlock, locateFor, ope
                 <div role="tabpanel" id={tabId + '-panel-changes'} aria-labelledby={tabId + '-changes'}
                     hidden={activeTab !== 'changes'} tabIndex={0}>
                     {pr.git && <p className="twgit-context" role="status">{labels.viaConnection}</p>}
-                    {!mergeLayout && pr.git && connection?.connected() && !connection.reviewGranted?.() &&
-                        <p className="twgit-context" role="status">{reviewLabelsFor(locale).needsGrant}</p>}
+                    {!mergeLayout && pr.git && connection?.connected() && !reviewing &&
+                        <p className="twgit-context" role="status">{reviewLabelsFor(locale).unsupported}</p>}
                     {renderBlock ? <ProjectSourceReview showFileCount={false} files={locateFor ? pr.files.map(file => 'patch' in file ? {...file, locateBlock: locateFor(file.path, pr.head.sha)} : file) : pr.files}
                         renderBlock={renderBlock} locale={locale} rememberAs={`${name}#${pr.number}`}
                         commentAs={reviewing ? `${name}#${pr.number}` : undefined}/> :

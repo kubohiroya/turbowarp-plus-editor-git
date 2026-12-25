@@ -20,7 +20,7 @@ catAfter.move.next = 'turn';
 catAfter.turn = block('motion_turnright', {parent: 'move', inputs: {DEGREES: [1, [4, '15']]}});
 const files = [{path: 'game/project.source.json', before: source('Cat', cat), after: source('Cat', catAfter)}];
 
-async function open(t, locale) {
+async function open(t, locale, needsGrant = false) {
     const server = await serveEditorRuntime({script: fileURLToPath(new URL('./review-composer-page.js', import.meta.url))});
     const browser = await chromium.launch();
     t.after(async () => {await browser.close(); await server.close();});
@@ -30,7 +30,7 @@ async function open(t, locale) {
     page.on('console', message => {if (message.type() === 'error') errors.push(message.text());});
     t.after(() => assert.deepEqual(errors, []));
     await page.goto(server.url);
-    await page.evaluate(value => mountReviewComposer(value), {files, locale, head});
+    await page.evaluate(value => mountReviewComposer(value), {files, locale, head, needsGrant});
     const script = page.locator('.twgit-review-script').first();
     await script.locator('summary').click();
     await script.locator('svg .blocklyBlockCanvas path.blocklyPath').first().waitFor({timeout: 10_000});
@@ -83,4 +83,21 @@ test('shows a pending review left on GitHub in Japanese and discards it on reque
     assert.equal((await fixture()).pending, false);
     assert.equal(await script.getByRole('textbox', {name: 'このコードへのコメント'}).inputValue(), '回る前に少し待つとよさそうです。');
     assert.equal(await composer.getByRole('button', {name: 'レビューを送信'}).count(), 1);
+});
+
+test('drafting is local and granting permission never submits the draft automatically', async t => {
+    const {page, fixture} = await open(t, 'en', true);
+    const body = page.getByRole('textbox', {name: 'Overall comment'});
+    await body.fill('Check the steps.');
+    const send = page.getByRole('button', {name: 'Send Review', exact: true});
+    assert.equal(await page.evaluate(() => reviewRequests), 0);
+    await send.click();
+    assert.equal(await page.evaluate(() => reviewRequests), 1);
+    assert.equal(await body.inputValue(), 'Check the steps.');
+    await page.evaluate(() => grantReview());
+    assert.equal(await body.inputValue(), 'Check the steps.');
+    assert.equal((await fixture()).requests.some(op => /add|submit/i.test(op)), false);
+    await send.click();
+    await page.getByText('Sent the review.').waitFor();
+    assert.equal((await fixture()).reviews, 1);
 });

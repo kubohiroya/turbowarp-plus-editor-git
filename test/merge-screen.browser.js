@@ -143,3 +143,14 @@ test('a merged PR shows its target and compares the local version without modify
     await expect(status).toHaveCount(0);
     assert.equal(await page.evaluate(() => mergeFixture.mergeCalls.length), 0);
 });
+
+test('viewing merge conditions and editing a draft require no review grant', async t => {
+    const {page, picker, center} = await open(t);
+    await picker.getByRole('button', {name: /#7/}).click();
+    await center.locator('details:has([data-git-review-composer]) > summary').click({timeout: 6000});
+    await center.getByRole('textbox', {name: '全体のコメント'}).fill('歩数を確認しました。');
+    assert.deepEqual(await page.evaluate(() => mergeFixture.reviewRequests), []);
+    await center.getByRole('button', {name: 'レビューを送信', exact: true}).click();
+    assert.deepEqual(await page.evaluate(() => mergeFixture.reviewRequests), ['https://github.com/fixture/work.git']);
+    assert.deepEqual(await page.evaluate(() => mergeFixture.mergeCalls), []);
+});

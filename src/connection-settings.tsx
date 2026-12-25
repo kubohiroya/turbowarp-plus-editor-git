@@ -5,6 +5,7 @@ import {gitHubRepositoryFromOrigin} from './github-pull-requests.js';
 import {PanelIcon} from './panel-navigation.js';
 import {PlusDialogActions, PlusDialogFrame} from '@kubohiroya/turbowarp-plus-editor-windows';
 import {dialogWords} from './dialog-words.js';
+import {reviewLabelsFor} from './messages.js';
 import {ConnectionRoute} from './connection-route.js';
 
 type DesktopAuthOptions =
@@ -144,9 +145,10 @@ export function GitConnectionPreferences({view, modes, locale, onClose}: {
     </PlusDialogFrame>;
 }
 
-export function ConnectionSettings({view, settings, locale, readOrigin, projectName, busy, setBusy, onChange, onClose}: {
+export function ConnectionSettings({view, settings, locale, readOrigin, projectName, reviewRequest, busy, setBusy, onChange, onClose}: {
     view: Window; settings: GitConnectionSettings; locale: string; readOrigin?: () => Promise<string | undefined>;
     projectName?: string;
+    reviewRequest?: {remote: string; write: boolean};
     busy: boolean; setBusy(busy: boolean): void; onChange(): void; onClose(): void;
 }) {
     const labels = locale.startsWith('ja') ? ja : en;
@@ -180,8 +182,8 @@ export function ConnectionSettings({view, settings, locale, readOrigin, projectN
     const {mode: sessionMode, state, proxyOrigin, authorization} = settings.getView();
     const mode = state.status === 'connected' || state.status === 'connecting' ? sessionMode : preferredMode(view, settings.modes);
     useEffect(() => {
-        if (state.status === 'connected' && closeWhenConnected.current) onClose();
-    }, [state.status]);
+        if (state.status === 'connected' && closeWhenConnected.current && !busy && !error) onClose();
+    }, [state.status, busy, error]);
     useEffect(() => {
         if (!mode || state.status !== 'connecting' || busy || error) return;
         const timer = view.setTimeout(() => {
@@ -224,11 +226,15 @@ export function ConnectionSettings({view, settings, locale, readOrigin, projectN
 
     const auth: DesktopAuthOptions = method === 'fine-grained-pat' ? {method, remember} :
         method === 'git-credential-helper' ? {method, login: login.trim()} : {method};
-    const locked = busy || state.status === 'connecting' || state.status === 'connected';
+    const review = !!reviewRequest;
+    const write = reviewRequest?.write ?? true;
+    const consent = reviewLabelsFor(locale);
+    const locked = busy || state.status === 'connecting' ||
+        (state.status === 'connected' && (!review || settings.getView().review === true));
     const desktopReady = mode !== 'desktop' || !!methods?.includes(method);
     const withRemote = (action: (remote: string) => Promise<void>) => run(async () => {
         const remote = await readOrigin?.();
-        if (!remote || remote !== origin) throw new Error('INVALID_REMOTE');
+        if (!remote || remote !== origin || (reviewRequest && reviewRequest.remote !== remote)) throw new Error('INVALID_REMOTE');
         if (mode && sessionMode !== mode) await settings.select(mode);
         await action(remote);
     });
@@ -247,8 +253,8 @@ export function ConnectionSettings({view, settings, locale, readOrigin, projectN
         pendingPopup.current = popup;
         let navigated = false;
         return withRemote(async remote => {
-            if (mode === 'desktop') await settings.connect(remote, true, true, auth);
-            else await settings.connect(remote, true, true);
+            if (mode === 'desktop') await settings.connect(remote, write, review, auth);
+            else await settings.connect(remote, write, review);
             const link = settings.getView().authorization;
             if (active.current && popup && !popup.closed && link) {
                 popup.location.replace(link.url);
@@ -263,20 +269,21 @@ export function ConnectionSettings({view, settings, locale, readOrigin, projectN
     };
     const restore = () => withRemote(async remote => {
         closeWhenConnected.current = true;
-        await settings.restoreDesktop?.(remote, true, true);
+        await settings.restoreDesktop?.(remote, write, review);
     });
-    const connected = !!mode && state.status === 'connected';
+    const connected = !!mode && state.status === 'connected' && !review;
     // The action row holds only the step this dialog is for. Disconnecting changes the connection shown in the body,
     // so its button sits beside that status instead.
     const actions = mode && settings.modes.length > 0 && <PlusDialogActions>
-        <button type="button" data-dialog-action="confirm" aria-label={labels.connect}
+        <button type="button" data-dialog-action="confirm" aria-label={review ? consent.allowReview : labels.connect}
             disabled={locked || !repository || !desktopReady ||
                 (mode === 'desktop' && auth.method === 'git-credential-helper' && !auth.login)} onClick={connect}>
-            {labels.connectAction}</button>
+            {review ? consent.allowReview : labels.connectAction}</button>
     </PlusDialogActions>;
     return <PlusDialogFrame title={labels.repositoryTitle} closeLabel={dialogWords(locale).close} size="large"
         onRequestClose={onClose} actions={actions || undefined}>
         <div className="twgit-panel twgit-panel-embedded twgit-connection-content twgit-connection-visual">
+            {review && <p>{consent.needsGrant}</p>}
             {settings.modes.length > 0 && <p className="twgit-connection-status" data-git-connection-state="" role="status">
                 <span aria-hidden="true">{connectionStatusIcons[state.status]}</span> {labels[state.status]}
             </p>}

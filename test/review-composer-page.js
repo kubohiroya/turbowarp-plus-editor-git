@@ -11,7 +11,7 @@ import windowsStyle from '@kubohiroya/turbowarp-plus-editor-windows/styles.css';
 const style = windowsStyle + gitStyle;
 import {createReviewFixture, reviewRemote, reviewSession} from './github-review-fixture.js';
 
-globalThis.mountReviewComposer = async ({files, locale, head}) => {
+globalThis.mountReviewComposer = async ({files, locale, head, needsGrant}) => {
     const runtime = await EditorRuntime.start(document.getElementById('workspace'), {locale});
     document.head.append(Object.assign(document.createElement('style'), {textContent: style}));
     document.body.style.cssText = 'margin: 0; background: Canvas; font: 13px/1.5 "Helvetica Neue", Helvetica, Arial, sans-serif';
@@ -25,9 +25,12 @@ globalThis.mountReviewComposer = async ({files, locale, head}) => {
     host.style.cssText = 'max-width: 900px; padding: 16px';
     document.body.replaceChildren(host);
     const reviewFiles = files.map(({path, before, after}) => ({path, patch: createProjectSourceDiff(before, after)}));
-    render(React.createElement(React.Fragment, null,
+    globalThis.reviewRequests = 0;
+    const draw = requestReview => render(React.createElement(React.Fragment, null,
         React.createElement(ProjectSourceReview, {title: 'Ask before moving', files: reviewFiles, renderBlock, locale, rememberAs: name,
             commentAs: name}),
         React.createElement(PullRequestReviewComposer, {api, name, number: 7, head, changedFiles: files.map(file => file.path),
-            url: 'https://github.com/fixture/work/pull/7', locale})), host);
+            url: 'https://github.com/fixture/work/pull/7', locale, requestReview})), host);
+    globalThis.grantReview = () => draw(undefined);
+    draw(needsGrant ? () => {globalThis.reviewRequests++;} : undefined);
 };

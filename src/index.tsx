@@ -395,7 +395,7 @@ function GitPanel({vm, document, host, controller, views}: {
     const [prDraft, setPrDraft] = useState<PullRequestDraft>({base: '', title: '', body: ''});
     const [, updateConnection] = useState(0);
     const [connectionBusy, setConnectionBusy] = useState(false);
-    const [connectionOpen, setConnectionOpen] = useState(false);
+    const [connectionOpen, setConnectionOpen] = useState<boolean | {remote: string; write: boolean}>(false);
     const [release, setRelease] = useState<{github: string | null; exportProject?: () => void}>();
     const [panelId] = useState(() => `twgit-${++nextPanelId}`);
     const [locale, setLocale] = useState(document.documentElement.lang || 'en');
@@ -877,7 +877,12 @@ function GitPanel({vm, document, host, controller, views}: {
         const settings = host.connectionSettings;
         const getSession = settings?.getSession;
         return getSession ? {getSession, connected: () => settings.getView().state.status === 'connected',
-            reviewGranted: () => settings.getView().review === true, writeGranted: () => settings.getView().write === true} : undefined;
+            reviewGranted: () => settings.getView().review === true,
+            requestReview: (remote: string) => {
+                const view = settings.getView();
+                if (view.state.status === 'connected' && !view.review) setConnectionOpen({remote, write: view.write === true});
+            },
+            writeGranted: () => settings.getView().write === true} : undefined;
     }, [host]);
     const [message, setMessage] = useState('');
     // undefined while unknown, null when this repository's Git settings name no author.
@@ -1198,6 +1203,7 @@ function GitPanel({vm, document, host, controller, views}: {
         [published, state.repository, state.snapshot, folderOpen, connectionStatus]);
     const connectionDialog = connectionOpen && host.connectionSettings && <ConnectionSettings
         view={document.defaultView!} settings={host.connectionSettings}
+        reviewRequest={typeof connectionOpen === 'object' ? connectionOpen : undefined}
         projectName={state.repositoryName}
         locale={locale} readOrigin={readOrigin} busy={connectionBusy} setBusy={setConnectionBusy}
         onChange={() => {updateConnection(value => value + 1); views?.changed();}} onClose={() => setConnectionOpen(false)}/>;
