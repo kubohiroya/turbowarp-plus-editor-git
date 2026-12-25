@@ -50,7 +50,9 @@ globalThis.mountMergeScreen = ({locale = 'ja', layout = 'merge'} = {}) => {
             author: 'Fixture', timestamp: 1_800_000_000, parents: [base]}], limited: false})
     };
     const connection = {getSession: async () => null, connected: () => state.connected,
-        reviewGranted: () => false, writeGranted: () => state.write};
+        reviewGranted: () => false, writeGranted: () => state.write,
+        requestReview: remote => {mergeFixture.reviewRequests.push(remote);}};
+    mergeFixture.reviewRequests = [];
     const observation = number => ({number, repositoryId: 1, headRepositoryId: 1, head: 'feature-' + number, base: 'main',
         headOid: state.mismatch ? 'f'.repeat(40) : heads[number], baseOid: base,
         state: number === 9 ? 'merged' : state.closed ? 'closed' : 'open',

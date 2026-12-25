@@ -211,7 +211,8 @@ test('Cloudflare grants a job only after BFF approval and never navigates to ano
                 close() {popupOpen = false;}} as Window;
         }},
         bffOrigin, proxyOrigin,
-        async getSession(url, write) {
+        async getSession(url, write, ...extra: unknown[]) {
+            assert.deepEqual(extra, []);
             assert.equal(url, remote);
             assert.equal(write, true);
             return {connection: {mode: 'cloudflare', proxyOrigin}, account: {login: 'Octocat'}, bearer,

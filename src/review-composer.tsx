@@ -48,7 +48,8 @@ function resultMessage(result: ReviewResult, labels: ReviewLabels) {
  * The overall comment, the result, how the code comments will be sent, and the send button of a pull request review.
  * The code comments are written under each code change of the review that shares `name`.
  */
-export function PullRequestReviewComposer({api, name, number, head, changedFiles, url, locale}: {
+export function PullRequestReviewComposer({api, name, number, head, changedFiles, url, locale, requestReview}: {
+    requestReview?(): void;
     api: GitHubReviewApi;
     /** Where the draft is kept, such as `owner/repo#42`. */
     name: string;
@@ -69,6 +70,7 @@ export function PullRequestReviewComposer({api, name, number, head, changedFiles
     const active = useRef(true);
     useEffect(() => {active.current = true; return () => {active.current = false;};}, []);
     const target = {api, name, number, head, changedFiles};
+    const needsGrant = !!requestReview;
 
     const run = async (kind: 'send' | 'check', action: () => Promise<ReviewResult>) => {
         if (busy || blocked) return;
@@ -99,10 +101,10 @@ export function PullRequestReviewComposer({api, name, number, head, changedFiles
             if (controller.signal.aborted) return;
             setRoute(reviewRoute(api));
             const state = readReviewDraft(name).submit?.state;
-            if (state === 'start-unknown' || state === 'submit-unknown') await run('check', () => checkReview(target));
+            if (!needsGrant && (state === 'start-unknown' || state === 'submit-unknown')) await run('check', () => checkReview(target));
         })();
         return () => controller.abort();
-    }, [api, name, number]);
+    }, [api, name, number, needsGrant]);
     // The comments were written for the head they were first written on.
     const hasWords = !!draft.body || Object.values(draft.comments).some(comment => comment.body);
     useEffect(() => {
@@ -142,11 +144,12 @@ export function PullRequestReviewComposer({api, name, number, head, changedFiles
             <div className="twgit-review-actions">
                 {(!submit || submit.state === 'pending') && <button type="button" data-git-review-send="" disabled={disabled || !!problem}
                     title={problem ? resultMessage({outcome: 'not-sent', code: problem}, labels) : undefined}
-                    onClick={() => void run('send', () => sendReview(target))}>{submit ? labels.sendAgain : labels.send}</button>}
+                    onClick={requestReview ?? (() => void run('send', () => sendReview(target)))}>{submit ? labels.sendAgain : labels.send}</button>}
                 {(submit?.state === 'start-unknown' || submit?.state === 'submit-unknown') &&
                     <button type="button" disabled={disabled} onClick={() => void run('check', () => checkReview(target))}>{labels.check}</button>}
-                {(submit?.state === 'pending' || submit?.state === 'left') &&
+                {(submit?.state === 'pending' || submit?.state === 'left') && !needsGrant &&
                     <button type="button" disabled={disabled} onClick={() => void run('send', () => discardReview(target))}>{labels.discard}</button>}
+                {submit?.state === 'pending' && needsGrant && pullLink}
                 {(submit?.state === 'left' || result?.outcome === 'lost') && <>
                     {pullLink}
                     <button type="button" disabled={disabled} onClick={() => {forgetReviewSubmission(name); setResult(null);}}>{labels.forget}</button>
