@@ -37,7 +37,7 @@ test('diagnose the lost check', async t => {
     const server = await serveEditorRuntime({script: fileURLToPath(new URL('./browser-storage-page.js', import.meta.url))});
     t.after(() => server.close());
     const end = Date.now() + Number(process.env.DIAGNOSE_MS ?? 150000);
-    let shown = 0, runs = 0, lost = 0, other = 0;
+    let shown = 0, turned = 0, runs = 0, lost = 0, other = 0;
     await Promise.all(Array.from({length: 4}, async () => {
         while (Date.now() < end) {
             const profile = await fs.mkdtemp(path.join(os.tmpdir(), 'twgit-diagnose-'));
@@ -50,15 +50,26 @@ test('diagnose the lost check', async t => {
                 const dialog = page.getByRole('dialog', {name: 'Local Git'});
                 await page.locator('#side').getByRole('button', {name: 'Choose Repository…'}).click();
                 await dialog.getByText('Repository: twgit-test').waitFor();
-                await page.evaluate(() => writeNotes('second\n'));
-                await dialog.getByRole('button', {name: 'Refresh local status', exact: true}).click();
+                await page.waitForTimeout(300);
                 await dialog.getByRole('list', {name: 'Local Git views'}).getByRole('button', {name: 'Commit', exact: true}).click();
+                // A background read finds the change first, then the pressed refresh turns the shown box off and on again.
+                await page.evaluate(async gap => {
+                    await writeNotes('second\n');
+                    window.log.push('--- focus');
+                    window.dispatchEvent(new Event('focus'));
+                    await new Promise(resolve => setTimeout(resolve, gap));
+                    window.log.push('--- refresh');
+                    [...document.querySelectorAll('button')].find(button =>
+                        (button.getAttribute('aria-label') ?? button.textContent).includes('Refresh local status')).click();
+                }, [0, 20, 60, 120, 250][runs % 5]);
                 runs++;
                 await dialog.getByRole('checkbox', {name: 'Include in commit: notes.txt'}).check({timeout: 20000}).catch(async error => {
                     lost++;
                     await page.waitForTimeout(500);
                     if (lost < 6) console.log(`LOST ${error.message.split('\n')[0]}\n${(await page.evaluate(() => window.log)).slice(-40).join('\n')}`);
                 });
+                const log = await page.evaluate(() => window.log);
+                if (log.slice(log.lastIndexOf('--- focus')).some(line => line.includes('disabled=true'))) turned++;
                 if (!shown++) console.log(`FIRST\n${(await page.evaluate(() => window.log)).slice(-30).join('\n')}`);
             } catch (error) {
                 other++;
@@ -69,5 +80,5 @@ test('diagnose the lost check', async t => {
             }
         }
     }));
-    console.log(`DIAGNOSE runs=${runs} lost=${lost} other=${other}`);
+    console.log(`DIAGNOSE runs=${runs} turned=${turned} lost=${lost} other=${other}`);
 });
