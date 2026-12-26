@@ -38,7 +38,7 @@ export function DeviceCodeDialog({view, locale, authorization, onClose}: {
             <button type="button" ref={openButton} data-dialog-action="confirm" disabled={!authorization}
                 onClick={() => {if (authorization) view.open(authorization.url, '_blank', 'noopener,noreferrer');}}>{words.open}</button>
         </PlusDialogActions>}>
-        <div className="twgit-panel twgit-panel-embedded twgit-device-code-content">
+        <div className="twgit-panel twgit-panel-embedded twgit-auth-content">
             <p>{words.instruction}</p>
             <p className="twgit-device-code" role="img" aria-label={userCode ? `${words.code} ${userCode}` : words.loading}>
                 {/* Inline boxes, not flex items: selecting them copies the code on one line. */}
@@ -46,7 +46,7 @@ export function DeviceCodeDialog({view, locale, authorization, onClose}: {
                     <span key={index} className={character === '-' ? undefined : 'twgit-device-code-box'}>{character}</span>)}
             </p>
             <p role="status">{userCode ? words.waiting : words.loading}</p>
-            <p className="twgit-device-code-caution">{words.caution}</p>
+            <p className="twgit-auth-caution">{words.caution}</p>
             <p><a href="https://github.com/settings/apps/authorizations" target="_blank"
                 rel="noopener noreferrer">{words.revokeApp}</a></p>
         </div>

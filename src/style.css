@@ -250,16 +250,19 @@
 .twgit-connection-repository svg { flex: none; margin-block-start: 1px; }
 .twgit-connection-visual > .twgit-connection-status { margin: 0 0 8px; font-size: 13px; font-weight: 600; }
 .twgit-connection-visual > .twgit-connection-disconnect { align-self: flex-start; margin: 0 0 12px; }
-.twgit-connection-visual > .twgit-connection-restore { align-self: flex-start; margin: 4px 0; }
-.twgit-device-code-content > p { margin: 0 0 12px; overflow-wrap: anywhere; }
+.twgit-connection-visual > .twgit-auth-methods { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0 0; }
+.twgit-auth-methods > button { flex: 1 1 240px; min-height: 44px; padding: 8px 12px; font-weight: 600; text-align: center; }
+.twgit-auth-methods > button:hover:not(:disabled) { background: color-mix(in srgb, currentColor 12%, Canvas); }
+.twgit-auth-content > label { display: block; margin: 0 0 12px; }
+.twgit-auth-content > p { margin: 0 0 12px; overflow-wrap: anywhere; }
 /* The Desktop page keeps its light link color in the dark theme; the GUI's own variable follows the theme. */
-.twgit-connection-content > p a, .twgit-device-code-content a { color: var(--link-color, LinkText); }
-.twgit-device-code-content > .twgit-device-code { margin: 20px 0; text-align: center; white-space: nowrap;
+.twgit-connection-content > p a, .twgit-auth-content a { color: var(--link-color, LinkText); }
+.twgit-auth-content > .twgit-device-code { margin: 20px 0; text-align: center; white-space: nowrap;
     font: 600 clamp(13px, 4.2vw, 26px)/1.8 ui-monospace, monospace; user-select: text; }
 .twgit-device-code > span { margin: 0 .1em; }
 .twgit-device-code > .twgit-device-code-box { display: inline-block; width: 1.5em; border: 1.5px solid GrayText; border-radius: 6px;
     background: color-mix(in srgb, CanvasText 5%, Canvas); }
-.twgit-device-code-content > .twgit-device-code-caution { padding: 8px 12px; border-inline-start: 4px solid #d2a300;
+.twgit-auth-content > .twgit-auth-caution { padding: 8px 12px; border-inline-start: 4px solid #d2a300;
     background: color-mix(in srgb, #d2a300 12%, Canvas); }
 .twgit-connection-icon { display: inline-flex; position: relative; flex: none; }
 .twgit-connection-badge {

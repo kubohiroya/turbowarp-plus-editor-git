@@ -7,13 +7,9 @@ import {PlusDialogActions, PlusDialogFrame} from '@kubohiroya/turbowarp-plus-edi
 import {dialogWords} from './dialog-words.js';
 import {reviewLabelsFor} from './messages.js';
 import {ConnectionRoute} from './connection-route.js';
-import {DeviceCodeDialog, deviceCodeTitle} from './device-code-dialog.js';
-
-type DesktopAuthOptions =
-    | {method: 'github-app'}
-    | {method: 'fine-grained-pat'; remember: boolean}
-    | {method: 'git-credential-helper'; login: string};
-type DesktopAuthMethod = DesktopAuthOptions['method'];
+import {DeviceCodeDialog} from './device-code-dialog.js';
+import {DesktopAuthDialog, desktopAuthTitle} from './desktop-auth-dialog.js';
+import type {DesktopAuthMethod, DesktopAuthOptions} from './desktop-auth-dialog.js';
 
 export interface GitConnectionSettings {
     openAccountSettings?(locale: string): void;
@@ -47,14 +43,9 @@ const en = {
     unavailable: 'No GitHub connection is configured.',
     error: 'GitHub connection failed. Retry using the selected connection.',
     invalid: 'The selected repository needs a GitHub HTTPS origin.',
-    authMethod: 'How to sign in to GitHub', 'github-app': 'Enter a code on GitHub (recommended)',
-    'fine-grained-pat': 'Use an access token you created', 'git-credential-helper': 'Use the sign-in saved in Git on this device',
-    deviceHelp: 'Opens GitHub in your browser, where you enter the code shown next. There is nothing to prepare.',
-    credentialHelp: 'Uses the GitHub sign-in that Git on this device already has saved.',
+    authMethods: 'Choose how to authenticate with GitHub',
     noDesktopMethod: 'No Desktop authentication method is available for this repository.',
-    login: 'GitHub account name', remember: 'Save the token on this device',
-    tokenHelp: 'Create a fine-grained token', nativeToken: 'Enter a token you created on GitHub in the dialog that opens next.',
-    restore: 'Connect with the saved token', noSaved: 'There is no token saved on this device.',
+    noSaved: 'There is no token saved on this device.',
     pullHint: 'Apply GitHub changes to the current local branch and working files.',
     allowPush: 'Allow sending to GitHub (push)', sync: 'Sync with GitHub', localBranch: 'Current local branch', detached: 'Detached HEAD', fetch: 'Update remote refs (fetch)', pull: 'Update local branch and files (pull)', push: 'Send current branch (push)'
 };
@@ -68,14 +59,9 @@ const ja: typeof en = {
     unavailable: 'GitHub 接続先が設定されていません。',
     error: 'GitHub 接続に失敗しました。選択中の方式で再試行してください。',
     invalid: '選択したリポジトリには GitHub の HTTPS リモート origin が必要です。',
-    authMethod: 'GitHub の認証のしかた', 'github-app': 'GitHub の画面でコードを入力する（おすすめ）',
-    'fine-grained-pat': '自分で作ったアクセストークンを使う', 'git-credential-helper': 'この端末の Git に保存した認証情報を使う',
-    deviceHelp: 'ブラウザーで GitHub を開き、次の画面に出るコードを入力します。事前の準備はいりません。',
-    credentialHelp: 'この端末の Git にすでに保存されている、GitHub の認証情報を使います。',
-    noDesktopMethod: 'このリポジトリで利用できる Desktop の認証方式がありません。',
-    login: 'GitHub アカウント名', remember: 'この端末にトークンを保存する',
-    tokenHelp: 'Fine-grained トークンを作成する', nativeToken: 'GitHub で作ったトークンを、次に開くダイアログに入力します。',
-    restore: '保存したトークンで接続', noSaved: 'この端末に保存したトークンがありません。',
+    authMethods: 'GitHub の認証方法を選んでください',
+    noDesktopMethod: 'このリポジトリで利用できる Desktop の認証方法がありません。',
+    noSaved: 'この端末に保存したトークンがありません。',
     pullHint: 'GitHub の変更を、現在のローカルブランチと作業ファイルに反映します。',
     allowPush: 'GitHub に送ることを許可する（push）', sync: 'GitHub と同期', localBranch: '現在のローカルブランチ', detached: 'ブランチ未選択', fetch: 'リモートの情報を更新（fetch）', pull: '手元のブランチとファイルを更新（pull）', push: '現在のブランチを送る（push）'
 };
@@ -155,12 +141,10 @@ export function ConnectionSettings({view, settings, locale, readOrigin, projectN
     const labels = locale.startsWith('ja') ? ja : en;
     const [error, setError] = useState<'error' | 'invalid' | 'noSaved' | null>(null);
     const [methods, setMethods] = useState<readonly DesktopAuthMethod[] | null>(null);
-    const [method, setMethod] = useState<DesktopAuthMethod>('github-app');
+    // The method whose dialog is open.
+    const [method, setMethod] = useState<DesktopAuthMethod | null>(null);
     const [origin, setOrigin] = useState<string | null | undefined>(undefined);
-    const [login, setLogin] = useState('');
-    const [remember, setRemember] = useState(false);
     const [openedAuthorization, setOpenedAuthorization] = useState<string | null>(null);
-    const [deviceCodeOpen, setDeviceCodeOpen] = useState(false);
     const closeWhenConnected = useRef(settings.getView().state.status === 'connecting');
     const pendingPopup = useRef<Window | null>(null);
     const authorizationPopup = useRef<Window | null>(null);
@@ -199,7 +183,7 @@ export function ConnectionSettings({view, settings, locale, readOrigin, projectN
     }, [mode, state.status, busy, error, settings, view]);
     // Close the code dialog when the attempt ends, and on an error so that the message behind it can be read.
     const authenticating = !error && (busy || state.status === 'connecting');
-    useEffect(() => {if (!authenticating) setDeviceCodeOpen(false);}, [authenticating]);
+    useEffect(() => {if (!authenticating) setMethod(open => open === 'github-app' ? null : open);}, [authenticating]);
     const repository = origin && gitHubRepositoryFromOrigin(origin);
     useEffect(() => {
         let current = true;
@@ -218,7 +202,6 @@ export function ConnectionSettings({view, settings, locale, readOrigin, projectN
                 await settings.getDesktopAuthMethods(remote) : ['github-app'];
             if (!current) return;
             setMethods(available);
-            setMethod(choice => available.includes(choice) ? choice : available[0] ?? 'github-app');
         }
         void load(origin).catch(() => {
             if (current) {
@@ -229,25 +212,21 @@ export function ConnectionSettings({view, settings, locale, readOrigin, projectN
         return () => {current = false;};
     }, [mode, origin, settings]);
 
-    const auth: DesktopAuthOptions = method === 'fine-grained-pat' ? {method, remember} :
-        method === 'git-credential-helper' ? {method, login: login.trim()} : {method};
     const review = !!reviewRequest;
     const write = reviewRequest?.write ?? true;
     const consent = reviewLabelsFor(locale);
     const locked = busy || state.status === 'connecting' ||
         (state.status === 'connected' && (!review || settings.getView().review === true));
-    const desktopReady = mode !== 'desktop' || !!methods?.includes(method);
     const withRemote = (action: (remote: string) => Promise<void>) => run(async () => {
         const remote = await readOrigin?.();
         if (!remote || remote !== origin || (reviewRequest && reviewRequest.remote !== remote)) throw new Error('INVALID_REMOTE');
         if (mode && sessionMode !== mode) await settings.select(mode);
         await action(remote);
     });
-    const connect = () => {
+    const connect = (auth?: DesktopAuthOptions) => {
         if (locked) return;
         closeWhenConnected.current = true;
         setOpenedAuthorization(null);
-        if (mode === 'desktop' && method === 'github-app') setDeviceCodeOpen(true);
         // Reserve the tab before any await, while the button's user activation is available.
         let popup: Window | null = null;
         if (mode === 'cloudflare') {
@@ -278,27 +257,25 @@ export function ConnectionSettings({view, settings, locale, readOrigin, projectN
         await settings.restoreDesktop?.(remote, write, review);
     });
     const connected = !!mode && state.status === 'connected' && !review;
-    // Once an attempt starts or the repository is connected, there is no method left to choose.
-    const choosingMethod = !connected && state.status !== 'connecting';
     // The action row holds only the step this dialog is for. Disconnecting changes the connection shown in the body,
     // so its button sits beside that status instead.
     const awaitingCode = state.status === 'connecting' && !!authorization?.userCode;
-    const usesDeviceCode = awaitingCode || (mode === 'desktop' && method === 'github-app' && !!methods?.includes(method));
-    // While GitHub waits for the code, the button brings the closed code dialog back; clearing an error resumes the checks.
-    const showCode = () => {
+    // While GitHub waits for the code, only its button is left; it brings the closed code dialog back. Once the
+    // repository is connected, there is no method left to choose.
+    const offered = awaitingCode ? ['github-app' as const] : connected || state.status === 'connecting' ? [] : methods ?? [];
+    const choose = (choice: DesktopAuthMethod) => {
+        // Clearing an error also resumes the checks for a code that is still waiting.
         setError(null);
-        setDeviceCodeOpen(true);
+        setMethod(choice);
+        if (choice === 'github-app' && !awaitingCode) void connect({method: choice});
     };
-    const consenting = review && !awaitingCode;
-    const actions = mode && settings.modes.length > 0 && <PlusDialogActions>
-        <button type="button" data-dialog-action="confirm"
-            aria-label={consenting ? consent.allowReview : usesDeviceCode ? undefined : labels.connect}
-            disabled={!awaitingCode && (locked || !repository || !desktopReady ||
-                (mode === 'desktop' && auth.method === 'git-credential-helper' && !auth.login))}
-            onClick={awaitingCode ? showCode : connect}>
-            {consenting ? consent.allowReview : usesDeviceCode ? deviceCodeTitle(locale) : labels.connectAction}</button>
+    const formMethod = method !== 'github-app' && !connected && method && methods?.includes(method) ? method : null;
+    const actions = mode && mode !== 'desktop' && <PlusDialogActions>
+        <button type="button" data-dialog-action="confirm" aria-label={review ? consent.allowReview : labels.connect}
+            disabled={locked || !repository} onClick={() => void connect()}>
+            {review ? consent.allowReview : labels.connectAction}</button>
     </PlusDialogActions>;
-    // The code dialog is a sibling: React would pass its Esc on to a frame that contained it.
+    // The method's dialog is a sibling: React would pass its Esc on to a frame that contained it.
     return <><PlusDialogFrame title={labels.repositoryTitle} closeLabel={dialogWords(locale).close} size="large"
         onRequestClose={onClose} actions={actions || undefined}>
         <div className="twgit-panel twgit-panel-embedded twgit-connection-content twgit-connection-visual">
@@ -312,40 +289,33 @@ export function ConnectionSettings({view, settings, locale, readOrigin, projectN
                 <ConnectionRoute state={state} mode={mode ?? undefined} repository={repository} locale={locale}
                     projectName={projectName} proxyOrigin={sessionMode === mode ? proxyOrigin : undefined}/>
                 {origin === null && <p>{labels.noRemote}</p>}
-                {mode === 'desktop' && methods && choosingMethod && <>
-                    {methods.length === 0 && <p>{labels.noDesktopMethod}</p>}
-                    {methods.length > 0 && (methods.length > 1 || methods[0] !== 'github-app') &&
-                        <label>{labels.authMethod} <select value={method} disabled={locked}
-                            onChange={event => setMethod(event.currentTarget.value as DesktopAuthMethod)}>
-                            {methods.map(choice => <option key={choice} value={choice}>{labels[choice]}</option>)}
-                        </select></label>}
-                    {methods.includes(method) && method === 'github-app' && <p>{labels.deviceHelp}</p>}
-                    {methods.includes(method) && method === 'fine-grained-pat' && <>
-                        <p>{labels.nativeToken} <a href="https://github.com/settings/personal-access-tokens/new" target="_blank"
-                            rel="noopener noreferrer">{labels.tokenHelp}</a></p>
-                        <label><input type="checkbox" checked={remember} disabled={locked}
-                            onChange={event => setRemember(event.currentTarget.checked)}/> {labels.remember}</label>
-                        {/* Only a token can be saved: the device code flow and Git's credentials never are. */}
-                        {settings.canRestoreDesktop && <button type="button" className="twgit-connection-restore"
-                            disabled={locked || !repository} onClick={restore}>{labels.restore}</button>}
-                    </>}
-                    {methods.includes(method) && method === 'git-credential-helper' && <>
-                        <p>{labels.credentialHelp}</p>
-                        <label>{labels.login} <input type="text" value={login} maxLength={100} autoComplete="off"
-                            disabled={locked} onChange={event => setLogin(event.currentTarget.value)}/></label>
-                    </>}
+                {mode === 'desktop' && methods?.length === 0 && !connected && <p>{labels.noDesktopMethod}</p>}
+                {mode === 'desktop' && offered.length > 0 && <>
+                    {offered.length > 1 && <p>{labels.authMethods}</p>}
+                    <div className="twgit-auth-methods" role="group" aria-label={labels.authMethods}>
+                        {offered.map(choice => <button key={choice} type="button" aria-haspopup="dialog"
+                            disabled={!awaitingCode && (locked || !repository)} onClick={() => choose(choice)}>
+                            {desktopAuthTitle(locale, choice)}</button>)}
+                    </div>
                 </>}
                 {mode && <>
                     {authorization && !authorization.userCode && authorization.url !== openedAuthorization &&
                         <p><a href={authorization.url} target="_blank" rel="noopener noreferrer">{labels.open}</a></p>}
                 </>}
             </>}
-            {error && <p className="twgit-error" role="alert">{labels[error]}</p>}
+            {error && !formMethod && <p className="twgit-error" role="alert">{labels[error]}</p>}
         </div>
     </PlusDialogFrame>
-    {deviceCodeOpen && authenticating &&
+    {method === 'github-app' && authenticating &&
         <DeviceCodeDialog view={view} locale={locale} authorization={awaitingCode ? authorization : undefined}
-            onClose={() => setDeviceCodeOpen(false)}/>}
+            onClose={() => setMethod(null)}/>}
+    {formMethod && <DesktopAuthDialog key={formMethod} method={formMethod} locale={locale} disabled={locked || !repository}
+        error={error ? labels[error] : undefined} reviewLabel={review ? consent.allowReview : undefined}
+        onConnect={auth => void connect(auth)} onRestore={settings.canRestoreDesktop ? restore : undefined}
+        onClose={() => {
+            setMethod(null);
+            setError(null);
+        }}/>}
     </>;
 }
 
