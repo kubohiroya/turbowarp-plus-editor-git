@@ -159,7 +159,7 @@ export function CommitTimeline({id, commits, head, selected, recent, locale, bus
     return <section id={id} className="twgit-timeline" aria-label={labels.timeline}>
         <div className="twgit-timeline-body">
         <div className="twgit-timeline-chart">
-        {(selected && showWorkingButton || loading) && <header>
+        {(selected && showWorkingButton || loading) && <header data-floating={!(selected && showWorkingButton) || undefined}>
             {selected && showWorkingButton && <button type="button" disabled={busy} onClick={onWorkingChanges}>{labels.changes}</button>}
             {loading && <span>{labels.loading}</span>}
         </header>}
