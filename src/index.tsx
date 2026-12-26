@@ -1321,6 +1321,8 @@ function GitPanel({vm, document, host: panelHost, controller, views}: {
             return change && !unsaved.has(file.path) ? savedFileRow(change) : null;
         }}/>;
     const commitChanges = <>{selectedCommitChanges}{projectList && projectChangeList}</>;
+    const pushStates = commitPublication?.repository === state.repository && commitPublication.snapshot === snapshot &&
+        commitPublication.commits === history.commits ? commitPublication.value : undefined;
     const graphCommits = commit && !history.commits.some(entry => entry.oid === commit.oid) ?
         [...history.commits, commit.info] : history.commits;
     const sendStatus = sendState?.repository === state.repository && sendState?.snapshot === snapshot ? sendState?.value : undefined;
@@ -1440,8 +1442,7 @@ function GitPanel({vm, document, host: panelHost, controller, views}: {
                         onSave={host.saveProjectFiles ? saveFiles : undefined}/>}
                 {section !== 'save' && activeView === section && state.repository && !readOnly && <CommitTimeline
                     id={`${panelId}-timeline`}
-                    publication={commitPublication?.repository === state.repository && commitPublication.snapshot === snapshot &&
-                        commitPublication.commits === history.commits ? commitPublication.value : undefined}
+                    publication={pushStates}
                     commits={graphCommits} head={snapshot?.head ?? null} selected={section === 'sync' ? sendSelection : section === 'history' ? prSelection : section === 'github' ? null : timelinePreview ? commit?.oid ?? null : null}
                     zoom={timelineZoom} onZoomChange={setTimelineZoom}
                     showWorkingButton={section === 'changes'}
@@ -1513,7 +1514,7 @@ function GitPanel({vm, document, host: panelHost, controller, views}: {
                     <p>{labels.prUnavailable}</p>
                     <h3 className="twgit-section-heading">{labels.history}</h3>
                     {state.snapshot && <HistoryScope branch={state.snapshot.branch} head={state.snapshot.head} locale={locale}/>}
-                    {state.snapshot && <HistoryGraph commits={graphCommits} selected={state.commit?.oid ?? null}
+                    {state.snapshot && <HistoryGraph commits={graphCommits} publication={pushStates ?? null} selected={state.commit?.oid ?? null}
                         renderCommit={entry => commit?.oid === entry.oid ? commitChanges : null} locale={locale} busy={panelBusy}
                         onSelect={oid => void selectCommit(oid)} hasMore={!!history.cursor} loadingMore={history.loading}
                         onShowWork={host.collaboration?.showCommitWork} workLabel={host.collaboration?.workLabel}
@@ -1842,6 +1843,17 @@ function HistoryEntry({vm, locale, query}: {vm: object; locale: string; query: s
             if (ticket.current === current) setHistory({commits: [], cursor: null, loading: false, failed: true});
         });
     }, [repository, refs]);
+    // Each snapshot can follow a fetch or a push. The colors read before stay until the new ones arrive.
+    const snapshot = controller?.snapshot ?? null;
+    const [publication, setPublication] = useState<{repository: Repository; value: CommitPublication} | null>(null);
+    useEffect(() => {
+        if (!repository || history.loading || !history.commits.length) return;
+        let live = true;
+        repository.readCommitPublication(history.commits.map(commit => commit.oid)).then(value => {
+            if (live) setPublication({repository, value});
+        }, () => {if (live) setPublication(null);});
+        return () => {live = false;};
+    }, [repository, snapshot, history.commits, history.loading]);
     const showMore = () => {
         if (!repository || !history.cursor || history.loading) return;
         const current = ticket.current;
@@ -1903,7 +1915,7 @@ function HistoryEntry({vm, locale, query}: {vm: object; locale: string; query: s
         {!term && <HistoryScope branch={state.branch} head={state.head} locale={locale}/>}
         {term && !history.loading && !matches.length && <p role="status">{history.cursor ? labels.historySearchMore : labels.historyNoMatches}</p>}
         <HistoryZoom locale={locale}>
-        <HistoryGraph commits={matches} flat={Boolean(term)} selected={selected} locale={locale} busy={state.busy}
+        <HistoryGraph commits={matches} publication={publication?.repository === repository ? publication.value : null} flat={Boolean(term)} selected={selected} locale={locale} busy={state.busy}
             onShowWork={controller.collaboration?.showCommitWork} workLabel={controller.collaboration?.workLabel} onSelect={oid => {
             setSelected(oid);
             controller.openCommit(locale, repository, oid);
