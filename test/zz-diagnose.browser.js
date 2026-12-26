@@ -25,7 +25,15 @@ const record = () => {
         const input = box();
         if (input !== node) {node = input; note(input ? 'box new' : 'box gone');}
         const rect = input?.getBoundingClientRect();
-        const text = input ? `disabled=${input.disabled} checked=${input.checked} at ${Math.round(rect.x)},${Math.round(rect.y)}` : '';
+        const parts = [];
+        for (let element = input; element && element.tagName !== 'DIALOG'; element = element.parentElement) {
+            for (let sibling = element.previousElementSibling; sibling; sibling = sibling.previousElementSibling) {
+                const height = Math.round(sibling.getBoundingClientRect().height);
+                if (height) parts.unshift(`${String(sibling.className || sibling.tagName).slice(0, 28)}:${height}`);
+            }
+            if (element.scrollHeight > element.clientHeight + 1) parts.unshift(`[${element.className} ${Math.round(element.scrollTop)} ${element.clientHeight}/${element.scrollHeight}]`);
+        }
+        const text = input ? `disabled=${input.disabled} checked=${input.checked} at ${Math.round(rect.x)},${Math.round(rect.y)} ${parts.join(' ')}` : '';
         if (text !== last) note(last = text);
     };
     new MutationObserver(look).observe(document, {subtree: true, childList: true, attributes: true});
@@ -37,7 +45,7 @@ test('diagnose the lost check', async t => {
     const server = await serveEditorRuntime({script: fileURLToPath(new URL('./browser-storage-page.js', import.meta.url))});
     t.after(() => server.close());
     const end = Date.now() + Number(process.env.DIAGNOSE_MS ?? 150000);
-    let shown = 0, turned = 0, runs = 0, lost = 0, other = 0;
+    let moved = 0, shown = 0, turned = 0, runs = 0, lost = 0, other = 0;
     await Promise.all(Array.from({length: 4}, async () => {
         while (Date.now() < end) {
             const profile = await fs.mkdtemp(path.join(os.tmpdir(), 'twgit-diagnose-'));
@@ -70,6 +78,9 @@ test('diagnose the lost check', async t => {
                 });
                 const log = await page.evaluate(() => window.log);
                 if (log.slice(log.lastIndexOf('--- focus')).some(line => line.includes('disabled=true'))) turned++;
+                const places = log.filter(line => line.includes('disabled=false') && !line.includes('at 75,636'));
+                if (new Set(places.map(line => line.match(/ at \d+,(\d+)/)[1])).size > 1 && moved++ < 3)
+                    console.log(`MOVED\n${log.slice(-12).join('\n')}`);
                 if (!shown++) console.log(`FIRST\n${(await page.evaluate(() => window.log)).slice(-30).join('\n')}`);
             } catch (error) {
                 other++;
@@ -80,5 +91,5 @@ test('diagnose the lost check', async t => {
             }
         }
     }));
-    console.log(`DIAGNOSE runs=${runs} turned=${turned} lost=${lost} other=${other}`);
+    console.log(`DIAGNOSE runs=${runs} turned=${turned} moved=${moved} lost=${lost} other=${other}`);
 });
