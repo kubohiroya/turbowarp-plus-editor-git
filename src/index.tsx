@@ -37,6 +37,7 @@ export {GitConnectionPreferences} from './connection-settings.js';
 import type {GitConnectionSettings} from './connection-settings.js';
 import type {RemoteOperation} from './remote-operations.js';
 import type {GitAuthor, LocalOperation} from './local-operations.js';
+import {isValidAuthor, readSavedAuthor, saveAuthor, savedCommitAuthor} from './commit-author.js';
 import {pullRequestBranch} from './local-operations.js';
 import {PullRequestReviewPanel} from './pull-request-panel.js';
 import {createGitHubPullRequests, gitHubRepositoryFromOrigin} from './github-pull-requests.js';
@@ -92,23 +93,7 @@ export type {ChangeMark, FileStatus} from './change-marks.js';
 export type {ProjectRestorePlan} from './project-version.js';
 export type {GitAuthor, LocalOperation} from './local-operations.js';
 
-// The author a person typed in the commit form, kept in this browser only. Git's own settings stay unchanged.
-const authorStorageKey = 'twgit-commit-author';
-function readSavedAuthor(): GitAuthor {
-    try {
-        const saved = JSON.parse(globalThis.localStorage?.getItem(authorStorageKey) ?? 'null');
-        if (saved && typeof saved.name === 'string' && typeof saved.email === 'string') return {name: saved.name, email: saved.email};
-    } catch {}
-    return {name: '', email: ''};
-}
-function saveAuthor(author: GitAuthor) {
-    try {globalThis.localStorage?.setItem(authorStorageKey, JSON.stringify({name: author.name, email: author.email}));} catch {}
-}
-/** The same rule the commit applies to an author it is given. */
-export const isValidAuthor = (author: GitAuthor) => {
-    const name = author.name.trim(), email = author.email.trim();
-    return !!name && !/[\r\n<>\u0000]/u.test(name + email) && /^[^\s@]+@[^\s@]+$/u.test(email);
-};
+export {isValidAuthor} from './commit-author.js';
 export {pullRequestBranch} from './local-operations.js';
 export {inspectPublicationRepository, pushPublicationCommit} from './publish-ref.js';
 export type {PullRequestPublication} from './publication-ui-port.js';
@@ -510,7 +495,9 @@ function GitPanel({vm, document, host: panelHost, controller, views}: {
             if ((error as {code?: string})?.code === 'cancelled') {
                 setState(previous => ({...previous, busy: false})); return {done: false};
             }
-            const code = error instanceof GitPanelError ? error.code : 'failed';
+            // The collaboration host reports a chosen account that has no confirmed name and email as `identity`.
+            const code = error instanceof GitPanelError ? error.code :
+                (error as {code?: string})?.code === 'identity' ? 'author' : 'failed';
             // A background read that met another tool still writing tries again on the next check, without an alert.
             if (automatic && code === 'changed') {
                 handled.current = null;
@@ -1132,7 +1119,8 @@ function GitPanel({vm, document, host: panelHost, controller, views}: {
             const attribution = await host.collaboration?.prepareCommit(repository.root, `Restore ${plan.folder || 'project'} from ${plan.oid}`);
             if (attribution === null) {cancelled = true; return {};}
             check();
-            const restoredOid = await repository.localOperation({kind: 'restoreProject', plan, author: host.localWrite?.author?.(),
+            const restoredOid = await repository.localOperation({kind: 'restoreProject', plan,
+                author: host.localWrite?.author?.() ?? savedCommitAuthor(),
                 ...attribution && {author: attribution.author, explicitAuthor: true, message: attribution.message}}, check);
             if (restoredOid && attribution?.collaboration) await host.collaboration!.committed(repository.root, restoredOid, attribution.collaboration);
             const snapshot = await repository.read(folder);
@@ -1223,7 +1211,8 @@ function GitPanel({vm, document, host: panelHost, controller, views}: {
         locale={locale} readOrigin={readOrigin} busy={connectionBusy} setBusy={setConnectionBusy}
         onChange={() => {updateConnection(value => value + 1); views?.changed();}} onClose={() => setConnectionOpen(false)}/>;
     const releaseDialog = release && <ReleaseDialog locale={locale} repository={state.repository}
-        github={release.github} connection={host.connectionSettings} exportProject={release.exportProject} onClose={() => setRelease(undefined)}/>;
+        github={release.github} connection={host.connectionSettings} exportProject={release.exportProject}
+        accountAuthor={() => host.collaboration?.accountAuthor?.()} localAuthor={() => host.localWrite?.author?.()} onClose={() => setRelease(undefined)}/>;
     if (!shown) return <>{null}{connectionDialog}{releaseDialog}</>;
     const snapshot = state.snapshot;
     const mergePlanRefs = refs ?? snapshot;
@@ -1408,7 +1397,7 @@ function GitPanel({vm, document, host: panelHost, controller, views}: {
                                 if (attribution === null) return;
                                 check();
                                 const oid = await repository.localOperation({kind: 'finalizeMergePlan', plan, files,
-                                    message, validate, author: host.localWrite?.author?.(),
+                                    message, validate, author: host.localWrite?.author?.() ?? savedCommitAuthor(),
                                     ...attribution && {message: attribution.message, author: attribution.author, explicitAuthor: true}}, check);
                                 if (oid && attribution?.collaboration) await host.collaboration!.committed(repository.root, oid, attribution.collaboration);
                                 if (alive.current && current.current.repository === repository) {

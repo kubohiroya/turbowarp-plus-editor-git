@@ -115,3 +115,26 @@ test('does not retry an uncertain publication and reports the proposed commit fo
     await assert.rejects(publishPagesAssets({...options, base}), {code: 'changed'});
     assert.equal(sends(fixture), 1);assert.deepEqual(await capture(), before);
 });
+
+test('the publication commit uses the chosen account, then Git settings, then the local author', async t => {
+    const {fixture, options} = await setup(t);
+    const {client, bare} = fixture;
+    const base = () => git(bare, 'rev-parse', 'main');
+    const signed = oid => git(bare, 'log', '-1', '--format=%an <%ae>|%cn <%ce>', oid);
+    const files = await Promise.all(['a', 'b', 'c'].map(async text => {
+        const bytes = new TextEncoder().encode(text);
+        const hash = createHash('sha256').update(bytes).digest('hex');
+        return [{path: `tw-plus-assets/${hash}.txt`, sha256: hash, bytes}];
+    }));
+    const localAuthor = {name: 'Local Author', email: 'local@example.invalid'};
+    const author = {name: 'Chosen Account', email: 'chosen@example.invalid'};
+    const chosen = await publishPagesAssets({...options, base: base(), files: files[0], author, localAuthor});
+    assert.equal(signed(chosen.commit), 'Chosen Account <chosen@example.invalid>|Chosen Account <chosen@example.invalid>');
+    const configured = await publishPagesAssets({...options, base: base(), files: files[1], localAuthor});
+    assert.equal(signed(configured.commit), 'Asset Author <asset@example.invalid>|Asset Author <asset@example.invalid>');
+    git(client, 'config', '--unset', 'user.name');git(client, 'config', '--unset', 'user.email');
+    const local = await publishPagesAssets({...options, base: base(), files: files[2], localAuthor});
+    assert.equal(signed(local.commit), 'Local Author <local@example.invalid>|Local Author <local@example.invalid>');
+    await assert.rejects(publishPagesAssets({...options, base: base()}), {code: 'author'});
+    await assert.rejects(publishPagesAssets({...options, base: base(), localAuthor, author: {name: 'x', email: 'bad'}}), {code: 'author'});
+});

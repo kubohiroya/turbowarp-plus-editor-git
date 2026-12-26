@@ -29,7 +29,10 @@ const errorText = (error: unknown, l: Localize) => {
     case 'nothingStaged': return l('コミットする作品の変更がありません。', 'There are no project changes to commit.');
     case 'ignoredProjectFile': return l('Git の除外設定に作品ファイルが含まれています。',
         'Git ignore rules exclude a project file.');
-    case 'author': return l('Git の作者名とメールアドレスを設定してください。', 'Set the Git author name and email.');
+    case 'author': return l('コミットの作者の名前とメールが決まっていません。「ローカル Git」のコミット欄で名前とメールを入れるか、右上の「コミットに使うアカウント」でアカウントを選んで入れてください。',
+        'The commit has no author name and email. Enter them in the commit form of Local Git, or choose the account under "Account for commits" at the top right and enter them there.');
+    case 'identity': return l('コミットに使うアカウントの名前かメールが入っていません。右上のアカウントを開いて「本人が確認したコミット用メール」を入れてください。GitHub の非公開用メールも使えます。',
+        'The account for commits has no name or email. Open the account at the top right and enter its "Confirmed commit email". Your GitHub no-reply address also works.');
     case 'outsideRepository': return l('開いている作品フォルダを含むリポジトリを選んでください。',
         'Select the repository containing the open project folder.');
     case 'changed': case 'conflict': return l('作品またはリポジトリが変更されました。保存して再確認してください。',

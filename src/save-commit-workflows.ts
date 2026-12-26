@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 import type {createGitConnectionSettings} from '@kubohiroya/turbowarp-plus-editor-auth';
 import type {PullRequestPublication} from './index.js';
+import {savedCommitAuthor} from './commit-author.js';
 import type {GitAuthor} from './local-operations.js';
 import {inspectPublicationRepository, pushPublicationCommit} from './publish-ref.js';
 import {bindDesktopPublicationPushSession, createProjectPublication, type PublicationBridge, type ProjectPublicationPort} from './project-publication.js';
@@ -96,7 +97,7 @@ export function createSaveCommitWorkflows(options: SaveCommitWorkflowOptions): (
             if (!relative) throw Object.assign(new Error('Select the repository containing the open project folder'), {code: 'outsideRepository'});
             journal ??= options.createCommitJournal!(view.indexedDB);
             return options.createCommitQueue!({root: repository.root, journal, projectFolder: relative.join('/'),
-                guard, author: readAuthor});
+                guard, author: async () => await readAuthor() ?? savedCommitAuthor()});
         })();
         return {...common, publication: canPublish ? publication?.port : undefined, commit: {
             async prepare(current, preparedAttribution) {

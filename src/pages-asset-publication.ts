@@ -2,6 +2,7 @@
 import * as git from 'isomorphic-git';
 import type {TreeEntry} from 'isomorphic-git';
 import {errorCode, GitPanelError} from './filesystem.js';
+import {commitAuthor, savedCommitAuthor, type GitAuthor} from './commit-author.js';
 import {createMutationFs} from './mutation-fs.js';
 import {pushWithoutForce} from './remote-operations.js';
 import type {GetRemoteSession} from './remote-operations.js';
@@ -34,9 +35,13 @@ export interface PagesAssetPublicationPort {
 
 /** Publish only content-addressed assets, using a temporary Git overlay and a compare-before-push guard. */
 export async function publishPagesAssets({root, remote, branch, base, folder, files, getSession,
-    guard = () => {}, signal, fetch}: PagesAssetPublicationRequest & {
+    guard = () => {}, signal, fetch, author, localAuthor}: PagesAssetPublicationRequest & {
     root: FileSystemDirectoryHandle;
     getSession: GetRemoteSession;
+    /** The account chosen for commits. It is used as given, over the repository's Git settings. */
+    author?: GitAuthor;
+    /** Fills what the repository's Git settings lack. */
+    localAuthor?: GitAuthor;
     fetch?: typeof globalThis.fetch;
 }): Promise<PagesAssetPublicationResult> {
     const check = () => { signal?.throwIfAborted(); guard(); };
@@ -67,9 +72,8 @@ export async function publishPagesAssets({root, remote, branch, base, folder, fi
     const options = {fs, dir: '/', gitdir: '/.git', cache: {}};
     const configured = await git.getConfig({...options, path: 'remote.origin.url'});
     if (!configured || remoteUrl(configured) !== remoteUrl(remote)) throw new GitPanelError('session');
-    const name = await git.getConfig({...options, path: 'user.name'});
-    const email = await git.getConfig({...options, path: 'user.email'});
-    if (!name || !email || /[<>\r\n]/u.test(name + email)) throw new GitPanelError('author');
+    const {name, email} = await commitAuthor(options, author ?? localAuthor ?? savedCommitAuthor(), !!author);
+    if (/[<>\r\n]/u.test(name + email)) throw new GitPanelError('author');
     const session = await getSession(configured, true);
     if (!session) throw new GitPanelError('session');
     check();
@@ -118,8 +122,8 @@ export async function publishPagesAssets({root, remote, branch, base, folder, fi
     const assetTree = await git.writeTree({...options, tree: [...next.values()]});
     const sourceTree = await replace(source, 'tw-plus-assets', assetTree);
     const tree = folder === '/docs' ? await replace(rootTree, 'docs', sourceTree) : sourceTree;
-    const author = {name, email, timestamp: Math.floor(Date.now() / 1000), timezoneOffset: new Date().getTimezoneOffset()};
-    const commit = await git.writeCommit({...options, commit: {tree, parent: [base], author, committer: author,
+    const signature = {name, email, timestamp: Math.floor(Date.now() / 1000), timezoneOffset: new Date().getTimezoneOffset()};
+    const commit = await git.writeCommit({...options, commit: {tree, parent: [base], author: signature, committer: signature,
         message: 'Publish selected project assets to GitHub Pages\n'}});
     check();
     const result = await pushWithoutForce({...options, ...transport, remote: 'origin', ref: commit, remoteRef: ref, signal,

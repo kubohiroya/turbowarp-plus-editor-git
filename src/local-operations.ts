@@ -3,11 +3,11 @@ import {createReadOnlyFs, errorCode, GitPanelError, pathParts} from './filesyste
 import {createMutationFs} from './mutation-fs.js';
 import {planProjectRestore, projectVersionFile} from './project-version.js';
 import type {ProjectRestorePlan} from './project-version.js';
+import {commitAuthor, type GitAuthor} from './commit-author.js';
 import {assertMergeCommitClean, assertMergeCommitTips, prepareMergeCommit, type ValidateMergeProject} from './merge-plan-commit.js';
 import type {MergePlan, MergePlanFiles} from './merge-plan.js';
 
-/** The name and email a commit records. */
-export type GitAuthor = {name: string; email: string};
+export type {GitAuthor};
 export type LocalOperation =
     | {kind: 'stage'; paths: readonly string[]}
     | {kind: 'unstage'; paths: readonly string[]}
@@ -376,23 +376,6 @@ async function indexVersion(entry: {type(): Promise<string>; oid(): Promise<stri
 }
 
 type GitReadOptions = Omit<Parameters<typeof git.resolveRef>[0], 'ref'>;
-
-async function commitAuthor(options: GitReadOptions, fallback?: GitAuthor, explicit = false): Promise<GitAuthor> {
-    if (explicit) {
-        const name = fallback?.name?.trim(), email = fallback?.email?.trim();
-        if (!name || !email || /[\r\n<>\u0000]/u.test(name + email) || !/^[^\s@]+@[^\s@]+$/u.test(email))
-            throw new GitPanelError('author');
-        return {name, email};
-    }
-    const configured = async (path: string) => {
-        const value = await git.getConfig({...options, path});
-        return typeof value === 'string' && value.trim() ? value : undefined;
-    };
-    const name = await configured('user.name') ?? fallback?.name?.trim();
-    const email = await configured('user.email') ?? fallback?.email?.trim();
-    if (!name || !email) throw new GitPanelError('author');
-    return {name, email};
-}
 
 export async function readLocalRef(options: GitReadOptions, ref: string) {
     try {return await git.resolveRef({...options, ref});}
