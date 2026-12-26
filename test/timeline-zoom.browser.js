@@ -207,10 +207,41 @@ test('the line and its break marks have the color of the current commit in the h
         await timeline.screenshot({path: process.env.TWGIT_SCREENSHOTS + '/timeline-color.png'});
     }
     const graph = await page.evaluate(() => {
-        const dot = document.querySelector('#external-history .twgit-graph-lanes circle');
-        return dot && getComputedStyle(dot).fill;
+        const lane = document.querySelector('#external-history .twgit-graph-lanes path');
+        return lane && getComputedStyle(lane).stroke;
     });
     assert.ok(graph, 'the history graph is drawn');
     assert.equal(line, graph);
     assert.equal(mark, graph);
+});
+
+test('the dots of the history graph have the push state colors of the timeline and follow a fetch', async t => {
+    const {page, timeline} = await open(t, {sideHistory: true, openPanel: true});
+    const {head} = await page.evaluate(() => inspectCommitSelection());
+    await page.evaluate(() => populateHistory(3));
+    await expect(timeline.locator('[data-timeline-oid]')).toHaveCount(4);
+    const side = page.locator('#external-history');
+    const states = () => side.locator('.twgit-graph-lanes circle').evaluateAll(dots => dots.map(dot => dot.dataset.pushState));
+    const colors = async state => ({
+        dot: await side.locator(`circle[data-push-state="${state}"]`).first().evaluate(element => getComputedStyle(element).fill),
+        point: await timeline.locator(`[data-timeline-oid][data-push-state="${state}"] .twgit-timeline-dot`).first()
+            .evaluate(element => getComputedStyle(element).borderTopColor)
+    });
+    await expect.poll(states).toEqual(['unknown', 'unknown', 'unknown', 'unknown']);
+    await page.evaluate(oid => observeRemoteCommit({oid}), head);
+    await expect.poll(states).toEqual(['unpushed', 'unpushed', 'unpushed', 'pushed']);
+    for (const state of ['pushed', 'unpushed']) {
+        await expect(timeline.locator(`[data-timeline-oid][data-push-state="${state}"]`)).not.toHaveCount(0);
+        const {dot, point} = await colors(state);
+        assert.equal(dot, point, state);
+    }
+    await expect(side.locator('.twgit-graph-commit').first()).toHaveAttribute('aria-label', /未push/);
+    if (process.env.TWGIT_SCREENSHOTS) {
+        await mkdir(process.env.TWGIT_SCREENSHOTS, {recursive: true});
+        await side.screenshot({path: process.env.TWGIT_SCREENSHOTS + '/graph-push-state.png'});
+    }
+    // The remote branch keeps its name and only moves, as after a push.
+    const tip = await side.locator('.twgit-graph-commit').first().getAttribute('data-oid');
+    await page.evaluate(oid => observeRemoteCommit({oid}), tip);
+    await expect.poll(states).toEqual(['pushed', 'pushed', 'pushed', 'pushed']);
 });

@@ -6,6 +6,11 @@ export interface CommitPublication {
     checkedBranch?: string;
 }
 
+/** What each state is called, shared by the timeline and the history graph. */
+export const pushStateLabels = (locale: string): Record<CommitPushState, string> => locale.startsWith('ja') ?
+    {pushed: 'push済み', unpushed: '未push', unknown: '未確認'} :
+    {pushed: 'Pushed', unpushed: 'Not pushed', unknown: 'Unknown'};
+
 /** Bound a read of remote ancestry; an incomplete negative result is never called unpushed. */
 export const publicationWalkLimit = 1000;
 export async function classifyCommitPublication(oids: readonly string[], tips: readonly string[],

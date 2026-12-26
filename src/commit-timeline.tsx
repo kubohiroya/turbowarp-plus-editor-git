@@ -1,5 +1,6 @@
 import React, {useLayoutEffect, useMemo, useRef, useState} from 'react';
 import type {HistoryCommit} from './repository.js';
+import {pushStateLabels} from './commit-publication.js';
 import type {CommitPublication} from './commit-publication.js';
 import {layoutHistory} from './history-graph.js';
 import {laneColors} from './history-graph-view.js';
@@ -8,13 +9,13 @@ const labelsFor = (locale: string) => locale.startsWith('ja') ? {
     timeline: 'コミット履歴のタイムライン', current: '現在のコミット',
     zoom: 'タイムラインの拡大率', in: '拡大', out: '縮小', changes: '作業中の変更へ戻る',
     more: '以前のコミットを表示', loading: '履歴を読み込み中…', empty: 'コミットはまだありません。',
-    failed: '履歴を読み込めませんでした。', fresh: '新規', pushed: 'push済み', unpushed: '未push', unknown: '未確認',
+    failed: '履歴を読み込めませんでした。', fresh: '新規',
     publication: 'GitHubへの反映状況', comparison: '取得済み origin/* との比較', checked: '最終確認', fetch: 'fetchで確認'
 } : {
     timeline: 'Commit timeline', current: 'Current commit',
     zoom: 'Timeline zoom', in: 'Zoom in', out: 'Zoom out', changes: 'Back to working changes',
     more: 'Show earlier commits', loading: 'Reading history…', empty: 'No commits yet.',
-    failed: 'Could not read history.', fresh: 'New', pushed: 'Pushed', unpushed: 'Not pushed', unknown: 'Unknown',
+    failed: 'Could not read history.', fresh: 'New',
     publication: 'GitHub publication status', comparison: 'Compared with fetched origin/* refs', checked: 'Last checked', fetch: 'Fetch to check'
 };
 
@@ -34,7 +35,7 @@ export function CommitTimeline({id, commits, head, selected, recent, locale, bus
     remoteControls?: React.ReactNode; zoom?: number; onZoomChange?(zoom: number): void;
     showWorkingButton?: boolean;
 }) {
-    const labels = labelsFor(locale);
+    const labels = {...labelsFor(locale), ...pushStateLabels(locale)};
     const checked = publication?.checkedAt ? new Date(publication.checkedAt).toLocaleString(locale, {
         year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit'
     }) : `${labels.unknown} · ${labels.fetch}`;

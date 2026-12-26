@@ -623,9 +623,9 @@
     min-width: 0; border-bottom: 1px solid var(--twgit-border); overflow: hidden; }
 .twgit-timeline-chart > header { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 4px 14px; font-size: 11px; }
 .twgit-timeline-chart > header > button { margin-inline-start: auto; }
-.twgit-timeline [data-push-state] { --twgit-push-color: GrayText; }
-.twgit-timeline [data-push-state="pushed"] { --twgit-push-color: #16853b; }
-.twgit-timeline [data-push-state="unpushed"] { --twgit-push-color: #c67900; }
+:is(.twgit-timeline, .twgit-graph) [data-push-state] { --twgit-push-color: GrayText; }
+:is(.twgit-timeline, .twgit-graph) [data-push-state="pushed"] { --twgit-push-color: #16853b; }
+:is(.twgit-timeline, .twgit-graph) [data-push-state="unpushed"] { --twgit-push-color: #c67900; }
 .twgit-timeline-body { display: flex; flex: 1; min-height: 0; }
 .twgit-timeline-chart { display: flex; flex-direction: column; flex: 1; min-width: 0; min-height: 0; }
 .twgit-timeline-remote { flex: 0 0 240px; min-width: 0; overflow: auto; border-inline-start: 1px solid var(--twgit-border); padding: 4px 8px; }
