@@ -69,7 +69,8 @@ test('the next-provider preference does not switch an active session', async t =
     const repository = await mount(page, {dialog: 'repository', connected: true});
     await expect(repository.locator('.twgit-connection-node').nth(2)).toContainText('Desktop local');
     await expect(status(repository)).toHaveText('🟢 Connected');
-    await expect(repository.getByRole('button', {name: 'Connect to GitHub', exact: true})).toBeDisabled();
+    await expect(repository.getByRole('group')).toHaveCount(0);
+    await expect(repository.locator('.tw-plus-dialog-actions')).toHaveCount(0);
     await expect(repository.getByRole('button', {name: 'Disconnect', exact: true})).toBeEnabled();
     await expect(preferred(repository)).toHaveCount(0);
 
@@ -88,34 +89,44 @@ test('the next-provider preference does not switch an active session', async t =
     assert.deepEqual(await calls(page), [['disconnect', 'desktop'], ['select', 'cloudflare'], ['connect', origin, true, false]]);
 });
 
-test('available Desktop methods gate connect and keep credentials out of the browser', async t => {
+test('each Desktop method is a button that opens its own dialog, and credentials stay out of the browser', async t => {
     const newPage = await open(t);
     const page = await newPage();
     const dialog = await mount(page, {dialog: 'repository'});
-    const method = dialog.getByRole('combobox', {name: 'Authentication method', exact: true});
-    const connect = dialog.getByRole('button', {name: 'Connect to GitHub', exact: true});
-    await expect(method.locator('option')).toHaveCount(2);
-    await expect(method.locator('option[value="github-app"]')).toHaveCount(0);
-    await method.selectOption('git-credential-helper');
-    const login = dialog.getByRole('textbox', {name: 'GitHub account name', exact: true});
+    const methods = dialog.getByRole('group', {name: 'Choose how to authenticate with GitHub', exact: true}).getByRole('button');
+    await expect(methods).toHaveText(['Authenticate with an access token', 'Authenticate with the credentials saved in Git']);
+    await expect(dialog.locator('input, select')).toHaveCount(0);
+    await methods.nth(1).click();
+    const credentials = page.getByRole('dialog', {name: 'Authenticate with the credentials saved in Git', exact: true});
+    const login = credentials.getByRole('textbox', {name: 'GitHub account name', exact: true});
+    const connect = credentials.getByRole('button', {name: 'Connect', exact: true});
+    await expect(login).toBeFocused();
     await expect(connect).toBeDisabled();
     await login.fill('   ');
     await expect(connect).toBeDisabled();
     await login.fill('  fixture  ');
     await page.evaluate(() => window.connectionFixture.failNext());
-    await connect.click();
-    await expect(dialog.getByRole('alert')).toContainText('Retry using the selected connection');
-    await expect(status(dialog)).toHaveText('🔴 Disconnected');
+    await login.press('Enter');
+    // The error stays with the input it is about.
+    await expect(credentials.getByRole('alert')).toContainText('Retry using the selected connection');
+    await expect(page.getByRole('alert')).toHaveCount(1);
+    await expect(login).toHaveValue('  fixture  ');
     await expect(connect).toBeEnabled();
+    await page.keyboard.press('Escape');
+    await expect(credentials).toHaveCount(0);
+    await expect(dialog).toBeVisible();
+    await expect(dialog.getByRole('alert')).toHaveCount(0);
+    await expect(status(dialog)).toHaveText('🔴 Disconnected');
 
     await page.evaluate(() => window.connectionFixture.replaceMethods(['fine-grained-pat']));
-    await expect(method).toHaveValue('fine-grained-pat');
-    await expect(method.locator('option')).toHaveCount(1);
-    await expect(login).toHaveCount(0);
-    await expect(dialog.locator('input[type="password"]')).toHaveCount(0);
-    await dialog.getByRole('checkbox', {name: 'Save the token on this device', exact: true}).check();
-    await connect.click();
-    await expect(dialog).toHaveCount(0);
+    await expect(methods).toHaveText(['Authenticate with an access token']);
+    await methods.click();
+    const token = page.getByRole('dialog', {name: 'Authenticate with an access token', exact: true});
+    await expect(token).toContainText('Limit the token to this repository');
+    await expect(token.locator('input[type="password"], input[type="text"]')).toHaveCount(0);
+    await token.getByRole('checkbox', {name: 'Save the token on this device', exact: true}).check();
+    await token.getByRole('button', {name: 'Connect', exact: true}).click();
+    await expect(page.getByRole('dialog')).toHaveCount(0);
     assert.deepEqual(await calls(page), [
         ['select', 'desktop'],
         ['connect', origin, true, false, {method: 'git-credential-helper', login: 'fixture'}],
@@ -276,17 +287,83 @@ test('an unavailable account avatar falls back to the account icon', async t => 
     await expect(account.locator('.twgit-connection-node-icon svg')).toHaveCount(1);
 });
 
-test('Desktop device authentication also closes automatically after the host confirms it', async t => {
+test('Desktop device authentication shows the code in its own dialog and closes after the host confirms it', async t => {
     const newPage = await open(t);
     const page = await newPage();
-    const dialog = await mount(page, {modes: ['desktop'], methods: ['github-app'], authorize: true});
-    await dialog.getByRole('button', {name: 'Connect to GitHub', exact: true}).click();
+    const opened = [];
+    await page.context().route('https://github.com/login/device', route => {
+        opened.push(route.request().url());
+        return route.fulfill({contentType: 'text/html', body: '<title>Fixture device</title>'});
+    });
+    const dialog = await mount(page, {modes: ['desktop'], methods: ['github-app'], authorize: true, locale: 'ja'});
+    const authenticate = dialog.getByRole('button', {name: 'GitHubのデバイスコードで認証する', exact: true});
+    const codeDialog = page.getByRole('dialog', {name: 'GitHubのデバイスコードで認証する', exact: true});
+    const openGitHub = codeDialog.getByRole('button', {name: 'GitHubの認証画面を開く', exact: true});
+    await expect(codeDialog).toHaveCount(0);
+    await authenticate.click();
+    await expect(codeDialog.locator('.twgit-device-code-box')).toHaveCount(8);
+    await expect(openGitHub).toBeDisabled();
+
     await page.evaluate(() => window.connectionFixture.startAuthorization());
-    await expect(dialog.getByText('ABCD-1234', {exact: true})).toBeVisible();
-    await expect(dialog.getByRole('link', {name: 'Open GitHub authorization', exact: true})).toBeVisible();
+    const code = codeDialog.getByRole('img', {name: 'デバイスコード ABCD-1234', exact: true});
+    await expect(code.locator('.twgit-device-code-box')).toHaveText([...'ABCD1234']);
+    await expect(openGitHub).toBeFocused();
+    await expect(codeDialog).toContainText('他人から届いたコードは入力しないでください。');
+    assert.equal(await code.evaluate(node => {
+        getSelection().selectAllChildren(node);
+        const text = getSelection().toString().trim();
+        getSelection().removeAllRanges();
+        return text;
+    }), 'ABCD-1234');
+    for (const width of [1280, 360]) {
+        await page.setViewportSize({width, height: 720});
+        const [frame, first, last] = await code.evaluate(node => {
+            const boxes = node.querySelectorAll('.twgit-device-code-box');
+            return [node.closest('dialog'), boxes[0], boxes[7]].map(element => {
+                const {x, width} = element.getBoundingClientRect();
+                return {x, width};
+            });
+        });
+        assert.ok(Math.abs((first.x + last.x + last.width) / 2 - (frame.x + frame.width / 2)) < 2,
+            `the code is centered at ${width}px: ${JSON.stringify([frame, first, last])}`);
+        assert.ok(first.x >= frame.x && last.x + last.width <= frame.x + frame.width, 'the code fits the dialog');
+        if (process.env.TWGIT_SCREENSHOTS) {
+            await mkdir(process.env.TWGIT_SCREENSHOTS, {recursive: true});
+            await page.screenshot({path: `${process.env.TWGIT_SCREENSHOTS}/device-code-${width}.png`});
+        }
+    }
+    const popup = page.waitForEvent('popup');
+    await openGitHub.click();
+    await (await popup).waitForLoadState();
+    assert.deepEqual(opened, ['https://github.com/login/device']);
+
+    // Esc closes only the code dialog, and the button brings the same code back without connecting again.
+    await page.bringToFront();
+    await page.keyboard.press('Escape');
+    await expect(codeDialog).toHaveCount(0);
+    await expect(dialog).toBeVisible();
+    await expect(dialog).not.toContainText('ABCD');
+    if (process.env.TWGIT_SCREENSHOTS) {
+        await page.setViewportSize({width: 1280, height: 720});
+        await page.screenshot({path: `${process.env.TWGIT_SCREENSHOTS}/device-code-closed.png`});
+    }
+    await authenticate.click();
+    await expect(code).toBeVisible();
     await page.evaluate(() => window.connectionFixture.completeAuthorization());
+    await expect(codeDialog).toHaveCount(0);
     await expect(dialog).toHaveCount(0);
     assert.deepEqual(await calls(page), [['select', 'desktop'], ['connect', origin, true, false, {method: 'github-app'}]]);
+});
+
+test('a failed device code request closes the code dialog and shows the error', async t => {
+    const page = await (await open(t))();
+    const dialog = await mount(page, {modes: ['desktop'], methods: ['github-app']});
+    await page.evaluate(() => window.connectionFixture.failNext());
+    const authenticate = dialog.getByRole('button', {name: 'Authenticate with a GitHub device code', exact: true});
+    await authenticate.click();
+    await expect(dialog.getByRole('alert')).toBeVisible();
+    await expect(page.getByRole('dialog')).toHaveCount(1);
+    await expect(authenticate).toBeEnabled();
 });
 
 test('review consent is explicit, scoped to the displayed repository and preserves the write grant', async t => {
@@ -306,9 +383,38 @@ test('review consent is explicit, scoped to the displayed repository and preserv
     assert.deepEqual(await calls(page), []);
 });
 
-test('restoring a saved Desktop connection does not request review permissions', async t => {
+test('a saved token is offered only in the token dialog and does not request review permissions', async t => {
     const page = await (await open(t))();
-    const dialog = await mount(page, {modes: ['desktop'], restore: true});
-    await dialog.getByRole('button', {name: /Restore/}).click();
+    const dialog = await mount(page, {modes: ['desktop'], methods: ['github-app', 'fine-grained-pat', 'git-credential-helper'], restore: true});
+    const restore = page.getByRole('button', {name: 'Connect with the saved token', exact: true});
+    await expect(dialog.getByRole('group').getByRole('button')).toHaveCount(3);
+    await expect(restore).toHaveCount(0);
+    await dialog.getByRole('button', {name: 'Authenticate with the credentials saved in Git', exact: true}).click();
+    await expect(restore).toHaveCount(0);
+    await page.keyboard.press('Escape');
+    await dialog.getByRole('button', {name: 'Authenticate with an access token', exact: true}).click();
+    await restore.click();
     assert.deepEqual(await calls(page), [['select', 'desktop'], ['restore', origin, true, false]]);
+});
+
+test('the authentication methods are hidden while GitHub waits and once connected', async t => {
+    const newPage = await open(t);
+    for (const status of ['connecting', 'connected']) {
+        const page = await newPage();
+        const dialog = await mount(page, {modes: ['desktop'], methods: ['github-app', 'fine-grained-pat'], restore: true, status});
+        await expect(dialog.getByRole('link', {name: 'fixture/project', exact: true})).toBeVisible();
+        await expect(dialog.getByRole('group')).toHaveCount(0);
+        await page.close();
+    }
+});
+
+test('allowing reviews on Desktop names the grant in the method dialog', async t => {
+    const page = await (await open(t))();
+    const dialog = await mount(page, {connected: true, modes: ['desktop'], methods: ['fine-grained-pat'], reviewRequest: {remote: origin, write: false}});
+    await dialog.getByRole('button', {name: 'Authenticate with an access token', exact: true}).click();
+    await expect(page.getByRole('dialog').last()).toContainText('Press “Allow sending reviews”');
+    await expect(page.getByRole('dialog').last()).toContainText('Pull requests: read and write');
+    await page.getByRole('button', {name: 'Allow sending reviews', exact: true}).click();
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    assert.deepEqual(await calls(page), [['connect', origin, false, true, {method: 'fine-grained-pat', remember: false}]]);
 });
