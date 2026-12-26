@@ -74,7 +74,7 @@ export function createSaveCommitWorkflows(options: SaveCommitWorkflowOptions): (
                 ...cloudflare!, view, getSession: access.getSession
             }) : undefined;
             publication = {directory, root: repository.root, mode, current: repository.current, port: createProjectPublication({
-                bridge: (cloudflareBridge ?? publicationBridge)!,
+                bridge: (cloudflareBridge ?? publicationBridge)!, getSession: access.getSession,
                 inspect: () => inspectPublicationRepository(access),
                 async push(options, job) {
                     const getSession = cloudflareBridge ? cloudflareBridge.bindPushSession(job) :
@@ -142,7 +142,7 @@ export function createPullRequestPublication(connectionSettings: ReturnType<type
         pullRequestChecks: bridge.pullRequestChecks,
         mergeStatus: bridge.mergeStatus,
         mergePullRequest: bridge.mergePullRequest,
-        prepare: ({root, guard, commit}) => createProjectPublication({bridge, guard,
+        prepare: ({root, guard, commit}) => createProjectPublication({bridge, guard, getSession,
             inspect: () => inspectPublicationRepository({root, getSession, guard, write: false}),
             async push(options, job) {
                 const session = bindPushSession?.(job) ??

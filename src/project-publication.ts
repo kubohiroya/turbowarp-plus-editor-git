@@ -34,6 +34,11 @@ export function pinPublicationPushSession<Session extends PublicationPushSession
     };
 }
 
+async function desktopSessionId(bearer: string) {
+    const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(bearer));
+    return Array.from(new Uint8Array(hash), byte => byte.toString(16).padStart(2, '0')).join('');
+}
+
 export async function bindDesktopPublicationPushSession<Session extends PublicationPushSession>(
     getSession: ReadPublicationPushSession<Session>, remote: string, job: PublicationJob
 ) {
@@ -41,14 +46,15 @@ export async function bindDesktopPublicationPushSession<Session extends Publicat
     const expected = await getSession(remote, true);
     if (!expected || expected.connection.mode !== 'desktop' || expected.expiresAt <= Date.now() ||
         expected.account.login.toLowerCase() !== job.pushAccount.toLowerCase()) throw new Error('SESSION_REQUIRED');
-    const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(expected.bearer));
-    const id = Array.from(new Uint8Array(hash), byte => byte.toString(16).padStart(2, '0')).join('');
+    const id = await desktopSessionId(expected.bearer);
     if (id !== job.pushSessionId) throw new Error('SESSION_REQUIRED');
     return pinPublicationPushSession(getSession, remote, expected);
 }
 
 /** What the host provides; merging is the same port the Git panel's pull request views use. */
 export interface PublicationBridge extends PullRequestMergePort {
+    /** Desktop routes each call to the selected GitHub App session without receiving its bearer. */
+    forSession?(id: string): PublicationBridge;
     capabilities?(): Promise<readonly string[]>;
     repository(remote: string): Promise<{repositoryId: number; capabilities?: readonly string[]}>;
     stackParent?(remote: string, number: number, repositoryId: number): Promise<PublicationStackParent | null>;
@@ -100,8 +106,26 @@ const sameIssue = (left: PublicationIssue | undefined, right: PublicationIssue |
     return !('number' in right) && left.title === right.title && left.body === right.body;
 };
 
+/** Pin the representative for this dialog. A different selection requires a fresh preparation. */
+async function bindPublicationHost(host: PublicationBridge, remote: string,
+    getSession?: ReadPublicationPushSession<PublicationPushSession>) {
+    if (!host.forSession) return {bridge: host, sessionId: '', checkSession: undefined};
+    const selected = await getSession?.(remote, true);
+    if (!getSession || !selected || selected.connection.mode !== 'desktop' || selected.expiresAt <= Date.now()) {
+        throw new Error('SESSION_REQUIRED');
+    }
+    const pinned = pinPublicationPushSession(getSession, remote, selected);
+    const sessionId = await desktopSessionId(selected.bearer);
+    const checkSession = async () => {
+        if (!await pinned(remote, true)) throw new Error('SESSION_REQUIRED');
+    };
+    await checkSession();
+    return {bridge: host.forSession(sessionId), sessionId, checkSession};
+}
+
 /** Drive host checkpoints independently of the dialog; a reopened dialog reads the host's durable job. */
-export function createProjectPublication({bridge, inspect, push, guard, delay = wait}: {
+export function createProjectPublication({bridge: host, getSession, inspect, push, guard, delay = wait}: {
+    getSession?: ReadPublicationPushSession<PublicationPushSession>;
     bridge: PublicationBridge;
     inspect(): Promise<PublicationRepository>;
     push(options: {remote: string; oid: string; ref: string}, job: PublicationJob): Promise<void>;
@@ -114,12 +138,14 @@ export function createProjectPublication({bridge, inspect, push, guard, delay = 
         async prepare(commit) {
             guard();
             const repository = await inspect();
+            const {bridge, sessionId, checkSession} = await bindPublicationHost(host, repository.remote, getSession);
+            guard();
             const {repositoryId, capabilities: available} = await bridge.repository(repository.remote);
             const capabilities = available ?? await bridge.capabilities?.() ?? [];
             guard();
             const target = {id: commit.id, remote: repository.remote, repositoryId};
             const head = 'tw-plus/pr-' + commit.id;
-            const key = repositoryId + ':' + commit.id;
+            const key = repositoryId + ':' + commit.id + ':' + sessionId;
             const entry = entries.get(key) ?? {state: {job: null, running: false}, listeners: new Set<() => void>()};
             entries.set(key, entry);
             const update = (state: PublicationProgress) => {
@@ -140,6 +166,7 @@ export function createProjectPublication({bridge, inspect, push, guard, delay = 
                 return job;
             };
             async function readProgress(): Promise<PublicationProgress> {
+                if (checkSession) await checkSession();
                 const saved = await bridge.get(target);
                 guard();
                 if (!saved) return {job: null, running: false};
@@ -159,6 +186,7 @@ export function createProjectPublication({bridge, inspect, push, guard, delay = 
                 let retry = retryRejectedMerge;
                 for (;;) {
                     guard();
+                    if (checkSession) await checkSession();
                     let job = check(await bridge.advance({...target, retryRejectedMerge: retry}));
                     retry = false;
                     update({job, running: true});
@@ -172,6 +200,7 @@ export function createProjectPublication({bridge, inspect, push, guard, delay = 
                             guard();
                             if (error instanceof Error && ['SESSION_REQUIRED', 'session'].includes(error.message)) throw error;
                             // A lost push response may still leave the expected ref on GitHub.
+                            if (checkSession) await checkSession();
                             job = check(await bridge.advance(target));
                             if (job.awaitingPush) throw error;
                             update({job, running: true});
@@ -205,6 +234,7 @@ export function createProjectPublication({bridge, inspect, push, guard, delay = 
             const stackParent = findStackParent && capabilities.includes('stacks') ? async (number: number) => {
                 guard();
                 if (!Number.isSafeInteger(number) || number < 1) return null;
+                if (checkSession) await checkSession();
                 const parent = await findStackParent(repository.remote, number, repositoryId);
                 guard();
                 const advertised = parent && repository.branches.find(branch => branch.name === parent.head);
@@ -215,6 +245,11 @@ export function createProjectPublication({bridge, inspect, push, guard, delay = 
             } : undefined;
 
             async function submitIntent(intent: PublicationIntent, current: () => boolean) {
+                if (checkSession) {
+                    await checkSession();
+                    guard();
+                    if (!current()) return false;
+                }
                 let job = await bridge.enqueue(intent, current);
                 if (!job && bridge.approval === 'browser' && current()) {
                     const pending = await readProgress();
