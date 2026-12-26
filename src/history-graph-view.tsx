@@ -1,5 +1,7 @@
 import React, {useEffect, useMemo, useRef, useState} from 'react';
 import {CommitLog} from './commit-log.js';
+import {pushStateLabels} from './commit-publication.js';
+import type {CommitPublication, CommitPushState} from './commit-publication.js';
 import {layoutHistory} from './history-graph.js';
 import type {GraphRow} from './history-graph.js';
 import {labelsFor} from './messages.js';
@@ -21,6 +23,11 @@ export interface HistoryGraphProps {
     workLabel?: string;
     /** Commits newest first, each child above its parents, as `Repository.history` returns them page by page. */
     commits: readonly HistoryCommit[];
+    /**
+     * Whether each commit is on GitHub, as `Repository.readCommitPublication` tells. The dots then have the color of
+     * that state, and `null` (not read yet) shows every commit as unknown. Without it they have their lane's color.
+     */
+    publication?: CommitPublication | null;
     /** The commit shown as selected. */
     selected?: string | null;
     /** Search results omit lane connectors because intermediate commits can be missing. */
@@ -52,7 +59,7 @@ let graphSequence = 0;
 const column = 14, rowHeight = 44, middle = rowHeight / 2;
 const x = (index: number) => column / 2 + index * column;
 
-function Lanes({row, width}: {row: GraphRow; width: number}) {
+function Lanes({row, width, pushState}: {row: GraphRow; width: number; pushState?: CommitPushState}) {
     return <svg className="twgit-graph-lanes" aria-hidden="true" focusable="false" width={width * column} height={rowHeight}
         viewBox={`0 0 ${width * column} ${rowHeight}`}>
         {row.segments.map((segment, index) => {
@@ -61,7 +68,8 @@ function Lanes({row, width}: {row: GraphRow; width: number}) {
             const d = from === to ? `M${from} ${top}V${bottom}` : `M${from} ${top}C${from} ${bend} ${to} ${bend} ${to} ${bottom}`;
             return <path key={index} d={d} fill="none" stroke={laneColors[segment.color % laneColors.length]} strokeWidth={2}/>;
         })}
-        <circle cx={x(row.column)} cy={middle} r={4.5} fill={laneColors[row.color % laneColors.length]}
+        <circle cx={x(row.column)} cy={middle} r={4.5} data-push-state={pushState}
+            fill={pushState ? 'var(--twgit-push-color)' : laneColors[row.color % laneColors.length]}
             stroke="Canvas" strokeWidth={1.5}/>
     </svg>;
 }
@@ -212,16 +220,18 @@ export function HistoryGraph(props: HistoryGraphProps) {
             const refs = commit.refs.map(refName);
             const isExpanded = expanded.has(commit.oid);
             const logId = `${id}-${commit.oid}`;
-            const name = [commit.message, commit.author, date(commit.timestamp),
+            const pushState = props.publication === undefined ? undefined : props.publication?.states[commit.oid] ?? 'unknown';
+            const pushLabel = pushState && pushStateLabels(locale)[pushState];
+            const name = [commit.message, commit.author, date(commit.timestamp), ...(pushLabel ? [pushLabel] : []),
                 ...(refs.length ? [`${labels.historyRefs}: ${refs.join(', ')}`] : [])].join(', ');
             const open = menu?.oid === commit.oid ? menu : null;
             const actions = open?.mode === 'menu' ? actionsFor(commit) : [];
             return <li key={commit.oid} className="twgit-graph-row">
-                {layout ? <Lanes row={layout.rows[index]} width={layout.width}/> : <span aria-hidden="true"/>}
+                {layout ? <Lanes row={layout.rows[index]} width={layout.width} pushState={pushState}/> : <span aria-hidden="true"/>}
                 <button type="button" className="twgit-graph-commit" ref={element => {rows.current[index] = element;}}
                     tabIndex={index === focusIndex ? 0 : -1} aria-pressed={selected === commit.oid} aria-disabled={busy || undefined}
                     aria-expanded={isExpanded} aria-controls={logId}
-                    aria-label={name} title={commit.oid} data-oid={commit.oid}
+                    aria-label={name} title={pushLabel ? `${commit.oid}\n${pushLabel}` : commit.oid} data-oid={commit.oid}
                     onFocus={() => setActive(commit.oid)} onKeyDown={event => onRowKey(event, index)}
                     onClick={() => {
                         if (busy) return;

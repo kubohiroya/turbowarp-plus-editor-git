@@ -623,9 +623,9 @@
     min-width: 0; border-bottom: 1px solid var(--twgit-border); overflow: hidden; }
 .twgit-timeline-chart > header { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 4px 14px; font-size: 11px; }
 .twgit-timeline-chart > header > button { margin-inline-start: auto; }
-.twgit-timeline [data-push-state] { --twgit-push-color: GrayText; }
-.twgit-timeline [data-push-state="pushed"] { --twgit-push-color: #16853b; }
-.twgit-timeline [data-push-state="unpushed"] { --twgit-push-color: #c67900; }
+:is(.twgit-timeline, .twgit-graph) [data-push-state] { --twgit-push-color: GrayText; }
+:is(.twgit-timeline, .twgit-graph) [data-push-state="pushed"] { --twgit-push-color: #16853b; }
+:is(.twgit-timeline, .twgit-graph) [data-push-state="unpushed"] { --twgit-push-color: #c67900; }
 .twgit-timeline-body { display: flex; flex: 1; min-height: 0; }
 .twgit-timeline-chart { display: flex; flex-direction: column; flex: 1; min-width: 0; min-height: 0; }
 .twgit-timeline-remote { flex: 0 0 240px; min-width: 0; overflow: auto; border-inline-start: 1px solid var(--twgit-border); padding: 4px 8px; }
@@ -634,10 +634,10 @@
 .twgit-timeline-viewport { container-type: size; flex: 1; min-width: 0; min-height: 0; overflow: auto; touch-action: pan-x pan-y; }
 .twgit-timeline-viewport > p { margin: 4px 14px; }
 .twgit-timeline-track { position: relative; height: 100%; min-width: 100%; }
-.twgit-timeline-axis { position: absolute; bottom: 48px; height: 2px; background: var(--twgit-border); }
+.twgit-timeline-axis { position: absolute; bottom: 48px; height: 2px; background: var(--twgit-timeline-line, var(--twgit-border)); }
 /* Spans the track so that each mark sticks to its own edge of the view while the commits scroll under it. */
 .twgit-timeline-axis-breaks { position: absolute; left: 0; right: 0; bottom: 48px; height: 2px; display: flex; align-items: center; pointer-events: none; }
-.twgit-timeline-axis-break { position: sticky; flex: none; color: GrayText; background: Canvas; }
+.twgit-timeline-axis-break { position: sticky; flex: none; color: var(--twgit-timeline-line, GrayText); background: Canvas; }
 .twgit-timeline-axis-break[data-side="left"] { left: 0; }
 .twgit-timeline-axis-break[data-side="right"] { right: 0; margin-inline-start: auto; }
 .twgit-timeline-event { position: absolute; bottom: 48px; }
