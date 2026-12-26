@@ -196,6 +196,21 @@ Both URLs must be HTTPS (HTTP only on loopback) without credentials, and their s
 
 The host passes its query string, its project state and store subscription, the function that reads project URLs, JSZip and `renderBlock`.
 
+### Open a history from a link
+
+`attachProjectHistoryLink(ports)` shows the history of the project in `project_url` in the Git panel. `history_url` names a ZIP of its project folder with `.git`.
+
+```text
+editor.html?project_url=<URL-encoded SB3>&history_url=<URL-encoded ZIP of the history>
+```
+
+- The history is unpacked in memory and can only be read. Nothing is written to the device or the browser's storage, and GitHub is not contacted. Commits, branch operations, sending and restoring are not offered. The changes of a version can be read, and a version can be opened where the host supports it.
+- Both files must come from the Editor's own site. The panel presents authors and dates as the project's record, so a history from another site is refused.
+- A history may hold up to 32 MiB unpacked and 5000 files.
+- Loading another project removes the history. When it cannot be read, the opened project stays usable.
+
+The host passes the page's URL, the project state and a store subscription, a function that reads a URL, JSZip, and `show`, usually `root => showRepository(vm, root)`.
+
 ## Sending commits as a pull request
 
 Register the repository ID the user confirmed, the target branch, the commit OIDs, and the contents of the pull request and the issue with `createPullRequestQueue` from `/pull-request-queue`. The fixed commits are pushed with `pushPublicationCommit` to a `tw-plus/pr-…` branch dedicated to the job. Later local edits and commits are treated as separate changes.
