@@ -2,6 +2,7 @@ import React, {useEffect, useMemo, useRef, useState} from 'react';
 import type {GitCollaborationPort, CommitAttribution} from './collaboration.js';
 export {readOutgoingCommits, inspectPairRepository, hasPairCommit} from './collaboration.js';
 export type {GitCollaborationPort, CommitAttribution, CollaborationRecord} from './collaboration.js';
+import {isRepositoryArchive} from './memory-directory.js';
 import {createPortal, render, unmountComponentAtNode} from 'react-dom';
 import {PlusDialogFrame} from '@kubohiroya/turbowarp-plus-editor-windows';
 import {confirmGit} from './dialog-words.js';
@@ -67,6 +68,10 @@ export {openRepository, createReadOnlyFs, GitPanelError, pullRequestRef} from '.
 export {readBrowserRepositoryInfo} from './browser-repository-info.js';
 export {openProjectComparison} from './project-comparison.js';
 export {attachProjectComparisonLink, readProjectComparisonLink, PROJECT_COMPARISON_PARAMETER} from './project-comparison-link.js';
+export {attachProjectHistoryLink, readProjectHistoryLink, PROJECT_HISTORY_PARAMETER} from './project-history-link.js';
+export {openRepositoryArchive} from './memory-directory.js';
+export type {RepositoryArchive} from './memory-directory.js';
+export type {ProjectHistoryLinkPorts} from './project-history-link.js';
 export type {ProjectComparisonLink, ProjectComparisonLinkPorts, ProjectComparisonZip} from './project-comparison-link.js';
 export {cloneRemoteProject, openRemoteRepositoryDialog, PROJECT_ROOT_FILES, readProjectRemote, writeClonedProject} from './remote-repository-dialog.js';
 export type {
@@ -374,9 +379,18 @@ interface PanelViews {
     end(controller: Controller): void;
 }
 
-function GitPanel({vm, document, host, controller, views}: {
+/** What a repository from a link leaves of the host: reading and running a version. It has nowhere to write or send to. */
+const readOnlyHost = (host: GitHost): GitHost => ({...host, localWrite: undefined, connectionSettings: undefined,
+    collaboration: undefined, pullRequestPublication: undefined, restoreProjectVersions: false,
+    // The open project is not a folder of this repository, so its edits are not changes to it.
+    projectDirectory: undefined, unsavedProjectPaths: undefined, readUnsavedProjectFile: undefined, saveProjectFiles: undefined});
+
+function GitPanel({vm, document, host: panelHost, controller, views}: {
     vm: object; document: Document; host: GitHost; controller: Controller; views?: PanelViews;
 }) {
+    const [state, setState] = useState<State>(() => views ? {...initial, ...views.binding} : initial);
+    const readOnly = !!state.repository && isRepositoryArchive(state.repository.root);
+    const host = useMemo(() => readOnly ? readOnlyHost(panelHost) : panelHost, [panelHost, readOnly]);
     const [visible, setVisible] = useState(false);
     // A layout tab that holds the panel. The panel component stays mounted, so the repository survives closing the tab.
     const [slot, setSlot] = useState<{element: HTMLElement; close(): void} | null>(null);
@@ -413,7 +427,6 @@ function GitPanel({vm, document, host, controller, views}: {
         const stop = host.subscribeProjectEdits?.(schedule);
         return () => {clearTimeout(timer); stop?.();};
     }, [shown, host]);
-    const [state, setState] = useState<State>(() => views ? {...initial, ...views.binding} : initial);
     const [, updateViews] = useState(0);
     useEffect(() => views?.subscribe(() => updateViews(value => value + 1)), [views]);
     const panelBusy = state.busy || views?.busy(controller) === true;
@@ -587,6 +600,8 @@ function GitPanel({vm, document, host, controller, views}: {
     useEffect(() => {
         alive.current = true;
         const unsubscribe = host.subscribe?.(event => {
+            // A history from a link belongs to the project the link opened, not to the next one.
+            if (event === 'loaded' && readOnly) return controller.clearRepository();
             if ((event === 'loaded' || event === 'folder') && !opening.current) {
                 epoch.current++;
                 // An operation still running stays busy; its end, or the refresh queued after it, clears the flag.
@@ -1340,7 +1355,7 @@ function GitPanel({vm, document, host, controller, views}: {
                         <button type="button" className="twgit-panel-action" disabled={panelBusy}
                             onClick={() => void openProject(state.defaultProject!)}><PanelIcon name="choose"/>{labels.openDefault}</button>}
                     {connectionButton}
-                    {state.repository && canUseVersions && host.previewProjectVersion &&
+                    {state.repository && !readOnly && canUseVersions && host.previewProjectVersion &&
                         <MergePlanPanel document={document} locale={locale} context={mergePlanContext} persistent={persistentMergePlans}
                             suggestion={mergeStart?.repository === state.repository ? mergeStart : undefined}
                             renderComparison={host.renderReviewBlock}
@@ -1404,10 +1419,10 @@ function GitPanel({vm, document, host, controller, views}: {
                             })}/>}
                 </div>
             </header>
-            <GitWorkflow id={panelId} snapshot={state.snapshot}
+            {!readOnly && <GitWorkflow id={panelId} snapshot={state.snapshot}
                 labels={labels} active={activeView} unsavedFiles={filesToSave.length} savedFiles={savedFiles.length} onSelect={view => {
                     setActiveView(view);if (view === 'history') setPrOpened(true);if (view === 'changes') setTimelinePreview(false);
-                }}/>
+                }}/>}
             {state.error && <p className="twgit-error" role="alert">{state.error}</p>}
             {snapshot && <div className="twgit-context twgit-current-branch" role="group" aria-label={labels.branch}>
                 <BranchIcon/><span>{snapshot.branch ? labels.branch : labels.detached}:</span>
@@ -1424,7 +1439,7 @@ function GitPanel({vm, document, host, controller, views}: {
                 }}/>}
             {panelBusy && <p className="twgit-status" role="status">{labels.loading}</p>}
             {panelViews.map(section => <div key={section} className="twgit-workflow-view" role="region"
-                id={`${panelId}-view-${section}`} aria-labelledby={`${panelId}-step-${section}`}
+                id={`${panelId}-view-${section}`} {...readOnly ? {'aria-label': labels.history} : {'aria-labelledby': `${panelId}-step-${section}`}}
                 style={section !== 'save' ? {'--twgit-timeline-share': timelineShare / 100} as React.CSSProperties : undefined}
                 hidden={activeView !== section}>
                 {activeView === section && !state.repository &&
@@ -1434,7 +1449,7 @@ function GitPanel({vm, document, host, controller, views}: {
                         unsavedPaths={unsavedPaths} paths={filesToSave} busy={panelBusy} locale={locale} labels={labels}
                         readUnsaved={host.readUnsavedProjectFile} renderBlock={host.renderReviewBlock}
                         onSave={host.saveProjectFiles ? saveFiles : undefined}/>}
-                {section !== 'save' && activeView === section && state.repository && <CommitTimeline
+                {section !== 'save' && activeView === section && state.repository && !readOnly && <CommitTimeline
                     id={`${panelId}-timeline`}
                     publication={commitPublication?.repository === state.repository && commitPublication.snapshot === snapshot &&
                         commitPublication.commits === history.commits ? commitPublication.value : undefined}
@@ -1452,7 +1467,7 @@ function GitPanel({vm, document, host, controller, views}: {
                         setTimelinePreview(true);
                         void selectCommit(oid, {repository: state.repository!, refresh: false, preview: true});
                     }}/>}
-                {section !== 'save' && activeView === section && state.repository &&
+                {section !== 'save' && activeView === section && state.repository && !readOnly &&
                     <CommitSplitter value={timelineShare} onChange={setTimelineShare} locale={locale} controls={`${panelId}-timeline`}/>}
                 {section === 'github' && activeView === section && state.repository &&
                     <PullRequestReviewPanel repository={state.repository} locale={locale} renderBlock={host.renderReviewBlock} layout="merge"
@@ -1483,7 +1498,7 @@ function GitPanel({vm, document, host, controller, views}: {
                 {(section === 'changes' || section === 'history' && !publication) && activeView === section && state.repository &&
                     <div className="twgit-content" data-commit-view={commitView ? undefined : ''}>
                 <aside className={commitView ? undefined : 'twgit-commit-changes'}>
-                {!commitView ? <>
+                {!commitView && readOnly ? <p>{labels.readOnlyHistory}</p> : !commitView ? <>
                     <div className="twgit-selection-heading">
                         <h3 className="twgit-section-heading">{labels.selectCommitFiles}</h3>
                         <button type="button" className="twgit-selection-filter" aria-label={labels.selectedFilesOnly}
@@ -1720,6 +1735,10 @@ export function mountGitPanel({vm, document, host}: {vm: object; document: Docum
 }
 
 /** The branch button of the panel mounted for `vm`, or nothing while no panel is mounted for it. */
+/** Shows a repository in the panel mounted for `vm`. `false` when there is no panel, or it did not open. */
+export const showRepository = (vm: object, root: FileSystemDirectoryHandle) =>
+    controllers.get(vm)?.selectRepository(root, root) ?? Promise.resolve(false);
+
 /** Calls `listener` with the controller of the panel mounted for `vm`, now and whenever it is mounted or disposed. */
 function findController(vm: object, listener: (controller: Controller | undefined) => void) {
     const update = () => listener(controllers.get(vm));

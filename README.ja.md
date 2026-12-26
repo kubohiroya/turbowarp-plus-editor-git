@@ -222,6 +222,21 @@ Editor のコミット・公開・リポジトリ作成の流れも、このパ�
 
 これらは turbowarp-plus-editor の `packages/editor-ui` から移した。同じ作者が書いたもので、GPL-3.0 から MPL-2.0 にした。由来の監査は [turbowarp-plus-packages の移行計画](https://github.com/kubohiroya/turbowarp-plus-packages/blob/main/docs/editor-migration-plan.ja.md)の「由来の監査（7b）」にある。
 
+### リンクから履歴を開く
+
+`attachProjectHistoryLink(ports)` は、`project_url` で開いた作品の履歴を Git パネルに出します。`history_url` に、作品フォルダを `.git` ごと固めた ZIP を指定します。
+
+```text
+editor.html?project_url=<作品のSB3のURLをエンコードしたもの>&history_url=<履歴のZIPのURLをエンコードしたもの>
+```
+
+- 履歴はメモリ上に展開し、読むだけです。PC にもブラウザーの保存領域にも書かず、GitHub にもつなぎません。コミット、ブランチの操作、送信、復元は出しません。版の変更を見ることと、対応するホストで版を開くことはできます。
+- 作品と履歴は、どちらも Editor と同じサイトのファイルに限ります。コミットの作者や日付を作品の記録として見せるため、ほかのサイトの履歴は受け付けません。
+- 展開後の大きさは 32 MiB、ファイルは 5000 個までです。
+- 別の作品を読み込むと、履歴は外れます。履歴を読めないときも、開いた作品はそのまま使えます。
+
+ホストは、ページの URL、作品の状態とストアの購読、URL を読む関数、JSZip、`show`（通常は `root => showRepository(vm, root)`）を渡します。
+
 ## リモートリポジトリを開く
 
 `./remote-repository`（メインの入口からも export）は、GitHub にある作品を開きます。既定のブランチのルートに `project.source.json` と `sb3-source.json` があるリポジトリだけを開き、それ以外はファイルを書く前に断ります。
