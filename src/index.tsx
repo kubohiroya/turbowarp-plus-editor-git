@@ -1592,7 +1592,10 @@ function GitPanel({vm, document, host: panelHost, controller, views}: {
                         <p role="status">{labels.selectedFiles.replace('{count}', String(filesToCommit.length))}</p>
                         <label>{labels.commitLabel}<textarea value={message} rows={3} disabled={panelBusy}
                             onChange={event => setMessage(event.currentTarget.value)}/></label>
-                        {needsAuthor && <fieldset className="twgit-commit-author" disabled={panelBusy}>
+                        {/* Kept when the person leaves a field, so other commits, such as a retried save and commit, can use it without one here. */}
+                        {needsAuthor && <fieldset className="twgit-commit-author" disabled={panelBusy} onBlur={() => {
+                            if (isValidAuthor(authorDraft)) saveAuthor({name: authorDraft.name.trim(), email: authorDraft.email.trim()});
+                        }}>
                             <legend>{labels.commitAuthorTitle}</legend>
                             <p>{labels.commitAuthorHelp}</p>
                             <label>{labels.commitAuthorName}<input type="text" autoComplete="name" maxLength={256} value={authorDraft.name}
