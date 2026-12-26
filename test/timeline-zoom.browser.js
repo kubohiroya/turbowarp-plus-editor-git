@@ -206,11 +206,10 @@ test('the line and its break marks have the color of the current commit in the h
         await mkdir(process.env.TWGIT_SCREENSHOTS, {recursive: true});
         await timeline.screenshot({path: process.env.TWGIT_SCREENSHOTS + '/timeline-color.png'});
     }
-    const graph = await page.evaluate(() => {
-        const lane = document.querySelector('#external-history .twgit-graph-lanes path');
-        return lane && getComputedStyle(lane).stroke;
-    });
-    assert.ok(graph, 'the history graph is drawn');
+    // The side history reads its own pages: wait for the same commits as in the timeline.
+    const lanes = page.locator('#external-history .twgit-graph-lanes');
+    await expect(lanes).toHaveCount(21);
+    const graph = await lanes.first().locator('path').first().evaluate(element => getComputedStyle(element).stroke);
     assert.equal(line, graph);
     assert.equal(mark, graph);
 });
