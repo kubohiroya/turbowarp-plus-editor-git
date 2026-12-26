@@ -47,6 +47,16 @@ export function validateSelectedMerge(value: unknown): MergeCondition {
         throw new TypeError('Invalid merge target');
     return {number, head: branch(head), base: branch(base), headOid, baseOid, diffDigest, allowNoChecks};
 }
+const mergeQuery = `query PublicationMerge($owner: String!, $name: String!, $number: Int!) {
+  repository(owner: $owner, name: $name) {
+    databaseId
+    pullRequest(number: $number) {
+      number merged headRefName headRefOid baseRefName baseRefOid
+      headRepository { databaseId }
+      mergeCommit { oid }
+    }
+  }
+}`;
 const checkQuery = `query PublicationChecks($owner: String!, $name: String!, $number: Int!) {
   repository(owner: $owner, name: $name) {
     databaseId
@@ -181,6 +191,21 @@ export function createGitHubPublicationHost({remote, repositoryId, grant, pushCo
         if (reference.number !== number || (raw.state !== 'open' && raw.state !== 'closed'))
             throw new Error('Unexpected pull request state');
         return {raw, reference};
+    }
+
+    // REST 2026-03-10 omits merge_commit_sha. Bind the GraphQL result to the same PR and refs.
+    async function readMergeOid(reference: PullRequestReference) {
+        const result = record(await json('pulls-read', '/graphql', 'POST',
+            {query: mergeQuery, variables: {owner, name: repo, number: reference.number}}));
+        if (result.errors != null && list(result.errors).length) return undefined;
+        const repository = record(record(result.data).repository);
+        const pull = record(repository.pullRequest);
+        if (repository.databaseId !== repositoryId || pull.number !== reference.number || pull.merged !== true ||
+            record(pull.headRepository).databaseId !== reference.headRepositoryId ||
+            pull.headRefName !== reference.head || pull.headRefOid !== reference.headOid ||
+            pull.baseRefName !== reference.base || pull.baseRefOid !== reference.baseOid || !pull.mergeCommit) return undefined;
+        const sha = record(pull.mergeCommit).oid;
+        return oid(sha) ? sha : undefined;
     }
 
     async function readDiff(number: number, count: unknown, requireCompletePatch = false) {
@@ -325,7 +350,7 @@ export function createGitHubPublicationHost({remote, repositoryId, grant, pushCo
         }
         if (raw.merged === true) return {...baseObservation, state: 'merged',
             diffDigest: expectedStack ? await readStackDiff(number, raw.changed_files) : null,
-            mergeOid: oid(raw.merge_commit_sha) ? raw.merge_commit_sha : undefined};
+            mergeOid: oid(raw.merge_commit_sha) ? raw.merge_commit_sha : await readMergeOid(reference)};
         if (raw.state === 'closed') return {...baseObservation, state: 'closed'};
         // Standard PR automation does not request a merge that could include another PR.
         if (!expectedStack && raw.stack != null) return {...baseObservation, state: 'open', downstackOpen: true};
