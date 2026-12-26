@@ -32,7 +32,8 @@ function fixture({existingIssue} = {}) {
     let issue = existingIssue;
     let pullBody;
     const pull = () => ({
-        number: 28, state: state.merged ? 'closed' : 'open', merged: state.merged, merge_commit_sha: mergedOid, body: pullBody,
+        number: 28, state: state.merged ? 'closed' : 'open', merged: state.merged, body: pullBody,
+        ...(!state.omitMergeSha && {merge_commit_sha: mergedOid}),
         head: {ref: head, sha: state.headOid, repo: {id: state.forkId ?? 7}},
         base: {ref: state.base, sha: state.baseOid, repo: {id: 7}}, changed_files: 1,
         ...(state.downstack && {stack: {number: 2, position: 2}})
@@ -96,6 +97,13 @@ function fixture({existingIssue} = {}) {
                 {filename: 'project.source.json', sha: 'd'.repeat(40), status: 'modified', additions: 2, deletions: 1}
             ]);
             if (path === '/graphql') {
+                if (state.merged && state.omitMergeSha) {
+                    assert.equal(init.headers.Authorization, 'Bearer pulls_read');
+                    const {query, variables} = JSON.parse(init.body);
+                    assert.match(query, /mergeCommit\s*\{\s*oid\s*\}/);
+                    assert.deepEqual(variables, {owner: 'fixture', name: 'work', number: 28});
+                    return send(state.mergeResponse);
+                }
                 assert.equal(init.headers.Authorization, 'Bearer checks_read');
                 assert.deepEqual(JSON.parse(init.body).variables, {owner: 'fixture', name: 'work', number: 28});
                 return send({data: {repository: {databaseId: 7, pullRequest: {headRefOid: state.headOid, baseRefOid: state.baseOid,
@@ -142,6 +150,39 @@ test('creates the PR, waits for checks, requests merge separately, and closes th
     state.merged = true;
     assert.equal((await restarted.advance(id)).mergeOid, mergedOid);
     assert.equal((await restarted.advance(id)).status, 'done');
+    assert.deepEqual(calls, ['push', 'issue', 'pull', 'merge', 'close']);
+});
+
+test('reconciles a merged PR without a REST merge SHA and never repeats writes on retry', async () => {
+    const {state, calls, openQueue} = fixture();
+    const queue = openQueue();
+    await queue.enqueue(intent);
+    state.checks = 'SUCCESS';
+    for (const status of ['pushed', 'issueReady', 'waiting', 'ready', 'merging']) {
+        assert.equal((await queue.advance(id)).status, status);
+    }
+    state.merged = true;
+    state.omitMergeSha = true;
+    const expected = {number: 28, merged: true, headRepository: {databaseId: 7},
+        headRefName: head, baseRefName: 'main', headRefOid: headOid, baseRefOid: baseOid, mergeCommit: {oid: mergedOid}};
+    const response = (changes = {}, databaseId = 7) =>
+        ({data: {repository: {databaseId, pullRequest: {...expected, ...changes}}}});
+    for (const invalid of [
+        response({}, 9), response({number: 29}), response({merged: false}), response({headRepository: {databaseId: 8}}),
+        response({headRefOid: baseOid}), response({baseRefOid: headOid}), response({headRefName: 'other'}),
+        response({baseRefName: 'other'}), response({mergeCommit: null}), response({mergeCommit: {oid: 'bad'}}),
+        {...response(), errors: [{message: 'partial result'}]}
+    ]) {
+        state.mergeResponse = invalid;
+        assert.equal((await openQueue().advance(id)).pause, 'mergeUnknown');
+        assert.deepEqual(calls, ['push', 'issue', 'pull', 'merge']);
+    }
+    state.mergeResponse = response();
+    const verified = await openQueue().advance(id);
+    assert.equal(verified.mergeOid, mergedOid);
+    assert.equal(verified.status, 'merged');
+    assert.equal((await openQueue().advance(id)).status, 'done');
+    assert.equal((await openQueue().advance(id)).status, 'done');
     assert.deepEqual(calls, ['push', 'issue', 'pull', 'merge', 'close']);
 });
 
