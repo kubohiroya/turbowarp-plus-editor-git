@@ -4,6 +4,7 @@ import {confirmGit} from './dialog-words.js';
 import type {Repository} from './repository.js';
 import {inspectPublicationRepository, pushReleaseTag, validReleaseTag} from './publish-ref.js';
 import type {PublicationRepository} from './publish-ref.js';
+import type {GitAuthor} from './commit-author.js';
 import {MAX_PAGES_HTML_BYTES, publishPagesHtml} from './publish-pages.js';
 import type {PagesFolder} from './publish-pages.js';
 import type {GitConnectionSettings} from './connection-settings.js';
@@ -27,7 +28,7 @@ const ja = {
     htmlInvalid: '31 MB 以下の HTML ファイルを選んでください。',
     htmlDone: 'HTML を送信しました。公開状況は GitHub の Pages 設定で確認できます。',
     htmlChanged: '公開先が更新されました。ブランチを取り直してから送信してください。',
-    htmlAuthor: 'コミットに使う user.name と user.email を、このリポジトリの Git 設定に登録してください。',
+    htmlAuthor: 'コミットの作者の名前とメールが決まっていません。右上の「コミットに使うアカウント」でアカウントを選んで名前とメールを入れるか、このリポジトリの Git 設定に user.name と user.email を登録してください。',
     htmlUnsupported: '公開先のパスにファイルを書き込めません。既存の index.html と公開先フォルダを確認してください。',
     htmlFailed: 'HTML の送信を確認できませんでした。GitHub で公開先のブランチを確認してください。',
     noRemote: 'GitHub のリモートがあるリポジトリを選んでください。',
@@ -55,7 +56,7 @@ const en: typeof ja = {
     htmlInvalid: 'Choose an HTML file of up to 31 MB.',
     htmlDone: 'HTML sent. Check Pages settings on GitHub for the deployment status.',
     htmlChanged: 'The destination changed. Reload the branches before sending.',
-    htmlAuthor: 'Set user.name and user.email in this repository’s Git configuration for the commit.',
+    htmlAuthor: 'The commit has no author name and email. Choose the account under “Account for commits” at the top right and enter its name and email, or set user.name and user.email in this repository’s Git configuration.',
     htmlUnsupported: 'Could not write to the destination path. Check the existing index.html and publishing folder.',
     htmlFailed: 'Could not confirm the HTML push. Check the publishing branch on GitHub.',
     noRemote: 'Choose a repository with a GitHub remote.', noHead: 'There is no commit to tag.',
@@ -66,8 +67,9 @@ const en: typeof ja = {
     writeNeeded: 'Allow push in GitHub connection settings to send a tag from Plus Editor.'
 };
 
-export function ReleaseDialog({locale, repository, onClose, exportProject, github, connection}: {
+export function ReleaseDialog({locale, repository, onClose, exportProject, github, connection, accountAuthor, localAuthor}: {
     locale: string; repository: Repository | null; onClose(): void; exportProject?: () => void; github: string | null; connection?: GitConnectionSettings;
+    accountAuthor?(): GitAuthor | undefined; localAuthor?(): GitAuthor | undefined;
 }) {
     const labels = locale.startsWith('ja') ? ja : en;
     const body = useRef<HTMLDivElement>(null);
@@ -125,11 +127,13 @@ export function ReleaseDialog({locale, repository, onClose, exportProject, githu
         setPagesStatus(undefined);
         try {
             const tip = await publishPagesHtml({root: repository.root, remote: pages.remote, branch, base, folder,
-                html: new Uint8Array(await html.arrayBuffer()), getSession: connection.getSession});
+                html: new Uint8Array(await html.arrayBuffer()), getSession: connection.getSession,
+                author: accountAuthor?.(), localAuthor: localAuthor?.()});
             setPages({...pages, branches: pages.branches.map(ref => ref.name === branch ? {...ref, oid: tip} : ref)});
             setPagesStatus('htmlDone');
         } catch (error) {
-            const code = error instanceof GitPanelError ? error.code : undefined;
+            const code = error instanceof GitPanelError ? error.code :
+                (error as {code?: string})?.code === 'identity' ? 'author' : undefined;
             if (code === 'changed') {
                 setPages(undefined);
                 setBranch('');

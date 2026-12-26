@@ -1,6 +1,7 @@
 import * as git from 'isomorphic-git';
 import type {TreeEntry} from 'isomorphic-git';
 import {errorCode, GitPanelError} from './filesystem.js';
+import {commitAuthor, savedCommitAuthor, type GitAuthor} from './commit-author.js';
 import {createMutationFs} from './mutation-fs.js';
 import {pushWithoutForce} from './remote-operations.js';
 import type {GetRemoteSession} from './remote-operations.js';
@@ -9,7 +10,8 @@ import {createGitSmartHttp, MAX_GIT_REQUEST_BYTES, remoteUrl} from './smart-http
 export const MAX_PAGES_HTML_BYTES = MAX_GIT_REQUEST_BYTES - 1024 * 1024;
 export type PagesFolder = '/' | '/docs';
 
-export async function publishPagesHtml({root, remote, branch, base, folder, html, getSession}: {
+export async function publishPagesHtml({root, remote, branch, base, folder, html, getSession,
+    author, localAuthor}: {
     root: FileSystemDirectoryHandle;
     remote: string;
     branch: string;
@@ -17,6 +19,10 @@ export async function publishPagesHtml({root, remote, branch, base, folder, html
     folder: PagesFolder;
     html: Uint8Array;
     getSession: GetRemoteSession;
+    /** The account chosen for commits. It is used as given, over the repository's Git settings. */
+    author?: GitAuthor;
+    /** Fills what the repository's Git settings lack. */
+    localAuthor?: GitAuthor;
 }) {
     if (!html.byteLength || html.byteLength > MAX_PAGES_HTML_BYTES) throw new GitPanelError('large');
     // Keep the fetched objects and publication commit in memory. A successful push leaves the local checkout alone.
@@ -25,9 +31,8 @@ export async function publishPagesHtml({root, remote, branch, base, folder, html
     const config = (path: string) => git.getConfig({...options, path});
     const configured = await config('remote.origin.url');
     if (!configured || remoteUrl(configured) !== remoteUrl(remote)) throw new GitPanelError('session');
-    const name = await config('user.name');
-    const email = await config('user.email');
-    if (!name || !email || /[<>\r\n]/u.test(name + email)) throw new GitPanelError('author');
+    const {name, email} = await commitAuthor(options, author ?? localAuthor ?? savedCommitAuthor(), !!author);
+    if (/[<>\r\n]/u.test(name + email)) throw new GitPanelError('author');
     const session = await getSession(configured, true);
     if (!session) throw new GitPanelError('session');
     const transport = createGitSmartHttp({remote, connection: session.connection,
@@ -55,8 +60,8 @@ export async function publishPagesHtml({root, remote, branch, base, folder, html
     const outputTree = await replace(files, {path: 'index.html', oid, type: 'blob', mode: '100644'});
     const tree = folder === '/' ? outputTree :
         await replace(rootTree, {path: 'docs', oid: outputTree, type: 'tree', mode: '040000'});
-    const author = {name, email, timestamp: Math.floor(Date.now() / 1000), timezoneOffset: new Date().getTimezoneOffset()};
-    const commit = await git.writeCommit({...options, commit: {tree, parent: [base], author, committer: author,
+    const signature = {name, email, timestamp: Math.floor(Date.now() / 1000), timezoneOffset: new Date().getTimezoneOffset()};
+    const commit = await git.writeCommit({...options, commit: {tree, parent: [base], author: signature, committer: signature,
         message: 'Publish project HTML to GitHub Pages\n'}});
     const result = await pushWithoutForce({...options, ...transport, remote: 'origin', ref: commit, remoteRef: ref,
         onPrePush({remoteRef}) {

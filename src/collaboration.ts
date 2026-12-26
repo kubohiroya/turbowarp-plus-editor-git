@@ -11,6 +11,8 @@ export interface CommitAttribution {
 }
 export interface GitCollaborationPort {
     workLabel?: string;
+    /** The account chosen for commits, for commits made outside the local branch. Throws `identity` when its email is missing. */
+    accountAuthor?(): GitAuthor | undefined;
     prepareCommit(root: FileSystemDirectoryHandle, message: string): Promise<CommitAttribution | null | undefined>;
     committed(root: FileSystemDirectoryHandle, oid: string, record: CollaborationRecord): Promise<void>;
     runPush<T>(root: FileSystemDirectoryHandle, execute: (getSession: GetRemoteSession) => Promise<T>): Promise<T | undefined>;
