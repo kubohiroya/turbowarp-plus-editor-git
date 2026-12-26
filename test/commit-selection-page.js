@@ -211,6 +211,20 @@ globalThis.mountCommitSelection = async ({locale = 'ja', writable = true, sync =
     };
     globalThis.notifyAnotherProjectLoad = () => listener?.('loaded');
     globalThis.rebindMergeCheckout = () => panel.selectRepository(root, root);
+    globalThis.populateHistory = async (count = 60) => {
+        const transaction = createMutationFs(root, false);
+        const options = {fs: transaction.fs, dir: '/', gitdir: '/.git'};
+        let head = (await repository.read('')).head;
+        const {commit} = await git.readCommit({...options, oid: head});
+        for (let index = 1; index <= count; index++) {
+            const author = {name: 'Fixture', email: 'fixture@example.invalid', timestamp: 1_700_000_000 + index * 60, timezoneOffset: 0};
+            head = await git.writeCommit({...options, commit: {tree: commit.tree, parent: [head], author, committer: author,
+                message: `履歴ズーム ${index}\n\n全文ログ ${index}\n`}});
+        }
+        await git.writeRef({...options, ref: 'refs/heads/main', value: head, force: true});
+        await transaction.commit(() => {});
+        await panel.refresh();
+    };
     if (sideHistory) {
         const side = document.createElement('aside');
         side.id = 'external-history';
@@ -218,20 +232,6 @@ globalThis.mountCommitSelection = async ({locale = 'ja', writable = true, sync =
         document.body.append(side);
         globalThis.renderSideHistory = (query = '') => render(renderHistoryView(React.createElement, {vm, locale, query}), side);
         renderSideHistory();
-        globalThis.populateSideHistory = async (count = 60) => {
-            const transaction = createMutationFs(root, false);
-            const options = {fs: transaction.fs, dir: '/', gitdir: '/.git'};
-            let head = (await repository.read('')).head;
-            const {commit} = await git.readCommit({...options, oid: head});
-            for (let index = 1; index <= count; index++) {
-                const author = {name: 'Fixture', email: 'fixture@example.invalid', timestamp: 1_700_000_000 + index * 60, timezoneOffset: 0};
-                head = await git.writeCommit({...options, commit: {tree: commit.tree, parent: [head], author, committer: author,
-                    message: `履歴ズーム ${index}\n\n全文ログ ${index}\n`}});
-            }
-            await git.writeRef({...options, ref: 'refs/heads/main', value: head, force: true});
-            await transaction.commit(() => {});
-            await panel.refresh();
-        };
     } else panel.open(locale);
     globalThis.refreshCommitSelection = () => panel.refresh();
     globalThis.readCommitAuthor = async () => {

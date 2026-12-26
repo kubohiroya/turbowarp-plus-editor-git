@@ -21,7 +21,7 @@ async function open(t, locale = 'ja') {
 
 test('external history zoom scales rows and lanes, keeps the visible commit anchored and respects limits', async t => {
     const {page, side} = await open(t);
-    await page.evaluate(() => populateSideHistory());
+    await page.evaluate(() => populateHistory());
     const rows = side.locator('.twgit-graph-commit');
     await expect(rows).toHaveCount(50);
     const controls = side.getByRole('group', {name: '履歴の拡大率', exact: true});
@@ -72,7 +72,7 @@ test('external history zoom scales rows and lanes, keeps the visible commit anch
 
 test('external history zoom preserves expanded logs, selection, search and pagination and remains keyboard usable', async t => {
     const {page, side} = await open(t, 'en');
-    await page.evaluate(() => populateSideHistory());
+    await page.evaluate(() => populateHistory());
     const rows = side.locator('.twgit-graph-commit');
     await expect(rows).toHaveCount(50);
     await rows.first().click();

@@ -107,3 +107,90 @@ for (const kind of ['touch', 'gesture']) test(`${kind} pinch changes the timelin
         await timeline.screenshot({path: process.env.TWGIT_SCREENSHOTS + '/timeline-' + kind + '-zoom-300.png'});
     }
 });
+
+test('the axis ends at the first and last commit, and a break mark shows commits out of view on that side', async t => {
+    const {page, timeline, controls, viewport} = await open(t);
+    const breaks = timeline.locator('.twgit-timeline-axis-break');
+    const sides = () => breaks.evaluateAll(elements => elements.map(element => element.dataset.side));
+    const ends = () => timeline.evaluate(element => {
+        const box = selector => [...element.querySelectorAll(selector)].map(item => item.getBoundingClientRect());
+        const dots = box('.twgit-timeline-dot').map(rect => rect.x + rect.width / 2);
+        const axis = box('.twgit-timeline-axis')[0], view = box('.twgit-timeline-viewport')[0];
+        return {left: axis.left - Math.min(...dots), right: axis.right - Math.max(...dots), beforeView: axis.left - view.left};
+    });
+    const shot = async name => {
+        if (!process.env.TWGIT_SCREENSHOTS) return;
+        await mkdir(process.env.TWGIT_SCREENSHOTS, {recursive: true});
+        await timeline.screenshot({path: `${process.env.TWGIT_SCREENSHOTS}/timeline-ends-${name}.png`});
+    };
+    const scroll = left => viewport.evaluate((element, left) => {element.scrollLeft = left;}, left);
+    // One commit: no line to either side.
+    await expect(breaks).toHaveCount(0);
+    let axis = await ends();
+    assert.ok(Math.abs(axis.left) < 1 && Math.abs(axis.right) < 1, JSON.stringify(axis));
+
+    await page.evaluate(async () => {await populateHistory(20);});
+    await expect(timeline.locator('[data-timeline-oid]')).toHaveCount(21);
+    await expect(timeline.getByRole('button', {name: '以前のコミットを表示', exact: true})).toHaveCount(0);
+    axis = await ends();
+    assert.ok(Math.abs(axis.left) < 1 && Math.abs(axis.right) < 1, JSON.stringify(axis));
+    await scroll(1e6);
+    await expect.poll(sides).toEqual(['left']);
+    await shot('head');
+    await scroll(0);
+    await expect.poll(sides).toEqual(['right']);
+    await shot('first');
+    await scroll(700);
+    await expect.poll(sides).toEqual(['left', 'right']);
+    const view = await viewport.boundingBox();
+    const left = await breaks.first().boundingBox(), right = await breaks.last().boundingBox();
+    assert.ok(Math.abs(left.x - view.x) < 1, 'the left mark sits on the left edge of the view');
+    assert.ok(Math.abs(right.x + right.width - view.x - view.width) < 1, 'the right mark sits on the right edge of the view');
+    const line = await timeline.locator('.twgit-timeline-axis').boundingBox();
+    assert.ok(Math.abs(left.y + left.height / 2 - line.y - line.height / 2) < 1, 'the marks are centred on the line');
+    await shot('middle');
+    await controls.getByRole('button', {name: '拡大', exact: true}).click();
+    await expect.poll(sides).toEqual(['left', 'right']);
+
+    // Earlier commits not read yet are beyond the left edge even when scrolled to it.
+    await page.evaluate(async () => {await populateHistory(120);});
+    await expect(timeline.getByRole('button', {name: '以前のコミットを表示', exact: true})).toBeVisible();
+    await scroll(0);
+    await expect.poll(sides).toEqual(['left', 'right']);
+    assert.ok(Math.abs((await ends()).beforeView) < 1, 'the line reaches the left edge of the view');
+    await shot('unread');
+});
+
+test('both lines of the date stay inside the timeline at its default height, zoomed and with a commit selected', async t => {
+    const {page, timeline, controls, viewport} = await open(t);
+    await page.evaluate(() => populateHistory(20));
+    await expect(timeline.locator('[data-timeline-oid]')).toHaveCount(21);
+    const check = async name => {
+        const sizes = await viewport.evaluate(element => {
+            const view = element.getBoundingClientRect();
+            const bounds = selector => [...element.querySelectorAll(selector)].map(item => item.getBoundingClientRect());
+            return {top: view.top, bottom: view.top + element.clientHeight, height: element.clientHeight, scroll: element.scrollHeight,
+                times: Math.max(...bounds('.twgit-timeline-date > span:last-child').map(rect => rect.bottom)),
+                subjects: Math.min(...bounds('.twgit-timeline-subject').map(rect => rect.top))};
+        });
+        if (process.env.TWGIT_SCREENSHOTS) {
+            await mkdir(process.env.TWGIT_SCREENSHOTS, {recursive: true});
+            await timeline.screenshot({path: `${process.env.TWGIT_SCREENSHOTS}/timeline-dates-${name}.png`});
+        }
+        t.diagnostic(name + ' ' + JSON.stringify(sizes));
+        assert.ok(sizes.times <= sizes.bottom + .5, `${name}: the time is cut off ${JSON.stringify(sizes)}`);
+        return sizes;
+    };
+    const sizes = await check('default');
+    assert.ok(sizes.subjects >= sizes.top - .5, `the captions are cut off ${JSON.stringify(sizes)}`);
+    await controls.getByRole('button', {name: '拡大', exact: true}).click();
+    await expect(controls.locator('output')).toHaveText('125%');
+    await check('zoomed');
+    await controls.getByRole('button', {name: '縮小', exact: true}).click();
+    await timeline.locator('[data-timeline-oid]').last().click();
+    await expect(timeline.getByRole('button', {name: '作業中の変更へ戻る', exact: true})).toBeVisible();
+    await check('selected');
+    await page.setViewportSize({width: 1280, height: 600});
+    await expect.poll(() => viewport.evaluate(element => element.scrollHeight - element.clientHeight - element.scrollTop)).toBeLessThan(1);
+    await check('short');
+});

@@ -16,6 +16,12 @@ const labelsFor = (locale: string) => locale.startsWith('ja') ? {
     publication: 'GitHub publication status', comparison: 'Compared with fetched origin/* refs', checked: 'Last checked', fetch: 'Fetch to check'
 };
 
+/** A vertical "〜" across the end of the axis: the history goes on beyond this side of the view. */
+const AxisBreak = ({side}: {side: 'left' | 'right'}) => <svg className="twgit-timeline-axis-break" data-side={side}
+    width="12" height="28" viewBox="0 0 12 28" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
+    <path d="M6 2C1 8 1 10 6 14S11 20 6 26"/>
+</svg>;
+
 /** An event timeline: commits remain legible at equal intervals, with their exact dates below each point. */
 export function CommitTimeline({id, commits, head, selected, recent, locale, busy, loading, failed, hasMore, publication,
     onSelect, onWorkingChanges, onShowMore, remoteControls, zoom: zoomValue, onZoomChange, showWorkingButton = true}: {
@@ -46,12 +52,25 @@ export function CommitTimeline({id, commits, head, selected, recent, locale, bus
     zoomRef.current = zoom;
     const step = Math.max(104, (viewportWidth - 268) / Math.max(1, ordered.length - 1));
     const position = (index: number) => (48 + index * step) * zoom;
+    const lastIndex = ordered.length - 1;
+    const [beyond, setBeyond] = useState({left: false, right: false});
+    // Which sides have commits out of view: scrolled away, or earlier ones not read yet.
+    const readBeyond = () => {
+        if (!viewport) return;
+        const left = lastIndex >= 0 && (hasMore || position(0) < viewport.scrollLeft);
+        const right = lastIndex >= 0 && position(lastIndex) > viewport.scrollLeft + viewport.clientWidth;
+        setBeyond(value => value.left === left && value.right === right ? value : {left, right});
+    };
     const active = [focused, selected, head].find(oid => ordered.some(commit => commit.oid === oid)) ??
         ordered[ordered.length - 1]?.oid;
     useLayoutEffect(() => {
         const element = viewport;
         if (!element) return;
-        const readWidth = () => setViewportWidth(element.clientWidth);
+        const readWidth = () => {
+            setViewportWidth(element.clientWidth);
+            // The dates are at the bottom: when the height does not fit, they stay in view.
+            element.scrollTop = element.scrollHeight;
+        };
         readWidth();
         const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(readWidth);
         observer?.observe(element);
@@ -60,6 +79,7 @@ export function CommitTimeline({id, commits, head, selected, recent, locale, bus
     useLayoutEffect(() => {
         const element = viewport;
         if (!element || !ordered.length) return;
+        element.scrollTop = element.scrollHeight;
         if (oldestRequested.current) {
             element.scrollLeft = 0;
             oldestRequested.current = false;
@@ -77,6 +97,8 @@ export function CommitTimeline({id, commits, head, selected, recent, locale, bus
             zoomCenter.current = null;
         }
     }, [zoom, viewport]);
+    // After the effects above have placed the scroll position.
+    useLayoutEffect(readBeyond);
     const changeZoom = (amount: number, clientX?: number) => {
         const previous = zoomRef.current;
         const next = Math.max(.5, Math.min(3, Math.round((previous + amount) * 1000) / 1000));
@@ -141,11 +163,12 @@ export function CommitTimeline({id, commits, head, selected, recent, locale, bus
             {selected && showWorkingButton && <button type="button" disabled={busy} onClick={onWorkingChanges}>{labels.changes}</button>}
             {loading && <span>{labels.loading}</span>}
         </header>}
-        <div className="twgit-timeline-viewport" ref={setViewport}>
+        <div className="twgit-timeline-viewport" ref={setViewport} onScroll={readBeyond}>
             {!ordered.length && <p>{failed ? labels.failed : loading ? labels.loading : labels.empty}</p>}
             <div className="twgit-timeline-track" style={{width: position(Math.max(0, ordered.length - 1)) + 220 * zoom,
-                minHeight: 180 * textZoom, '--twgit-timeline-text-zoom': textZoom} as React.CSSProperties}>
-                <span className="twgit-timeline-axis" style={{bottom: 48 * textZoom}} aria-hidden="true"/>
+                minHeight: 132 * textZoom, '--twgit-timeline-text-zoom': textZoom} as React.CSSProperties}>
+                {lastIndex >= 0 && <span className="twgit-timeline-axis" aria-hidden="true" style={{bottom: 48 * textZoom,
+                    left: hasMore ? 0 : position(0), width: position(lastIndex) - (hasMore ? 0 : position(0))}}/>}
                 {ordered.map((commit, index) => {
                     const date = new Date(commit.timestamp * 1000);
                     const known = Number.isFinite(date.getTime());
@@ -174,6 +197,10 @@ export function CommitTimeline({id, commits, head, selected, recent, locale, bus
                         </time>
                     </div>;
                 })}
+                <div className="twgit-timeline-axis-breaks" style={{bottom: 48 * textZoom}} aria-hidden="true">
+                    {beyond.left && <AxisBreak side="left"/>}
+                    {beyond.right && <AxisBreak side="right"/>}
+                </div>
             </div>
         </div>
         <footer>
