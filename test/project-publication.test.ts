@@ -343,3 +343,70 @@ test('a push session change stops publication before a second advance can use th
     assert.equal(prepared.progress().running, false);
     assert.match(String(prepared.progress().error), /SESSION_REQUIRED/u);
 });
+
+test('Desktop binds preparation, stack lookup and queue operations to the selected write session', async () => {
+    const first = {connection: {mode: 'desktop', proxyOrigin: 'http://127.0.0.1:1234'}, account: {login: 'Octocat'},
+        bearer: 'a'.repeat(43), expiresAt: Date.now() + 60_000};
+    let selected: PublicationPushSession | null = null;
+    const calls: string[] = [];
+    const unbound = async () => assert.fail('must never fall back to another connection');
+    const bridge: DesktopPublicationBridge = {
+        repository: unbound, get: unbound, enqueue: unbound, advance: unbound,
+        forSession(id) {
+            assert.equal(id, createHash('sha256').update(first.bearer).digest('hex'));
+            return {
+                async repository(url) {
+                    assert.equal(url, remote);
+                    calls.push('repository');
+                    return {repositoryId: 17, capabilities: ['stacks']};
+                },
+                async get() {calls.push('get'); return null;},
+                async stackParent() {calls.push('parent'); return null;},
+                async enqueue() {calls.push('enqueue'); return null;},
+                advance: unbound
+            };
+        }
+    };
+    const port = createProjectPublication({bridge, inspect, guard() {}, push: unbound,
+        async getSession(url, write) {
+            assert.equal(url, remote);
+            assert.equal(write, true);
+            return selected;
+        }});
+    const denied = {message: 'SESSION_REQUIRED'};
+    for (selected of [null, {...first, expiresAt: 0}, {...first, connection: {...first.connection, mode: 'cloudflare'}}]) {
+        await assert.rejects(port.prepare(commit), denied);
+    }
+    selected = first;
+    const prepared = await port.prepare(commit);
+    await prepared.stackParent!(3);
+    const draft = {base: 'main', title: 'Test', body: '', goal: 'pr'} as const;
+    assert.equal(await prepared.submit(draft, () => true), false);
+    selected = {...first, bearer: 'b'.repeat(43)};
+    await assert.rejects(prepared.submit(draft, () => true), denied);
+    await assert.rejects(prepared.stackParent!(3), denied);
+    assert.deepEqual(calls, ['repository', 'get', 'parent', 'enqueue']);
+});
+
+test('an account switch during native approval stops the Desktop job before it advances', async () => {
+    const selected = {connection: {mode: 'desktop', proxyOrigin: 'http://127.0.0.1:1234'}, account: {login: 'Octocat'},
+        bearer: 'a'.repeat(43), expiresAt: Date.now() + 60_000};
+    let advances = 0;
+    const bridge: DesktopPublicationBridge = {
+        forSession: () => bridge,
+        repository: async () => ({repositoryId: 17}),
+        get: async () => null,
+        async enqueue(intent) {
+            selected.account = {login: 'Other'};
+            return {intent, status: 'queued'};
+        },
+        async advance() {advances++; assert.fail('wrong account');}
+    };
+    const port = createProjectPublication({bridge, inspect, guard() {}, async push() {},
+        getSession: async () => ({...selected})});
+    const prepared = await port.prepare(commit);
+    await prepared.submit({base: 'main', title: 'Test', body: '', goal: 'pr'}, () => true);
+    await setImmediate();
+    assert.equal(advances, 0);
+    assert.match(String(prepared.progress().error), /SESSION_REQUIRED/);
+});
