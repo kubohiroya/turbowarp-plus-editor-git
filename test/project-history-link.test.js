@@ -38,7 +38,9 @@ test('an archive with an unsafe path or too much in it is refused', async () => 
 test('a repository in memory can be read but not changed', async t => {
     const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'twgit-history-'));
     t.after(() => fs.rm(directory, {recursive: true, force: true}));
-    const git = (...args) => execFileSync('git', ['-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', ...args], {cwd: directory});
+    // A commit can start Git's background maintenance, whose lock file may vanish while the files are read.
+    const git = (...args) => execFileSync('git', ['-c', 'maintenance.auto=false', '-c', 'user.name=Fixture',
+        '-c', 'user.email=fixture@example.invalid', ...args], {cwd: directory});
     git('init', '-q', '-b', 'main');
     for (const text of ['one', 'two']) {
         await fs.writeFile(path.join(directory, 'notes.txt'), text);

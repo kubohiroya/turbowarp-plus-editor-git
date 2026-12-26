@@ -622,6 +622,10 @@
 .twgit-timeline { display: flex; flex-direction: column; flex: 0 0 calc((100% - 10px) * var(--twgit-timeline-share, .333333)); min-height: 180px;
     min-width: 0; border-bottom: 1px solid var(--twgit-border); overflow: hidden; }
 .twgit-timeline-chart > header { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 4px 14px; font-size: 11px; }
+/* Reading takes no room: a row that came and went would move the commits, and WebKit then scrolls the commit form
+   by the same distance, which can take a checkbox away from under a press. */
+.twgit-timeline-chart { position: relative; }
+.twgit-timeline-chart > header[data-floating] { position: absolute; z-index: 1; top: 0; left: 0; background: Canvas; pointer-events: none; }
 .twgit-timeline-chart > header > button { margin-inline-start: auto; }
 :is(.twgit-timeline, .twgit-graph) [data-push-state] { --twgit-push-color: GrayText; }
 :is(.twgit-timeline, .twgit-graph) [data-push-state="pushed"] { --twgit-push-color: #16853b; }
