@@ -5,13 +5,13 @@ import {mkdir} from 'node:fs/promises';
 import {chromium, expect} from '@playwright/test';
 import {serveEditorRuntime} from '@kubohiroya/turbowarp-plus-editor-test-runtime';
 
-async function open(t) {
+async function open(t, options = {}) {
     const server = await serveEditorRuntime({script: fileURLToPath(new URL('./commit-selection-page.js', import.meta.url))});
     const browser = await chromium.launch({headless: true});
     t.after(async () => {await browser.close();await server.close();});
     const page = await browser.newPage({viewport: {width: 1280, height: 900}});
     await page.goto(server.url);
-    await page.evaluate(() => mountCommitSelection({locale: 'ja', sync: true}));
+    await page.evaluate(options => mountCommitSelection({locale: 'ja', sync: true, ...options}), options);
     const timeline = page.locator('.twgit-timeline:visible');
     const controls = timeline.getByRole('group', {name: 'タイムラインの拡大率', exact: true});
     await expect(timeline.locator('[data-timeline-oid]')).toHaveCount(1);
@@ -193,4 +193,24 @@ test('both lines of the date stay inside the timeline at its default height, zoo
     await page.setViewportSize({width: 1280, height: 600});
     await expect.poll(() => viewport.evaluate(element => element.scrollHeight - element.clientHeight - element.scrollTop)).toBeLessThan(1);
     await check('short');
+});
+
+test('the line and its break marks have the color of the current commit in the history graph', async t => {
+    const {page, timeline} = await open(t, {sideHistory: true, openPanel: true});
+    await page.evaluate(() => populateHistory(20));
+    await expect(timeline.locator('[data-timeline-oid]')).toHaveCount(21);
+    await expect(timeline.locator('.twgit-timeline-axis-break')).not.toHaveCount(0);
+    const line = await timeline.locator('.twgit-timeline-axis').evaluate(element => getComputedStyle(element).backgroundColor);
+    const mark = await timeline.locator('.twgit-timeline-axis-break').first().evaluate(element => getComputedStyle(element).color);
+    if (process.env.TWGIT_SCREENSHOTS) {
+        await mkdir(process.env.TWGIT_SCREENSHOTS, {recursive: true});
+        await timeline.screenshot({path: process.env.TWGIT_SCREENSHOTS + '/timeline-color.png'});
+    }
+    const graph = await page.evaluate(() => {
+        const dot = document.querySelector('#external-history .twgit-graph-lanes circle');
+        return dot && getComputedStyle(dot).fill;
+    });
+    assert.ok(graph, 'the history graph is drawn');
+    assert.equal(line, graph);
+    assert.equal(mark, graph);
 });

@@ -27,7 +27,7 @@ const before = {targets: [{...target, isStage: true, name: 'Stage'}, {...target,
     }}]};
 
 globalThis.mountCommitSelection = async ({locale = 'ja', writable = true, sync = false, displayName,
-    sideHistory = false, pr = false, merged = false, tabs = false, anonymous = false, hostAuthor} = {}) => {
+    sideHistory = false, openPanel = !sideHistory, pr = false, merged = false, tabs = false, anonymous = false, hostAuthor} = {}) => {
     document.head.append(Object.assign(document.createElement('style'), {textContent: style}));
     const storage = await navigator.storage.getDirectory();
     const root = await storage.getDirectoryHandle(crypto.randomUUID(), {create: true});
@@ -232,7 +232,8 @@ globalThis.mountCommitSelection = async ({locale = 'ja', writable = true, sync =
         document.body.append(side);
         globalThis.renderSideHistory = (query = '') => render(renderHistoryView(React.createElement, {vm, locale, query}), side);
         renderSideHistory();
-    } else panel.open(locale);
+    }
+    if (openPanel) panel.open(locale);
     globalThis.refreshCommitSelection = () => panel.refresh();
     globalThis.readCommitAuthor = async () => {
         const options = {fs: createMutationFs(root, false).fs, dir: '/', gitdir: '/.git'};

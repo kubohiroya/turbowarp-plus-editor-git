@@ -1,6 +1,8 @@
 import React, {useLayoutEffect, useMemo, useRef, useState} from 'react';
 import type {HistoryCommit} from './repository.js';
 import type {CommitPublication} from './commit-publication.js';
+import {layoutHistory} from './history-graph.js';
+import {laneColors} from './history-graph-view.js';
 
 const labelsFor = (locale: string) => locale.startsWith('ja') ? {
     timeline: 'コミット履歴のタイムライン', current: '現在のコミット',
@@ -39,6 +41,12 @@ export function CommitTimeline({id, commits, head, selected, recent, locale, bus
     const observation = `${labels.comparison}${publication?.refs.length ? ` (${publication.refs.join(', ')})` : ''} · ` +
         `${labels.checked}${publication?.checkedBranch ? ` (${publication.checkedBranch})` : ''}: ${checked}`;
     const ordered = useMemo(() => [...commits].reverse().sort((a, b) => a.timestamp - b.timestamp), [commits]);
+    // The line has the color that the history graph gives to the lane of the current commit.
+    const lineColor = useMemo(() => {
+        const {rows} = layoutHistory(commits);
+        const row = rows.find(entry => entry.oid === head) ?? rows[0];
+        return row && laneColors[row.color % laneColors.length];
+    }, [commits, head]);
     const [viewport, setViewport] = useState<HTMLDivElement | null>(null);
     const points = useRef<(HTMLButtonElement | null)[]>([]);
     const [localZoom, setLocalZoom] = useState(1);
@@ -166,7 +174,7 @@ export function CommitTimeline({id, commits, head, selected, recent, locale, bus
         <div className="twgit-timeline-viewport" ref={setViewport} onScroll={readBeyond}>
             {!ordered.length && <p>{failed ? labels.failed : loading ? labels.loading : labels.empty}</p>}
             <div className="twgit-timeline-track" style={{width: position(Math.max(0, ordered.length - 1)) + 220 * zoom,
-                minHeight: 132 * textZoom, '--twgit-timeline-text-zoom': textZoom} as React.CSSProperties}>
+                minHeight: 132 * textZoom, '--twgit-timeline-text-zoom': textZoom, '--twgit-timeline-line': lineColor} as React.CSSProperties}>
                 {lastIndex >= 0 && <span className="twgit-timeline-axis" aria-hidden="true" style={{bottom: 48 * textZoom,
                     left: hasMore ? 0 : position(0), width: position(lastIndex) - (hasMore ? 0 : position(0))}}/>}
                 {ordered.map((commit, index) => {
