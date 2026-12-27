@@ -302,7 +302,9 @@ test('Desktop device authentication shows the code in its own dialog and closes 
     await expect(codeDialog).toHaveCount(0);
     await authenticate.click();
     await expect(codeDialog.locator('.twgit-device-code-box')).toHaveCount(8);
+    const copy = codeDialog.getByRole('button', {name: 'デバイスコードをコピー', exact: true});
     await expect(openGitHub).toBeDisabled();
+    await expect(copy).toBeDisabled();
 
     await page.evaluate(() => window.connectionFixture.startAuthorization());
     const code = codeDialog.getByRole('img', {name: 'デバイスコード ABCD-1234', exact: true});
@@ -315,18 +317,27 @@ test('Desktop device authentication shows the code in its own dialog and closes 
         getSelection().removeAllRanges();
         return text;
     }), 'ABCD-1234');
+    await page.context().grantPermissions(['clipboard-read', 'clipboard-write'], {origin: new URL(page.url()).origin});
+    await copy.click();
+    await expect(codeDialog.getByText('デバイスコードをコピーしました。', {exact: true})).toBeVisible();
+    assert.equal(await page.evaluate(() => navigator.clipboard.readText()), 'ABCD-1234');
+    await page.evaluate(() => {navigator.clipboard.writeText = () => Promise.reject(new Error('denied'));});
+    await copy.click();
+    await expect(codeDialog.getByText('コピーできませんでした。コードを選択してコピーしてください。', {exact: true})).toBeVisible();
     for (const width of [1280, 360]) {
         await page.setViewportSize({width, height: 720});
-        const [frame, first, last] = await code.evaluate(node => {
+        const [frame, first, last, button] = await code.evaluate(node => {
             const boxes = node.querySelectorAll('.twgit-device-code-box');
-            return [node.closest('dialog'), boxes[0], boxes[7]].map(element => {
-                const {x, width} = element.getBoundingClientRect();
-                return {x, width};
+            return [node.closest('dialog'), boxes[0], boxes[7], node.parentElement.querySelector('button')].map(element => {
+                const {x, y, width, height} = element.getBoundingClientRect();
+                return {x, y, width, height};
             });
         });
-        assert.ok(Math.abs((first.x + last.x + last.width) / 2 - (frame.x + frame.width / 2)) < 2,
-            `the code is centered at ${width}px: ${JSON.stringify([frame, first, last])}`);
-        assert.ok(first.x >= frame.x && last.x + last.width <= frame.x + frame.width, 'the code fits the dialog');
+        const inside = box => box.x >= frame.x && box.x + box.width <= frame.x + frame.width;
+        assert.ok([first, last, button].every(inside), `the code and the button fit at ${width}px`);
+        // The button sits beside the code, and wraps below it only when the dialog is too narrow.
+        if (width === 1280) assert.ok(button.x > last.x + last.width && button.y < last.y + last.height && last.y < button.y + button.height,
+            `the button is beside the code: ${JSON.stringify([last, button])}`);
         if (process.env.TWGIT_SCREENSHOTS) {
             await mkdir(process.env.TWGIT_SCREENSHOTS, {recursive: true});
             await page.screenshot({path: `${process.env.TWGIT_SCREENSHOTS}/device-code-${width}.png`});

@@ -1,4 +1,4 @@
-import React, {useEffect, useRef} from 'react';
+import React, {useEffect, useRef, useState} from 'react';
 import {PlusDialogActions, PlusDialogFrame} from '@kubohiroya/turbowarp-plus-editor-windows';
 import {dialogWords} from './dialog-words.js';
 
@@ -6,6 +6,7 @@ const en = {
     title: 'Authenticate with a GitHub device code',
     instruction: 'Open the GitHub authorization page and enter this code.',
     code: 'Device code', loading: 'Getting a code from GitHub…',
+    copy: 'Copy device code', copied: 'Copied the device code.', copyFailed: 'Could not copy. Select the code and copy it manually.',
     waiting: 'Waiting for your approval on GitHub. This closes automatically once you approve.',
     caution: 'Only enter the code shown here. Never enter a code someone sent you.',
     revokeApp: 'Manage GitHub App authorizations', open: 'Open the GitHub authorization page'
@@ -14,6 +15,7 @@ const ja: typeof en = {
     title: 'GitHubのデバイスコードで認証する',
     instruction: 'GitHubの認証画面を開き、次のコードを入力してください。',
     code: 'デバイスコード', loading: 'GitHub からコードを取得しています…',
+    copy: 'デバイスコードをコピー', copied: 'デバイスコードをコピーしました。', copyFailed: 'コピーできませんでした。コードを選択してコピーしてください。',
     waiting: 'GitHub での承認を待っています。承認が終わると、この画面は自動で閉じます。',
     caution: 'この画面に表示されたコードだけを入力してください。他人から届いたコードは入力しないでください。',
     revokeApp: 'GitHub App の承認を管理', open: 'GitHubの認証画面を開く'
@@ -31,6 +33,13 @@ export function DeviceCodeDialog({view, locale, authorization, onClose}: {
     const words = wordsFor(locale);
     const openButton = useRef<HTMLButtonElement>(null);
     const userCode = authorization?.userCode;
+    const [copyResult, setCopyResult] = useState<{code: string; status: 'copied' | 'copyFailed'}>();
+    const copyCode = async (code: string) => {
+        try {
+            await view.navigator.clipboard.writeText(code);
+            setCopyResult({code, status: 'copied'});
+        } catch {setCopyResult({code, status: 'copyFailed'});}
+    };
     // The button is disabled until the code arrives, so the frame cannot focus it when it opens.
     useEffect(() => {if (userCode) openButton.current?.focus();}, [userCode]);
     return <PlusDialogFrame title={words.title} closeLabel={dialogWords(locale).close} onRequestClose={onClose}
@@ -40,11 +49,16 @@ export function DeviceCodeDialog({view, locale, authorization, onClose}: {
         </PlusDialogActions>}>
         <div className="twgit-panel twgit-panel-embedded twgit-auth-content">
             <p>{words.instruction}</p>
-            <p className="twgit-device-code" role="img" aria-label={userCode ? `${words.code} ${userCode}` : words.loading}>
-                {/* Inline boxes, not flex items: selecting them copies the code on one line. */}
-                {[...(userCode ?? '\u00a0\u00a0\u00a0\u00a0-\u00a0\u00a0\u00a0\u00a0')].map((character, index) =>
-                    <span key={index} className={character === '-' ? undefined : 'twgit-device-code-box'}>{character}</span>)}
-            </p>
+            <div className="twgit-device-code-row">
+                <p className="twgit-device-code" role="img" aria-label={userCode ? `${words.code} ${userCode}` : words.loading}>
+                    {/* Inline boxes, not flex items: selecting them copies the code on one line. */}
+                    {[...(userCode ?? '\u00a0\u00a0\u00a0\u00a0-\u00a0\u00a0\u00a0\u00a0')].map((character, index) =>
+                        <span key={index} className={character === '-' ? undefined : 'twgit-device-code-box'}>{character}</span>)}
+                </p>
+                <button type="button" disabled={!userCode} onClick={() => {if (userCode) void copyCode(userCode);}}>{words.copy}</button>
+            </div>
+            <p className="twgit-device-code-copy-status" role="status">
+                {copyResult && copyResult.code === userCode ? words[copyResult.status] : null}</p>
             <p role="status">{userCode ? words.waiting : words.loading}</p>
             <p className="twgit-auth-caution">{words.caution}</p>
             <p><a href="https://github.com/settings/apps/authorizations" target="_blank"
