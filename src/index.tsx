@@ -839,6 +839,7 @@ function GitPanel({vm, document, host: panelHost, controller, views}: {
             const request = new AbortController();
             remoteRequest.current = request;
             let mergeFrom: string | undefined;
+            let unpublished: boolean | undefined;
             try {
                 const execute = (session: typeof getSession) => repository.remoteOperation(operation, session, () => {
                     if (epoch.current !== ticket) throw new GitPanelError('changed');
@@ -849,6 +850,7 @@ function GitPanel({vm, document, host: panelHost, controller, views}: {
                 const result = operation === 'push' && host.collaboration ?
                     await host.collaboration.runPush(repository.root, execute) : await execute(getSession);
                 mergeFrom = result?.mergeFrom;
+                unpublished = result?.unpublished;
             } catch (error) {
                 if (ticket === epoch.current && operation === 'fetch' && error instanceof GitPanelError &&
                     error.code === 'session') controller.connect(locale);
@@ -862,7 +864,8 @@ function GitPanel({vm, document, host: panelHost, controller, views}: {
                 return {snapshot, changes: snapshot.changes, selected: null, diff: null, commit: null};
             }
             return {snapshot, changes: snapshot.changes, selected: null, diff: null, commit: null,
-                notice: operation === 'pull' && current.current.project !== null ? labels.pulledProject : labels.remoteDone};
+                notice: unpublished ? labels.fetchedUnpublished :
+                    operation === 'pull' && current.current.project !== null ? labels.pulledProject : labels.remoteDone};
         });
     };
     const readOrigin = useMemo(() => {

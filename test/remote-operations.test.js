@@ -202,3 +202,28 @@ test('a branch made from origin/<name> fetches, pulls and pushes the remote bran
     assert.equal(git(bare, 'rev-parse', 'refs/heads/main'), git(seed, 'rev-parse', 'main'));
     assert.deepEqual(await readFile(join(client, '.git/config')), config);
 });
+
+test('fetch on a branch GitHub does not have updates the other branches, and pull says so', async t => {
+    const fixture = await startFixture(t);
+    const {client, seed, bare} = fixture;
+    const fetch = globalThis.fetch;
+    t.mock.method(globalThis, 'fetch', (url, init) => {
+        const headers = new Headers(init.headers);
+        headers.set('Origin', 'https://editor.example.invalid');
+        return fetch(url, {...init, headers});
+    });
+    const session = async () => ({connection: {mode: 'desktop', proxyOrigin: fixture.origin},
+        bearer: 'fixture-read', expiresAt: Date.now() + 60000});
+    git(client, 'switch', '-q', '-c', 'local-only');
+    await writeFile(join(seed, 'project.txt'), 'incoming\n');
+    const incoming = commit(seed, 'incoming');
+    git(seed, 'push', '-q', bare, 'main');
+    const repository = await openRepository(directoryHandle(client));
+    const head = git(client, 'rev-parse', 'HEAD');
+    await assert.rejects(repository.remoteOperation('pull', session, () => {}), {code: 'unpublished'});
+    assert.notEqual(git(client, 'rev-parse', 'refs/remotes/origin/main'), incoming);
+    assert.deepEqual(await repository.remoteOperation('fetch', session, () => {}), {unpublished: true});
+    assert.equal(git(client, 'rev-parse', 'refs/remotes/origin/main'), incoming);
+    assert.equal(git(client, 'rev-parse', 'HEAD'), head);
+    assert.equal((await repository.readSummary()).checkedAt, undefined);
+});
