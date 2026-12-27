@@ -35,12 +35,15 @@ export function gitHubLinks({repository, branch, licensed}: GitHubLinkSource, lo
     const guide = (section: string) => 'https://kubohiroya.github.io/turbowarp-plus-guides-editor/features/github/' +
         `${japanese ? '' : 'index.en.html'}#${section}`;
     const docs = (page: string) => `https://docs.github.com/${japanese ? 'ja' : 'en'}/${page}`;
+    // The course on GitHub is in Japanese only, so other languages get GitHub's own documentation or the editor's guide.
+    const lesson = (chapter: string, otherwise: string) => japanese ?
+        `https://kubohiroya.github.io/turbowarp-plus-guides-github/talk-lessons/#chapter-${chapter}` : otherwise;
     const settingsDocs = 'repositories/managing-your-repositorys-settings-and-features/';
     const groups: {group: GitHubLinkGroup; links: GitHubLink[]}[] = [];
     if (repository) {
         const page = (path?: string) => gitHubPage(repository, path);
         groups.push({group: 'develop', links: [
-            {id: 'code', url: page(), help: guide('migrate')},
+            {id: 'code', url: page(), help: lesson('02', guide('migrate'))},
             {id: 'issues', url: page('issues'), help: guide('issue')},
             {id: 'newIssue', url: page('issues/new/choose'), help: guide('issue')},
             {id: 'pulls', url: page('pulls'), help: guide('pull-request')},
@@ -48,28 +51,28 @@ export function gitHubLinks({repository, branch, licensed}: GitHubLinkSource, lo
             ...branch && !/^(?:main|master)$/u.test(branch) ? [{id: 'newPull' as const, url: page(`compare/${encodePath(branch)}?expand=1`), help: guide('pull-request')}] : [],
             {id: 'actions', url: page('actions'), help: guide('check-project')}
         ]}, {group: 'publish', links: [
-            {id: 'releases', url: page('releases'), help: guide('release')},
-            {id: 'pages', url: page('settings/pages'), help: guide('release'), admin: true},
-            {id: 'wiki', url: page('wiki'), help: docs('communities/documenting-your-project-with-wikis/about-wikis')}
+            {id: 'releases', url: page('releases'), help: lesson('05', guide('release'))},
+            {id: 'pages', url: page('settings/pages'), help: lesson('06', guide('release')), admin: true},
+            {id: 'wiki', url: page('wiki'), help: lesson('07', docs('communities/documenting-your-project-with-wikis/about-wikis'))}
         ]}, {group: 'settings', links: [
             {id: 'settings', url: page('settings'), admin: true,
-                help: docs(`${settingsDocs}managing-repository-settings/setting-repository-visibility`)},
+                help: lesson('01', docs(`${settingsDocs}managing-repository-settings/setting-repository-visibility`))},
             {id: 'access', url: page('settings/access'), admin: true,
-                help: docs(`${settingsDocs}repository-access-and-collaboration/inviting-collaborators-to-a-personal-repository`)},
+                help: lesson('08', docs(`${settingsDocs}repository-access-and-collaboration/inviting-collaborators-to-a-personal-repository`))},
             {id: 'rules', url: page('settings/rules'), admin: true,
-                help: docs('repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/about-rulesets')},
+                help: lesson('08', docs('repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/about-rulesets'))},
             {id: 'actionsSettings', url: page('settings/actions'), admin: true,
                 help: docs(`${settingsDocs}enabling-features-for-your-repository/managing-github-actions-settings-for-a-repository`)},
             ...branch && licensed === false ? [{id: 'license' as const, url: page(`new/${encodePath(branch)}?filename=LICENSE`),
-                help: docs(`${settingsDocs}customizing-your-repository/licensing-a-repository`)}] : []
+                help: lesson('03', docs(`${settingsDocs}customizing-your-repository/licensing-a-repository`))}] : []
         ]});
     }
     groups.push({group: 'account', links: [
         ...repository ? [] : [{id: 'newRepository' as const, url: `${site}/new`,
-            help: docs('repositories/creating-and-managing-repositories/quickstart-for-repositories')}],
-        {id: 'sshKeys', url: `${site}/settings/keys`, help: docs('authentication/connecting-to-github-with-ssh')},
+            help: lesson('01', docs('repositories/creating-and-managing-repositories/quickstart-for-repositories'))}],
+        {id: 'sshKeys', url: `${site}/settings/keys`, help: lesson('09', docs('authentication/connecting-to-github-with-ssh'))},
         {id: 'education', url: `${site}/settings/education/benefits`,
-            help: docs('education/about-github-education/github-education-for-students/apply-to-github-education-as-a-student')}
+            help: lesson('10', docs('education/about-github-education/github-education-for-students/apply-to-github-education-as-a-student'))}
     ]});
     return groups;
 }

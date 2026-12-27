@@ -62,7 +62,7 @@ test('a branch sent to GitHub gets every page of its repository, in Japanese and
     await expect(pull).toHaveAttribute('target', '_blank');
     await expect(pull).toHaveAttribute('rel', 'noopener noreferrer');
     await expect(dialog.getByRole('link', {name: 'ライセンスを追加', exact: true})).toBeVisible();
-    await expect(dialog.getByRole('link', {name: '「Wiki」の使い方'})).toHaveAttribute('href', /docs\.github\.com\/ja\//u);
+    await expect(dialog.getByRole('link', {name: '「Wiki」の使い方'})).toHaveAttribute('href', /turbowarp-plus-guides-github\/talk-lessons\/#chapter-07$/u);
     assert.equal(await dialog.evaluate(element => [...element.querySelectorAll('.twgit-github-links, .twgit-github-links *')]
         .every(item => item.getBoundingClientRect().right <= innerWidth)), true);
     if (screenshots) await page.screenshot({path: path.join(screenshots, 'github-links-ja.png')});

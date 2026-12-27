@@ -35,6 +35,8 @@ test('without a GitHub remote only the account and creating a repository are lef
 });
 
 test('explanations follow the language', () => {
-    assert.match(byId({repository: 'fixture/neko'}, 'ja').sshKeys.help, /docs\.github\.com\/ja\//u);
+    assert.match(byId({repository: 'fixture/neko'}, 'ja').sshKeys.help, /turbowarp-plus-guides-github\/talk-lessons\/#chapter-09$/u);
+    assert.match(byId({repository: 'fixture/neko'}, 'ja').actionsSettings.help, /docs\.github\.com\/ja\//u);
+    assert.match(byId({repository: 'fixture/neko'}, 'en').sshKeys.help, /docs\.github\.com\/en\//u);
     assert.match(byId({repository: 'fixture/neko'}, 'en').issues.help, /index\.en\.html#issue$/u);
 });
