@@ -333,6 +333,14 @@ Finalizing stops if there are unconfirmed conflicts or project reference errors,
 - **Create a GitHub revision tag** tags the current commit (its first 12 characters are shown) and sends the tag to GitHub. A tag name starts with a letter or digit and uses letters, digits, `.`, `-` and `_` (up to 100 characters; no `..`, no trailing `.` or `.lock`), such as `v1.0.0`. Sending needs a GitHub connection that allows push, and asks to confirm first. A tag name that already points to another commit is refused. Without push permission the dialog shows the equivalent `git push origin <commit>:refs/tags/<tag>` command instead. **Open GitHub Releases** opens the repository's releases page.
 - **Publish HTML to GitHub Pages** sends one HTML file, such as the one **Export HTML with Packager** makes, as `index.html` to a Pages source. **Load publishing branches** reads the branches; choose one, the folder (`/` or `/docs`) and an HTML file (`.html` or `.htm`, up to 31 MB). **Send HTML to GitHub** asks to confirm and commits it with the repository's Git author (`user.name` and `user.email` must be set). If the branch moved in the meantime, nothing is sent: load the branches again. **Open Pages publishing settings** opens the repository's Pages settings; without push permission, **Add files on GitHub** opens the repository instead.
 
+## Opening GitHub pages
+
+`GitFileMenu` also adds **Open GitHub pages…** to the File menu. It lists links to the selected repository's issues, pull requests, Actions, releases, Pages, wiki and settings, and to the account's SSH keys and GitHub Education, each with what it is for and a **How to use** link. It needs no GitHub connection: it only reads `origin` and the branch settings locally. It does not ask GitHub, so GitHub's own page tells whether you may open it. Pages only a repository administrator can open are marked **Admin**.
+
+- **Create a pull request from the current branch** is listed only when the current branch has a fetched upstream branch and is not `main` or `master`.
+- **Add a license** is listed only when the repository's root has none of `LICENSE`, `LICENSE.md`, `LICENSE.txt` and `COPYING`.
+- Without a GitHub remote, only creating a repository and the account links are listed.
+
 ## Searching and zooming the history
 
 `renderHistoryView(createElement, {vm, locale, query})` takes an optional `query`. It matches the commits already read, case-insensitively, against the message, the full message, the author, the commit ID and the names of the branches and tags on it, and lists the matches in a flat list without the graph. When none of the commits read matches, it says so and offers **Show more** to keep searching. `historySearchLabel(locale)` is the text for the search box the host puts above the view ("Search commits").
