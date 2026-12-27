@@ -766,3 +766,55 @@
 .twgit-publish:is([data-attention=approval], [data-attention=resume]) > [role=status]:not(:empty) {
     font-weight: 600; border-color: #efa72c; background: color-mix(in srgb, #efa72c 14%, transparent);
 }
+
+/* Keep the destination and PR fields on the same grid inside the shared dialog. */
+.twgit-publish-fields {
+    container-type: inline-size;
+    --publish-caption: 7.25rem;
+    --publish-gap: .75rem;
+}
+.twgit-publish-fields:not([hidden]), .twgit-publish-fields > [role=group]:not([hidden]) {
+    display: grid;
+    gap: .625rem;
+    min-width: 0;
+}
+.twgit-publish-fields:not([hidden]) { margin-block: 1rem; gap: .875rem; }
+.twgit-publish-fields > :not([hidden]) + :not([hidden]), .twgit-publish-fields > .twgit-publish-choice {
+    padding-block-start: .875rem;
+    border-block-start: 1px solid color-mix(in srgb, currentColor 18%, transparent);
+}
+.twgit-publish .twgit-publish-fields label:is(.twgit-publish-field, .twgit-publish-choice):not([hidden]) {
+    display: grid;
+    grid-template-columns: var(--publish-caption) minmax(0, 1fr);
+    align-items: start;
+    gap: .25rem var(--publish-gap);
+    margin: 0;
+    min-width: 0;
+}
+.twgit-publish-field > span { padding-block-start: .4rem; }
+.twgit-publish-field > :is(input, select, textarea) {
+    width: 100%;
+    box-sizing: border-box;
+    min-width: 0;
+}
+.twgit-publish .twgit-publish-fields label.twgit-publish-choice:not([hidden]) {
+    grid-template-columns: 1rem minmax(0, 1fr);
+    gap: .5rem;
+    padding-inline-start: calc(var(--publish-caption) + var(--publish-gap));
+    cursor: pointer;
+}
+.twgit-publish-choice > input { width: 1rem; height: 1rem; margin: .15rem 0 0; }
+.twgit-publish-parent:not([hidden]) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: .5rem;
+    align-items: end;
+}
+.twgit-publish-parent > p { grid-column: 1 / -1; }
+.twgit-publish-parent > p:empty { display: none; }
+@container (max-width: 27rem) {
+    .twgit-publish .twgit-publish-fields label.twgit-publish-field:not([hidden]),
+    .twgit-publish-parent:not([hidden]) { grid-template-columns: minmax(0, 1fr); }
+    .twgit-publish-field > span { padding-block-start: 0; }
+    .twgit-publish .twgit-publish-fields label.twgit-publish-choice:not([hidden]) { padding-inline-start: 0; }
+}

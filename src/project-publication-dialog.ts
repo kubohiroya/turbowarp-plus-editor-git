@@ -88,8 +88,15 @@ export function renderProjectPublicationDialog(document: Document, locale: strin
     const element = document.createElement('form');
     const field = (text: string, input: HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement) => {
         const label = document.createElement('label');
-        label.textContent = text;
-        label.append(input);
+        const caption = document.createElement('span');
+        caption.textContent = text;
+        if (input.type === 'checkbox') {
+            label.className = 'twgit-publish-choice';
+            label.append(input, caption);
+        } else {
+            label.className = 'twgit-publish-field';
+            label.append(caption, input);
+        }
         return label;
     };
     const button = (text: string, onclick: () => void) => {
@@ -147,6 +154,7 @@ export function renderProjectPublicationDialog(document: Document, locale: strin
         });
     });
     const stackFields = document.createElement('div');
+    stackFields.className = 'twgit-publish-parent';
     stackFields.hidden = true;
     stackFields.append(field(l('親 PR の番号', 'Parent pull request number'), parentNumber), verifyParent, parentStatus);
     const issueMode = document.createElement('select');
@@ -175,9 +183,19 @@ export function renderProjectPublicationDialog(document: Document, locale: strin
     const issueCloseField = field(l('PR のマージ後に Issue をクローズする', 'Close the issue after the PR merges'), issueClose);
     const fields = document.createElement('div');
     fields.hidden = true;
-    fields.append(baseField, stackField, stackFields, field(l('PR タイトル', 'PR title'), title),
-        field(l('PR 本文', 'PR body'), body), issueModeField, issueNumberField, issueTitleField, issueBodyField,
-        issueCloseField, mergeField);
+    fields.className = 'twgit-publish-fields';
+    const group = (name: string, ...items: HTMLElement[]) => {
+        const section = document.createElement('div');
+        section.setAttribute('role', 'group');
+        section.setAttribute('aria-label', name);
+        section.append(...items);
+        return section;
+    };
+    const issues = group(l('関連 Issue の設定', 'Issue settings'), issueModeField, issueNumberField,
+        issueTitleField, issueBodyField, issueCloseField);
+    fields.append(group(l('送信先', 'Destination'), baseField, stackField, stackFields),
+        group(l('PR の内容', 'Pull request details'), field(l('PR タイトル', 'PR title'), title),
+            field(l('PR 本文', 'PR body'), body)), issues, mergeField);
     const steps = document.createElement('ol');
     steps.className = 'twgit-publish-steps';
     steps.setAttribute('aria-label', l('公開の進捗', 'Publication progress'));
@@ -391,7 +409,7 @@ export function renderProjectPublicationDialog(document: Document, locale: strin
             issueMode.append(option('existing', l('既存 Issue', 'Existing issue')));
             if (publication.capabilities.includes('issues-write')) issueMode.append(option('new', l('新規 Issue', 'New issue')));
         }
-        issueModeField.hidden = issueMode.options.length < 2;
+        issues.hidden = issueModeField.hidden = issueMode.options.length < 2;
         showIssueFields();
         mergeField.hidden = !publication.capabilities.includes('merge') || !publication.capabilities.includes('checks-read');
         status.textContent = candidates.length || publication.stackParent || publication.progress().job ?

@@ -462,3 +462,30 @@ test('restored encrypted and completed job displays each step as completed', asy
     assert.equal(view.element.querySelector('[aria-current]'), null);
     view.dispose();
 });
+
+test('publication form keeps captions, optional fields and checkboxes in reading order', async () => {
+    const {document} = new JSDOM('').window;
+    const bridge: DesktopPublicationBridge = {
+        capabilities, async repository() {return {repositoryId: 17};}, async get() {return null;},
+        async enqueue() {assert.fail();}, async advance() {assert.fail();}
+    };
+    const port = createProjectPublication({bridge, inspect, guard() {}, async push() {assert.fail();}});
+    const view = renderProjectPublicationDialog(document, 'ja', port, commit, () => {}, () => {});
+    document.body.append(view.element);
+    await setImmediate();
+    const form = view.element;
+    assert.deepEqual([...form.querySelectorAll('[role=group]')].map(el => el.getAttribute('aria-label')),
+        ['送信先', 'PR の内容', '関連 Issue の設定']);
+    for (const control of form.querySelectorAll<HTMLInputElement>('input, select, textarea')) {
+        const label = control.labels![0];
+        assert.equal(label.querySelector('span')!.textContent!.length > 0, true);
+        assert.equal(label.firstElementChild === control, control.type === 'checkbox');
+    }
+    const choice = form.querySelector<HTMLSelectElement>('[name=pr-issue-mode]')!;
+    const issue = form.querySelector<HTMLInputElement>('[name=pr-issue-title]')!;
+    assert.equal(issue.labels![0].hidden, true);
+    choice.value = 'new';
+    choice.dispatchEvent(new document.defaultView!.Event('change'));
+    assert.equal(issue.labels![0].hidden, false);
+    view.dispose();
+});
