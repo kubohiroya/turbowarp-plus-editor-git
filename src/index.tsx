@@ -42,6 +42,8 @@ import {pullRequestBranch} from './local-operations.js';
 import {PullRequestReviewPanel} from './pull-request-panel.js';
 import {createGitHubPullRequests, gitHubRepositoryFromOrigin} from './github-pull-requests.js';
 import {ReleaseDialog} from './release-menu.js';
+import {gitHubPage} from './github-links.js';
+import {GitHubLinksDialog, gitHubLinksTitle} from './github-links-dialog.js';
 import {PullRequestCreation} from './pull-request-creation.js';
 import type {PullRequestDraft} from './pull-request-creation.js';
 import type {PullRequestPublication} from './publication-ui-port.js';
@@ -213,6 +215,8 @@ interface Controller {
     connectionStatus: ReturnType<GitConnectionSettings['getView']>['state']['status'];
     unifiedAccounts?: boolean;
     openRelease(locale: string, github: string | null, exportProject?: () => void): void;
+    /** Opens the list of links to the repository's pages on GitHub. */
+    openGitHubLinks(locale: string): void;
     selectRepository(root: FileSystemDirectoryHandle, project: FileSystemDirectoryHandle): Promise<boolean>;
     openVersion?: (oid: string) => Promise<HistoryActionResult>;
     restoreVersion?: (oid: string) => Promise<HistoryActionResult>;
@@ -237,7 +241,7 @@ interface Controller {
 function createController(): Controller {
     const listeners = new Set<() => void>();
     const controller: Controller = {
-        open() {}, openCommit() {}, openRelease() {}, async refresh() {}, async choose() {}, connect() {}, connectionModes: [],
+        open() {}, openCommit() {}, openRelease() {}, openGitHubLinks() {}, async refresh() {}, async choose() {}, connect() {}, connectionModes: [],
         connectionStatus: 'disconnected',
         async selectRepository() {return false;}, clearRepository() {}, folder: false,
         async changeBranch() {return {done: false};},
@@ -396,6 +400,7 @@ function GitPanel({vm, document, host: panelHost, controller, views}: {
     const [connectionBusy, setConnectionBusy] = useState(false);
     const [connectionOpen, setConnectionOpen] = useState<boolean | {remote: string; write: boolean}>(false);
     const [release, setRelease] = useState<{github: string | null; exportProject?: () => void}>();
+    const [gitHubLinksOpen, setGitHubLinksOpen] = useState(false);
     const [panelId] = useState(() => `twgit-${++nextPanelId}`);
     const [locale, setLocale] = useState(document.documentElement.lang || 'en');
     const currentLanguage = useRef(locale);currentLanguage.current = locale;
@@ -1153,6 +1158,10 @@ function GitPanel({vm, document, host: panelHost, controller, views}: {
         setLocale(language);
         setRelease({github, exportProject});
     };
+    controller.openGitHubLinks = language => {
+        setLocale(language);
+        setGitHubLinksOpen(true);
+    };
     controller.choose = async language => {
         if (connectionBusy) return;
         setLocale(language);
@@ -1216,7 +1225,9 @@ function GitPanel({vm, document, host: panelHost, controller, views}: {
     const releaseDialog = release && <ReleaseDialog locale={locale} repository={state.repository}
         github={release.github} connection={host.connectionSettings} exportProject={release.exportProject}
         accountAuthor={() => host.collaboration?.accountAuthor?.()} localAuthor={() => host.localWrite?.author?.()} onClose={() => setRelease(undefined)}/>;
-    if (!shown) return <>{null}{connectionDialog}{releaseDialog}</>;
+    const gitHubLinksDialog = gitHubLinksOpen && <GitHubLinksDialog locale={locale} repository={state.repository}
+        onClose={() => setGitHubLinksOpen(false)}/>;
+    if (!shown) return <>{null}{connectionDialog}{releaseDialog}{gitHubLinksDialog}</>;
     const snapshot = state.snapshot;
     const mergePlanRefs = refs ?? snapshot;
     const branching = !!host.localWrite && !!snapshot;
@@ -1624,6 +1635,7 @@ function GitPanel({vm, document, host: panelHost, controller, views}: {
         </PlusDialogFrame>}
         {connectionDialog}
         {releaseDialog}
+        {gitHubLinksDialog}
     </>;
 }
 
@@ -1781,8 +1793,8 @@ export function renderBranchButton(createElement: (component: any, props: any, .
 
 /** Adds Git commands next to the host's project-folder command. A repository is chosen in the Git panel at the side. */
 /**
- * The File menu's Releases… item. With the GUI's `MenuSection`, it stands in a section of its own, so a divider sets it
- * apart from the folder commands above it.
+ * The File menu's Releases… and Open GitHub pages… items. With the GUI's `MenuSection`, they stand in a section of their
+ * own, so a divider sets them apart from the folder commands above them.
  */
 export function GitFileMenu({vm, locale = 'en', MenuItem, MenuSection, onRequestClose, exportProject}: {
     vm: object; locale?: string; MenuItem: React.ElementType; MenuSection?: React.ElementType; onRequestClose(): void;
@@ -1797,14 +1809,14 @@ export function GitFileMenu({vm, locale = 'en', MenuItem, MenuSection, onRequest
         const update = (url: string | null) => {if (current) setRelease({repository, url});};
         void repository.readOrigin().then(origin => {
             const name = gitHubRepositoryFromOrigin(origin);
-            update(name ? `https://github.com/${name}` : null);
+            update(name ? gitHubPage(name) : null);
         }, () => update(null));
         return () => {current = false;};
     }, [repository]);
     if (!controller) return null;
     const releaseUrl = release && release.repository === repository ? release.url : null;
     const japanese = locale.startsWith('ja');
-    const item = (command: string, label: string, icon: 'choose' | 'tag', action?: () => void) => {
+    const item = (command: string, label: string, icon: 'github' | 'tag', action?: () => void) => {
         const run = action && (() => {onRequestClose(); action();});
         return <MenuItem command={command} onClick={run}>
             <span role="button" tabIndex={run ? 0 : -1} aria-disabled={!run || undefined}
@@ -1819,7 +1831,8 @@ export function GitFileMenu({vm, locale = 'en', MenuItem, MenuSection, onRequest
     const releases = item('git-releases', japanese ? 'リリース…' : 'Releases…', 'tag',
         !repository || release?.repository === repository ?
             () => controller.openRelease(locale, releaseUrl || null, exportProject) : undefined);
-    return MenuSection ? <MenuSection>{releases}</MenuSection> : releases;
+    const pages = item('git-github-links', `${gitHubLinksTitle(locale)}…`, 'github', () => controller.openGitHubLinks(locale));
+    return MenuSection ? <MenuSection>{releases}{pages}</MenuSection> : <>{releases}{pages}</>;
 }
 
 type History = {commits: HistoryCommit[]; cursor: HistoryCursor | null; loading: boolean; failed: boolean};

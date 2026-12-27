@@ -284,6 +284,16 @@
 .twgit-connection-badge[data-git-connection-state="reauth-required"] { background: #c15d00; }
 .twgit-release-dialog section + section { border-block-start: 1px solid var(--twgit-border); margin-block-start: 12px; }
 .twgit-release-dialog pre { white-space: pre-wrap; overflow-wrap: anywhere; padding: 8px; background: color-mix(in srgb, CanvasText 5%, Canvas); }
+.twgit-github-links section + section { margin-block-start: 12px; }
+.twgit-github-links h3 { margin: 0 0 4px; }
+.twgit-github-links ul { list-style: none; margin: 0; padding: 0; }
+.twgit-github-links li { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; padding: 5px 0; border-block-start: 1px solid color-mix(in srgb, CanvasText 15%, Canvas); }
+.twgit-github-links li > div { min-width: 0; overflow-wrap: anywhere; }
+.twgit-github-links li .twgit-panel-icon { width: 12px; height: 12px; margin-inline-start: 4px; vertical-align: -1px; }
+.twgit-github-links-help { flex: none; font-size: 12px; }
+.twgit-github-links-description { display: block; font-size: 12px; opacity: .8; }
+.twgit-github-links-note { font-size: 12px; }
+.twgit-github-links-admin { margin-inline-start: 6px; padding: 0 5px; border: 1px solid currentColor; border-radius: 6px; font-size: 11px; }
 .twgit-release-links { display: flex; flex-wrap: wrap; gap: 8px 12px; margin-block-start: 8px; }
 .twgit-release-pages { display: grid; justify-items: start; gap: 8px; margin-block-start: 12px; }
 .twgit-release-pages input, .twgit-release-pages select { max-width: 100%; }
