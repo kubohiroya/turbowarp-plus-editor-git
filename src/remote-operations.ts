@@ -193,8 +193,18 @@ export async function runRemoteOperation(root: FileSystemDirectoryHandle, operat
         guard();
         const args = {...options, ...transport, remote: 'origin', ref,
             remoteRef: trackingRef || `refs/heads/${ref}`};
+        // isomorphic-git reports a branch that GitHub does not advertise this way, before it asks for objects.
+        const missing = (error: unknown) => {
+            const {code, data} = error as {code?: string; data?: {what?: string}};
+            return code === 'NotFoundError' && data?.what === args.remoteRef;
+        };
+        let unpublished = false;
         try {
-            if (operation === 'fetch') await git.fetch({...args, tags: false});
+            if (operation === 'fetch') await git.fetch({...args, tags: false}).catch(error => {
+                if (!missing(error)) throw error;
+                unpublished = true;
+                return git.fetch({...args, remoteRef: 'HEAD', tags: false});
+            });
             else if (operation === 'pull') await git.fastForward(args);
             else await pushWithoutForce({...args, signal});
         } catch (error) {
@@ -212,15 +222,17 @@ export async function runRemoteOperation(root: FileSystemDirectoryHandle, operat
             }
             if (code === 'FastForwardError') throw new GitPanelError('diverged');
             if (error instanceof GitPanelError) throw error;
+            if (operation === 'pull' && missing(error)) throw new GitPanelError('unpublished');
             throw new GitPanelError('remoteFailed');
         }
         try {
-            await recordRemoteCheck(options, remote, 'refs/remotes/origin/' + args.remoteRef.slice('refs/heads/'.length));
+            if (!unpublished) await recordRemoteCheck(options, remote, 'refs/remotes/origin/' + args.remoteRef.slice('refs/heads/'.length));
             await transaction.commit(guard);
         } catch (error) {
             if (write) throw new GitPanelError('pushRefresh');
             throw error;
         }
+        if (unpublished) return {unpublished};
     };
     return globalThis.navigator?.locks ? navigator.locks.request('tw-plus-git-mutation', execute) : execute();
 }
