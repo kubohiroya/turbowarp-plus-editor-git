@@ -165,7 +165,11 @@ test('Cloudflare connect reserves the authorization tab before the URL arrives a
         route.fulfill({contentType: 'text/html', body: '<title>Fixture authorization</title>'}));
     const dialog = await mount(page, {modes: ['cloudflare'], authorize: true});
     const popup = page.waitForEvent('popup');
-    await dialog.getByRole('button', {name: 'Connect to GitHub', exact: true}).click();
+    const connect = dialog.getByRole('button', {name: 'Connect to GitHub', exact: true});
+    await connect.click();
+    await expect(connect).toBeDisabled();
+    await expect(connect).toHaveAttribute('aria-busy', 'true');
+    await expect(connect).toHaveText('Waiting for GitHub');
     const authorization = await popup;
     assert.equal(authorization.url(), 'about:blank');
     assert.equal(await authorization.evaluate(() => window.opener), null);
@@ -344,7 +348,21 @@ test('Desktop device authentication shows the code in its own dialog and closes 
         }
     }
     const popup = page.waitForEvent('popup');
-    await openGitHub.click();
+    await openGitHub.evaluate(button => {button.click(); button.click();});
+    const waiting = codeDialog.getByRole('button', {name: 'GitHub での承認待ち…'});
+    await expect(waiting).toBeDisabled();
+    await expect(waiting).toHaveAttribute('aria-busy', 'true');
+    await expect(waiting.locator('.twgit-auth-spinner')).toBeVisible();
+    await expect(copy).toBeEnabled();
+    if (process.env.TWGIT_SCREENSHOTS) {
+        await page.setViewportSize({width: 1280, height: 800});
+        await page.evaluate(() => {delete navigator.clipboard.writeText;});
+        await copy.click();
+        await codeDialog.screenshot({path: `${process.env.TWGIT_SCREENSHOTS}/device-waiting.png`});
+    }
+    await codeDialog.getByText('認証画面が開かない場合').click();
+    await expect(codeDialog.getByRole('link', {name: 'GitHub をもう一度開く'}))
+        .toHaveAttribute('href', 'https://github.com/login/device');
     await (await popup).waitForLoadState();
     assert.deepEqual(opened, ['https://github.com/login/device']);
 
@@ -360,10 +378,31 @@ test('Desktop device authentication shows the code in its own dialog and closes 
     }
     await authenticate.click();
     await expect(code).toBeVisible();
+    await expect(openGitHub).toBeEnabled();
     await page.evaluate(() => window.connectionFixture.completeAuthorization());
     await expect(codeDialog).toHaveCount(0);
     await expect(dialog).toHaveCount(0);
     assert.deepEqual(await calls(page), [['select', 'desktop'], ['connect', origin, true, false, {method: 'github-app'}]]);
+});
+
+test('a host exception allows retry while a null noopener result still prevents a second launch', async t => {
+    const page = await (await open(t))();
+    const dialog = await mount(page, {modes: ['desktop'], methods: ['github-app'], authorize: true});
+    await dialog.getByRole('button', {name: 'Authenticate with a GitHub device code'}).click();
+    await page.evaluate(() => {
+        window.connectionFixture.startAuthorization();
+        window.launches = 0;
+        window.open = () => {
+            if (++window.launches === 1) throw new Error('Host unavailable');
+            return null;
+        };
+    });
+    const launch = page.getByRole('button', {name: 'Open the GitHub authorization page'});
+    await launch.click();
+    await expect(launch).toBeEnabled();
+    await launch.evaluate(button => {button.click(); button.click();});
+    await expect(page.getByRole('button', {name: 'Waiting for GitHub…'})).toBeDisabled();
+    assert.equal(await page.evaluate(() => window.launches), 2);
 });
 
 test('a failed device code request closes the code dialog and shows the error', async t => {
