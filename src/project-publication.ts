@@ -5,7 +5,7 @@ import type {PullRequestMergePort} from './publication-ui-port.js';
 export type PublicationTarget = Pick<PublicationIntent, 'id' | 'remote' | 'repositoryId'>;
 export type PublicationDraft = Pick<PublicationIntent, 'base' | 'title' | 'body' | 'goal' | 'issue' | 'stackParent'>;
 export type PublicationIssue = NonNullable<PublicationIntent['issue']>;
-export type PublicationJob = QueuePublicationJob & {awaitingPush?: boolean; pushAccount?: string; pushSessionId?: string};
+export type PublicationJob = QueuePublicationJob & {storage?: 'memory' | 'encrypted'; awaitingPush?: boolean; pushAccount?: string; pushSessionId?: string};
 export type {PublicationIntent, PublicationRepository, PublicationStackParent} from './pull-request-queue.js';
 
 export interface PublicationPushSession {
@@ -56,7 +56,7 @@ export interface PublicationBridge extends PullRequestMergePort {
     /** Desktop routes each call to the selected GitHub App session without receiving its bearer. */
     forSession?(id: string): PublicationBridge;
     capabilities?(): Promise<readonly string[]>;
-    repository(remote: string): Promise<{repositoryId: number; capabilities?: readonly string[]}>;
+    repository(remote: string): Promise<{repositoryId: number; storageChoice?: boolean; capabilities?: readonly string[]}>;
     stackParent?(remote: string, number: number, repositoryId: number): Promise<PublicationStackParent | null>;
     enqueue(intent: PublicationIntent, current?: () => boolean): Promise<PublicationJob | null>;
     get(target: PublicationTarget): Promise<PublicationJob | {
@@ -82,6 +82,7 @@ export interface PublicationProgress {
 }
 
 export interface PreparedPublication extends PublicationRepository {
+    storageChoice?: boolean;
     capabilities: readonly string[];
     head: string;
     stackParent?(number: number): Promise<PublicationStackParent | null>;
@@ -123,7 +124,7 @@ async function bindPublicationHost(host: PublicationBridge, remote: string,
     return {bridge: host.forSession(sessionId), sessionId, checkSession};
 }
 
-/** Drive host checkpoints independently of the dialog; a reopened dialog reads the host's durable job. */
+/** Drive host checkpoints independently of the dialog; a reopened dialog reads the job retained by the host. */
 export function createProjectPublication({bridge: host, getSession, inspect, push, guard, delay = wait}: {
     getSession?: ReadPublicationPushSession<PublicationPushSession>;
     bridge: PublicationBridge;
@@ -140,7 +141,7 @@ export function createProjectPublication({bridge: host, getSession, inspect, pus
             const repository = await inspect();
             const {bridge, sessionId, checkSession} = await bindPublicationHost(host, repository.remote, getSession);
             guard();
-            const {repositoryId, capabilities: available} = await bridge.repository(repository.remote);
+            const {repositoryId, storageChoice, capabilities: available} = await bridge.repository(repository.remote);
             const capabilities = available ?? await bridge.capabilities?.() ?? [];
             guard();
             const target = {id: commit.id, remote: repository.remote, repositoryId};
@@ -277,7 +278,7 @@ export function createProjectPublication({bridge: host, getSession, inspect, pus
             }
 
             return {
-                ...repository, capabilities, head, stackParent, approval: bridge.approval,
+                ...repository, capabilities, storageChoice, head, stackParent, approval: bridge.approval,
                 progress: () => entry.state,
                 subscribe(listener) {
                     entry.listeners.add(listener);

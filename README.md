@@ -213,6 +213,8 @@ The host passes the page's URL, the project state and a store subscription, a fu
 
 ## Sending commits as a pull request
 
+On supported Desktop builds a new publication lives in memory by default. To resume after quitting, opt into encrypted storage in the Desktop confirmation for that publication. On macOS, saving or restoring encrypted records uses Keychain. If the record is gone after restarting, check GitHub for existing branches and pull requests before submitting again.
+
 Register the repository ID the user confirmed, the target branch, the commit OIDs, and the contents of the pull request and the issue with `createPullRequestQueue` from `/pull-request-queue`. The fixed commits are pushed with `pushPublicationCommit` to a `tw-plus/pr-…` branch dedicated to the job. Later local edits and commits are treated as separate changes.
 
 The queue records progress before it processes anything, and when the response to creating an issue or pull request is lost, it matches the job identifier in the body and the pull request's head. `advance` moves one step; `watch` waits for CI or an asynchronous merge. When there are no checks, it waits for explicit confirmation. Only after confirming on GitHub that the pull request was merged does it close the selected issues.

@@ -410,3 +410,55 @@ test('an account switch during native approval stops the Desktop job before it a
     assert.equal(advances, 0);
     assert.match(String(prepared.progress().error), /SESSION_REQUIRED/);
 });
+
+test('Desktop shows the route, memory default and storage failure without suggesting GitHub login', async () => {
+    const {document} = new JSDOM('').window;
+    const approval = Promise.withResolvers<null>();
+    const bridge: DesktopPublicationBridge = {
+        capabilities, async repository() {return {repositoryId: 17, storageChoice: true};},
+        async get() {return null;}, async enqueue() {return approval.promise;},
+        async advance() {throw Error('unexpected advance');}
+    };
+    const port = createProjectPublication({bridge, inspect, guard() {}, async push() {assert.fail();}});
+    const view = renderProjectPublicationDialog(document, 'ja', port, commit, () => {}, () => {});
+    const form = view.element;
+    document.body.append(form);
+    await setImmediate();
+    assert.match(form.querySelector('summary')!.textContent!, /Octocat\/Project.*aaaaaaaa → main/u);
+    assert.match(form.querySelector('.twgit-publish-storage')!.textContent!, /メモリーのみ/u);
+    const base = form.querySelector<HTMLSelectElement>('[name=pr-base]')!;
+    base.value = 'develop';
+    base.dispatchEvent(new document.defaultView!.Event('change'));
+    assert.match(form.querySelector('summary')!.textContent!, /→ develop/u);
+    assert.equal(form.querySelectorAll('ol li').length, 4);
+    form.querySelector<HTMLInputElement>('[name=pr-merge]')!.click();
+    assert.equal(form.querySelectorAll('ol li').length, 5);
+    form.querySelector<HTMLButtonElement>('button[type=submit]')!.click();
+    await setImmediate();
+    assert.match(form.textContent!, /登録を確認中/u);
+    approval.reject(new Error('Error invoking remote method: STORAGE_FAILURE'));
+    await setImmediate();
+    assert.match(form.querySelector('[role=alert]')!.textContent!, /暗号化/u);
+    assert.doesNotMatch(form.textContent!, /登録を確認中|書き込み権限付きで接続/u);
+    assert.equal(form.querySelector('[aria-current=step]')!.getAttribute('data-state'), 'stopped');
+    view.dispose();
+});
+
+test('restored encrypted and completed job displays each step as completed', async () => {
+    const {document} = new JSDOM('').window;
+    const bridge: DesktopPublicationBridge = {
+        capabilities, async repository() {return {repositoryId:17, storageChoice:true};},
+        async get() {return {storage:'encrypted', status:'done', mergeOid: 'd'.repeat(40), pullNumber:11,
+            intent:{id:commit.id, remote, repositoryId:17, head, base:'main', baseOid, commitOid:commit.commitOid,
+                title:'saved',body:'',goal:'merge'}};},
+        async enqueue() {throw Error();}, async advance() {throw Error();}
+    };
+    const port = createProjectPublication({bridge, inspect, guard() {}, async push() {assert.fail();}});
+    const view = renderProjectPublicationDialog(document, 'en', port, commit, () => {}, () => {});
+    document.body.append(view.element);
+    await setImmediate();
+    assert.equal(view.element.querySelectorAll('li[data-state=done]').length, 5);
+    assert.match(view.element.textContent!, /encrypted on this device/u);
+    assert.equal(view.element.querySelector('[aria-current]'), null);
+    view.dispose();
+});

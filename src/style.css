@@ -733,3 +733,36 @@
 .twgit-conflict-sides { display: flex; flex-wrap: wrap; gap: 4px; }
 .twgit-version-preview-fit { width: 100%; height: min(630px, 70vh); overflow: hidden; }
 .twgit-version-preview-fit > iframe { transform-origin: 0 0; }
+
+.twgit-publish .twgit-publish-steps {
+    display: flex; margin: 12px 0; padding: 0; list-style: none;
+}
+.twgit-publish-steps li {
+    flex: 1; min-width: 0; position: relative; display: grid; justify-items: center;
+    align-content: start; gap: 4px; font: 600 12px/1.4 system-ui, sans-serif;
+    text-align: center; overflow-wrap: anywhere;
+}
+.twgit-publish-steps li:not(:last-child)::after {
+    content: ""; position: absolute; top: 14px; left: calc(50% + 19px);
+    width: max(0px, 100% - 38px); border-top: 2px dashed; opacity: .38;
+}
+.twgit-publish-steps li[data-state=done]::after { border-top-style: solid; }
+.twgit-publish-steps span {
+    border: 1px solid; border-radius: 50%; display: grid; place-items: center;
+    width: 27px; height: 27px; font-size: 14px;
+}
+.twgit-publish-steps [data-state=done] span { background: #086954; color: white; }
+.twgit-publish-steps [data-state=current] span { background: #2257b4; color: white; }
+.twgit-publish-steps [data-state=stopped] span { background: #ffbd66; color: #32220e; }
+.twgit-publish .twgit-publish-route { cursor: pointer; overflow-wrap: anywhere; font-weight: 600; }
+.twgit-publish > [role=alert]:not(:empty), .twgit-publish > [role=status]:not(:empty),
+.twgit-publish .twgit-publish-storage:not([hidden]) {
+    padding: 8px 12px; border-inline-start: 4px solid #6199fa;
+    background: color-mix(in srgb, currentColor 6%, transparent);
+    line-height: 1.5; overflow-wrap: anywhere;
+}
+.twgit-publish > [role=alert]:not(:empty) { border-color: #f59c38; }
+.twgit-publish .twgit-publish-storage:not([hidden]) { border-color: GrayText; font-size: 13px; }
+.twgit-publish:is([data-attention=approval], [data-attention=resume]) > [role=status]:not(:empty) {
+    font-weight: 600; border-color: #efa72c; background: color-mix(in srgb, #efa72c 14%, transparent);
+}
