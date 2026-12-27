@@ -625,8 +625,8 @@ function GitPanel({vm, document, host: panelHost, controller, views}: {
         return () => {controller.onFollowers = () => {};};
     }, []);
     // While the panel is open, notice Git commands, agents and editors that change the repository outside the Editor.
-    // While it is out of view and a branch button follows it, read only the refs at the same moments, so the button
-    // follows branch changes; the panel reads everything again when it comes into view.
+    // While a branch button follows it, read the refs at the same moments, so the button follows branch changes. Out of
+    // view that is all it reads; the panel reads everything again when it comes into view.
     const following = followers > 0;
     useEffect(() => {
         const repository = state.repository;
@@ -636,12 +636,13 @@ function GitPanel({vm, document, host: panelHost, controller, views}: {
             if (running.current || current.current.repository !== repository) return;
             // A tab behind another one has no boxes; it reads again when it is shown.
             const inView = shown && !!dialog.current && dialog.current.getClientRects().length > 0;
-            if (!inView || !snapshot) {
-                if (!following) return;
+            // The probe covers only the current branch, so the buttons need the refs even while the panel is in view.
+            if (following) {
                 const next = await repository.refs();
-                if (!stopped() && current.current.repository === repository) setRefs(previous => sameRefs(previous, next) ? previous : next);
-                return;
+                if (stopped() || running.current || current.current.repository !== repository) return;
+                setRefs(previous => sameRefs(previous, next) ? previous : next);
             }
+            if (!inView || !snapshot) return;
             const probe = await repository.probe(snapshot.scope);
             if (stopped() || probe === 'locked' || probe === snapshot.probe || probe === handled.current ||
                 current.current.snapshot !== snapshot) return;
@@ -912,7 +913,7 @@ function GitPanel({vm, document, host: panelHost, controller, views}: {
         repository: Repository; branch: string; head: string | null; scope: string; paths: ReadonlySet<string>;
     } | null>(null);
     const localOperation = (request: LocalOperation | ((repository: Repository, guard: () => void) => Promise<LocalOperation>),
-        notice?: string, isCurrent = () => true) => {
+        notice?: string, isCurrent = () => true, waitForOwn = false) => {
         const repository = current.current.repository;
         if (!repository || !host.localWrite) return Promise.resolve<HistoryActionResult>({done: false});
         return run(async () => {
@@ -976,7 +977,7 @@ function GitPanel({vm, document, host: panelHost, controller, views}: {
                 if (error instanceof GitPanelError && error.code === 'changed') return {...update, notice: labels.outdated};
                 throw error;
             }
-        });
+        }, false, false, waitForOwn);
     };
     const [newBranch, setNewBranch] = useState('');
     const [switchAfterCreate, setSwitchAfterCreate] = useState(true);
@@ -1138,6 +1139,7 @@ function GitPanel({vm, document, host: panelHost, controller, views}: {
         return result;
     } : undefined;
     controller.changeBranch = changeBranch;
+    // The explorer cannot show that the panel is reading, such as right after a folder opens, so the action waits for it.
     controller.changeExplorerEntry = (repository, directory, kind, entry, isCurrent) => localOperation(async (active, guard) => {
         const parts = await resolveFromRoot(active.root, directory);
         const relative = pathParts(entry.path);
@@ -1150,7 +1152,7 @@ function GitPanel({vm, document, host: panelHost, controller, views}: {
         const paths = snapshot.changes.filter(change => (kind === 'stage' ? change.group !== 'staged' : change.group === 'staged') &&
             (change.path === path || (entry.kind === 'directory' && change.path.startsWith(`${path}/`)))).map(change => change.path);
         return {kind, paths};
-    }, undefined, () => current.current.repository === repository && isCurrent());
+    }, undefined, () => current.current.repository === repository && isCurrent(), true);
     controller.reload = () => {
         if (current.current.project !== null) void openProject(current.current.project);
     };

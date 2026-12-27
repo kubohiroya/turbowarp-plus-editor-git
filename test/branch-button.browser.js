@@ -362,8 +362,36 @@ test('the branch button shares the panel\'s repository, switches as the panel do
             await page.getByRole('button', {name: 'Branch: jump', exact: true}).waitFor();
             await expect(panel.getByRole('group', {name: 'Branch', exact: true}).locator('code')).toHaveText('jump');
             assert.equal(git('branch', '--show-current'), 'jump');
+            // With the panel in view too, the button lists a branch another tool creates without switching to it.
+            git('branch', 'beside-panel');
+            // The open dialog covers the menu bar, so the button is pressed without the pointer.
+            const button = page.locator('#menu-bar .twgit-branch-button');
+            const branches = page.locator('#menu-bar').getByRole('menuitemradio', {includeHidden: true});
+            await expect(async () => {
+                await button.dispatchEvent('click');
+                const names = await branches.allTextContents();
+                await button.dispatchEvent('click');
+                assert.ok(names.some(name => name.includes('beside-panel')), names.join());
+            }).toPass({timeout: 10_000});
+            git('branch', '-q', '-D', 'beside-panel');
             await panel.getByRole('button', {name: 'Close', exact: true}).click();
             await panel.waitFor({state: 'detached'});
+            // An explorer action asked while the panel is reading, as right after a folder opens, waits instead of being refused.
+            await fs.writeFile(path.join(root, 'extra.txt'), 'extra\n');
+            const unfollow = await page.evaluateHandle(() => followExplorer());
+            await page.waitForFunction(() => window.explorerGit);
+            for (const [kind, staged] of [['stage', 'extra.txt'], ['unstage', '']]) {
+                const result = await page.evaluate(async kind => {
+                    const reading = explorerGit.refresh();
+                    const changed = await explorerGit.change(kind, {path: 'extra.txt', kind: 'file'}, () => true);
+                    await reading;
+                    return changed;
+                }, kind);
+                assert.deepEqual(result, {done: true});
+                assert.equal(git('diff', '--cached', '--name-only'), staged);
+            }
+            await fs.rm(path.join(root, 'extra.txt'));
+            await unfollow.evaluate(stop => stop());
             // With the panel closed, the button follows branches another tool creates and switches to.
             git('branch', 'from-cli');
             git('switch', '-q', 'from-cli');

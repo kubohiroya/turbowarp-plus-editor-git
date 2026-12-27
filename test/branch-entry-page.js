@@ -2,7 +2,7 @@
 import {Buffer} from 'buffer';
 import React from 'react';
 import {render} from 'react-dom';
-import {GitFileMenu, mountGitPanel, renderBranchButton, renderHistoryView} from '../dist/index.js';
+import {followExplorerGit, GitFileMenu, mountGitPanel, renderBranchButton, renderHistoryView} from '../dist/index.js';
 import gitStyle from '../dist/style.css';
 import windowsStyle from '@kubohiroya/turbowarp-plus-editor-windows/styles.css';
 
@@ -81,6 +81,8 @@ globalThis.mountEntry = ({locale, writable, panelFirst, connection, folders, dev
     render(renderBranchButton(React.createElement, {vm, locale}), bar);
     render(renderHistoryView(React.createElement, {vm, locale}), side);
     if (!panelFirst) globalThis.panel = mount();
+    // The project explorer's Git actions, given while the dropped directory is in the chosen repository.
+    globalThis.followExplorer = () => followExplorerGit(vm, directory, actions => {globalThis.explorerGit = actions;});
     // The File menu's Git items, with stand-ins for the GUI's menu components.
     const fileMenu = Object.assign(document.createElement('div'), {id: 'file-menu'});
     document.body.append(fileMenu);
