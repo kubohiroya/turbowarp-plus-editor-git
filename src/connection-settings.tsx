@@ -146,6 +146,7 @@ export function ConnectionSettings({view, settings, locale, readOrigin, projectN
     const [origin, setOrigin] = useState<string | null | undefined>(undefined);
     const [openedAuthorization, setOpenedAuthorization] = useState<string | null>(null);
     const closeWhenConnected = useRef(settings.getView().state.status === 'connecting');
+    const starting = useRef(false);
     const pendingPopup = useRef<Window | null>(null);
     const authorizationPopup = useRef<Window | null>(null);
     const active = useRef(true);
@@ -224,7 +225,8 @@ export function ConnectionSettings({view, settings, locale, readOrigin, projectN
         await action(remote);
     });
     const connect = (auth?: DesktopAuthOptions) => {
-        if (locked) return;
+        if (locked || starting.current) return;
+        starting.current = true;
         closeWhenConnected.current = true;
         setOpenedAuthorization(null);
         // Reserve the tab before any await, while the button's user activation is available.
@@ -248,6 +250,7 @@ export function ConnectionSettings({view, settings, locale, readOrigin, projectN
                 setOpenedAuthorization(link.url);
             }
         }).finally(() => {
+            starting.current = false;
             if (!navigated) popup?.close();
             if (pendingPopup.current === popup) pendingPopup.current = null;
         });
@@ -270,10 +273,12 @@ export function ConnectionSettings({view, settings, locale, readOrigin, projectN
         if (choice === 'github-app' && !awaitingCode) void connect({method: choice});
     };
     const formMethod = method !== 'github-app' && !connected && method && methods?.includes(method) ? method : null;
+    const connecting = !error && ((busy && starting.current) || state.status === 'connecting');
+    const loading = <><span className="twgit-auth-spinner" aria-hidden="true"/>{labels.connecting}</>;
     const actions = mode && mode !== 'desktop' && <PlusDialogActions>
         <button type="button" data-dialog-action="confirm" aria-label={review ? consent.allowReview : labels.connect}
-            disabled={locked || !repository} onClick={() => void connect()}>
-            {review ? consent.allowReview : labels.connectAction}</button>
+            aria-busy={connecting} disabled={locked || !repository} onClick={() => void connect()}>
+            {connecting ? loading : review ? consent.allowReview : labels.connectAction}</button>
     </PlusDialogActions>;
     // The method's dialog is a sibling: React would pass its Esc on to a frame that contained it.
     return <><PlusDialogFrame title={labels.repositoryTitle} closeLabel={dialogWords(locale).close} size="large"
@@ -294,8 +299,9 @@ export function ConnectionSettings({view, settings, locale, readOrigin, projectN
                     {offered.length > 1 && <p>{labels.authMethods}</p>}
                     <div className="twgit-auth-methods" role="group" aria-label={labels.authMethods}>
                         {offered.map(choice => <button key={choice} type="button" aria-haspopup="dialog"
-                            disabled={!awaitingCode && (locked || !repository)} onClick={() => choose(choice)}>
-                            {desktopAuthTitle(locale, choice)}</button>)}
+                            aria-busy={choice === 'github-app' && method === choice && authenticating}
+                            disabled={awaitingCode ? method === choice : locked || !repository} onClick={() => choose(choice)}>
+                            {choice === 'github-app' && method === choice && authenticating ? loading : desktopAuthTitle(locale, choice)}</button>)}
                     </div>
                 </>}
                 {mode && <>
@@ -307,7 +313,7 @@ export function ConnectionSettings({view, settings, locale, readOrigin, projectN
         </div>
     </PlusDialogFrame>
     {method === 'github-app' && authenticating &&
-        <DeviceCodeDialog view={view} locale={locale} authorization={awaitingCode ? authorization : undefined}
+        <DeviceCodeDialog key={authorization?.userCode} view={view} locale={locale} authorization={awaitingCode ? authorization : undefined}
             onClose={() => setMethod(null)}/>}
     {formMethod && <DesktopAuthDialog key={formMethod} method={formMethod} locale={locale} disabled={locked || !repository}
         error={error ? labels[error] : undefined} reviewLabel={review ? consent.allowReview : undefined}

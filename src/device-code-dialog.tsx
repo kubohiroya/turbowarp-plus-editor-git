@@ -5,6 +5,7 @@ import {dialogWords} from './dialog-words.js';
 const en = {
     title: 'Authenticate with a GitHub device code',
     instruction: 'Open the GitHub authorization page and enter this code.',
+    approving: 'Waiting for GitHub…', retry: 'Page didn’t open?', reopen: 'Open GitHub again',
     code: 'Device code', loading: 'Getting a code from GitHub…',
     copy: 'Copy device code', copied: 'Copied the device code.', copyFailed: 'Could not copy. Select the code and copy it manually.',
     waiting: 'Waiting for your approval on GitHub. This closes automatically once you approve.',
@@ -14,6 +15,7 @@ const en = {
 const ja: typeof en = {
     title: 'GitHubのデバイスコードで認証する',
     instruction: 'GitHubの認証画面を開き、次のコードを入力してください。',
+    approving: 'GitHub での承認待ち…', retry: '認証画面が開かない場合', reopen: 'GitHub をもう一度開く',
     code: 'デバイスコード', loading: 'GitHub からコードを取得しています…',
     copy: 'デバイスコードをコピー', copied: 'デバイスコードをコピーしました。', copyFailed: 'コピーできませんでした。コードを選択してコピーしてください。',
     waiting: 'GitHub での承認を待っています。承認が終わると、この画面は自動で閉じます。',
@@ -33,6 +35,19 @@ export function DeviceCodeDialog({view, locale, authorization, onClose}: {
     const words = wordsFor(locale);
     const openButton = useRef<HTMLButtonElement>(null);
     const userCode = authorization?.userCode;
+    const [waiting, setWaiting] = useState(false);
+    const openPage = () => {
+        if (!authorization || !openButton.current || openButton.current.disabled) return;
+        // Guard even a second activation before React commits. A noopener window can return null on success.
+        openButton.current.disabled = true;
+        setWaiting(true);
+        try {
+            view.open(authorization.url, '_blank', 'noopener,noreferrer');
+        } catch {
+            openButton.current.disabled = false;
+            setWaiting(false);
+        }
+    };
     const [copyResult, setCopyResult] = useState<{code: string; status: 'copied' | 'copyFailed'}>();
     const copyCode = async (code: string) => {
         try {
@@ -44,8 +59,11 @@ export function DeviceCodeDialog({view, locale, authorization, onClose}: {
     useEffect(() => {if (userCode) openButton.current?.focus();}, [userCode]);
     return <PlusDialogFrame title={words.title} closeLabel={dialogWords(locale).close} onRequestClose={onClose}
         actions={<PlusDialogActions>
-            <button type="button" ref={openButton} data-dialog-action="confirm" disabled={!authorization}
-                onClick={() => {if (authorization) view.open(authorization.url, '_blank', 'noopener,noreferrer');}}>{words.open}</button>
+            <button type="button" ref={openButton} data-dialog-action="confirm" disabled={!authorization || waiting}
+                aria-busy={!authorization || waiting} onClick={openPage}>
+                {(!authorization || waiting) && <span className="twgit-auth-spinner" aria-hidden="true"/>}
+                {waiting ? words.approving : words.open}
+            </button>
         </PlusDialogActions>}>
         <div className="twgit-panel twgit-panel-embedded twgit-auth-content">
             <p>{words.instruction}</p>
@@ -60,6 +78,10 @@ export function DeviceCodeDialog({view, locale, authorization, onClose}: {
             <p className="twgit-device-code-copy-status" role="status">
                 {copyResult && copyResult.code === userCode ? words[copyResult.status] : null}</p>
             <p role="status">{userCode ? words.waiting : words.loading}</p>
+            {waiting && <details>
+                <summary>{words.retry}</summary>
+                <a href={authorization?.url} target="_blank" rel="noopener noreferrer">{words.reopen}</a>
+            </details>}
             <p className="twgit-auth-caution">{words.caution}</p>
             <p><a href="https://github.com/settings/apps/authorizations" target="_blank"
                 rel="noopener noreferrer">{words.revokeApp}</a></p>
