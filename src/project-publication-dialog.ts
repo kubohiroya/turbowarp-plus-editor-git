@@ -56,6 +56,12 @@ function pauseText(reason: string | undefined, l: Localize) {
 
 function errorText(error: unknown, l: Localize) {
     const code = error instanceof Error ? error.message : String(error);
+    if (code.includes('STORAGE_FAILURE')) return l(
+        '公開の記録を暗号化して保存・復元できませんでした。端末の保存設定とアクセス許可を確認してください。再試行前に GitHub で公開状況を確認してください。',
+        'Could not save or restore the encrypted publication record. Check device storage and permissions. Check GitHub before retrying.');
+    if (code.includes('RESTORE_DECLINED')) return l(
+        '以前の公開記録を開かずに停止しました。復元するには、この画面を開き直してください。',
+        'Stopped without opening the saved publication. Reopen this dialog to restore it.');
     if (/\b(?:FORBIDDEN|GIT_UNAVAILABLE|SESSION_\w+|REAUTH_REQUIRED|session)\b/u.test(code)) {
         return l('ローカル Git で対象リポジトリを GitHub App に書き込み権限付きで接続してください。',
             'Connect the repository through Local Git with GitHub App write access.');
@@ -129,6 +135,7 @@ export function renderProjectPublicationDialog(document: Document, locale: strin
         void prepared.stackParent(number).then(value => {
             if (!open || !useStack.checked || parentNumber.valueAsNumber !== number) return;
             parent = value ?? undefined;
+            if (parent) references.open = true;
             parentStatus.textContent = parent ?
                 l(`親 PR #${parent.number} · 最終ベース ${parent.targetBase}`,
                     `Parent PR #${parent.number} · final base ${parent.targetBase}`) :
@@ -171,7 +178,16 @@ export function renderProjectPublicationDialog(document: Document, locale: strin
     fields.append(baseField, stackField, stackFields, field(l('PR タイトル', 'PR title'), title),
         field(l('PR 本文', 'PR body'), body), issueModeField, issueNumberField, issueTitleField, issueBodyField,
         issueCloseField, mergeField);
-    const references = document.createElement('div');
+    const steps = document.createElement('ol');
+    steps.className = 'twgit-publish-steps';
+    steps.setAttribute('aria-label', l('公開の進捗', 'Publication progress'));
+    const storage = document.createElement('p');
+    storage.className = 'twgit-publish-storage';
+    storage.hidden = true;
+    const references = document.createElement('details');
+    const summary = document.createElement('summary');
+    summary.className = 'twgit-publish-route';
+    references.append(summary);
     references.hidden = true;
     const details = document.createElement('dl');
     references.append(details);
@@ -204,7 +220,8 @@ export function renderProjectPublicationDialog(document: Document, locale: strin
     // Going back to the commits is a move to another screen, so it sits in the body; the shell's × closes the dialog.
     const navigation = document.createElement('p');
     navigation.append(button(l('コミットに戻る', 'Back to commits'), back));
-    element.append(navigation, references, fields, status, alert, links, dialogActions(document,
+    element.classList.add('twgit-publish');
+    element.append(navigation, steps, status, alert, references, storage, fields, links, dialogActions(document,
         dialogAction(submit, 'confirm'), dialogAction(resume, 'confirm')));
 
     let prepared: PreparedPublication | undefined;
@@ -230,16 +247,52 @@ export function renderProjectPublicationDialog(document: Document, locale: strin
         if (useStack.checked) displayBase(parent?.head ?? '', parent?.headOid ?? '');
         else displayBase(base.value, prepared?.branches.find(branch => branch.name === base.value)?.oid ?? '');
     };
-    base.onchange = displaySelectedBase;
+    base.onchange = () => render();
     useStack.onchange = parentNumber.oninput = () => {
         parent = undefined;
         parentStatus.textContent = '';
         render();
     };
+    function drawSteps(job: PublicationJob | null, failed: boolean) {
+        const labels = [l('保存', 'Saved'), l('登録・承認', 'Approval'), l('送信', 'Push'), 'PR'];
+        if (job ? job.intent.goal === 'merge' : merge.checked) labels.push(l('CI・マージ', 'CI / merge'));
+        else if (job?.intent.issue?.closeAfterMerge) labels.push(l('完了確認', 'Finish'));
+        const current = !job ? 1 : job.status === 'done' ? labels.length :
+            job.status === 'queued' || job.awaitingPush ? 2 : job.pullNumber && job.status !== 'stacking' ? 4 : 3;
+        steps.replaceChildren(...labels.map((label, index) => {
+            const item = document.createElement('li');
+            const active = index === current;
+            item.dataset.state = index < current ? 'done' : !active ? 'pending' : failed ? 'stopped' : 'current';
+            if (active) item.setAttribute('aria-current', 'step');
+            const badge = document.createElement('span');
+            badge.setAttribute('aria-hidden', 'true');
+            badge.textContent = index < current ? '✓' : active && failed ? '!' : String(index + 1);
+            const state = index < current ? l('完了', 'Complete') : !active ? l('未完了', 'Pending') :
+                failed ? l('停止', 'Stopped') : l('現在', 'Current');
+            item.setAttribute('aria-label', label + ' · ' + state);
+            item.append(badge, label);
+            return item;
+        }));
+    }
+    merge.onchange = () => render();
     function render() {
         if (!open || !prepared) return;
         const {job, running, error, approvalIntent} = prepared.progress();
         const stacking = useStack.checked;
+        const intent = job?.intent ?? approvalIntent;
+        element.dataset.attention = !job && (busy || approvalIntent) ? 'approval' :
+            job && !running && job.status !== 'done' && !error && !job.pause ? 'resume' : '';
+        const destination = intent?.base ?? (stacking ? parent?.head : base.value);
+        const repo = prepared.remote.replace(/^https:\/\/github\.com\//u, '').replace(/\.git$/u, '');
+        const parentPR = intent?.stackParent ?? (stacking ? parent : undefined);
+        summary.textContent = repo + ' · ' + commit.commitOid.slice(0, 8) + ' → ' +
+            (parentPR ? l('親 PR #', 'Parent PR #') + parentPR.number : destination || '…');
+        storage.hidden = !prepared.storageChoice;
+        if (prepared.storageChoice) storage.textContent = job ?
+            (job.storage === 'encrypted' ? l('この公開の記録は端末に暗号化して保存します。', 'This publication is encrypted on this device.') :
+                l('メモリーのみ · アプリ終了時に公開の記録が消えます。', 'Memory only · publication progress is lost when the app quits.')) :
+            l('既定はメモリーのみ。終了後も再開するには、承認画面で暗号化保存を選びます。その場合は OS の鍵を使用します。',
+                'Memory only by default. To resume after quitting, select encrypted storage at approval. This uses the OS key store.');
         baseField.hidden = stacking;
         base.disabled = stacking;
         stackFields.hidden = !stacking;
@@ -252,6 +305,7 @@ export function renderProjectPublicationDialog(document: Document, locale: strin
             prepared.approval === 'browser' ? l('ブラウザーで確認して承認…', 'Review and approve in browser…') :
                 l('PR をキューに登録', 'Queue pull request');
         if (!job) {
+            drawSteps(null, Boolean(alert.textContent));
             links.replaceChildren();
             resume.hidden = true;
             if (approvalIntent) displayBase(approvalIntent.base, approvalIntent.baseOid);
@@ -261,7 +315,11 @@ export function renderProjectPublicationDialog(document: Document, locale: strin
         }
         displayBase(job.intent.base, job.intent.baseOid);
         status.textContent = progressText(job, l);
+        if (element.dataset.attention === 'resume') {
+            status.textContent += l(' · 続けるには「処理を再開」を押してください。', ' · Select Resume publication to continue.');
+        }
         alert.textContent = error ? errorText(error, l) : pauseText(job.awaitingPush ? undefined : job.pause, l);
+        drawSteps(job, Boolean(alert.textContent));
         resume.hidden = running || job.status === 'done';
         resume.textContent = job.pause === 'mergeRejected' ? l('マージを再試行', 'Retry merge') :
             l('処理を再開', 'Resume publication');
@@ -296,7 +354,9 @@ export function renderProjectPublicationDialog(document: Document, locale: strin
         }
         busy = true;
         alert.textContent = '';
-        if (prepared.approval === 'browser') status.textContent = l('ブラウザーの承認画面で内容を確認してください。',
+        status.textContent = prepared.approval !== 'browser' ?
+            l('登録を確認中です。Desktop に公開の確認が表示されたら、内容を確認してください。',
+                'Checking registration. Review the publication if Desktop prompts you.') : l('ブラウザーの承認画面で内容を確認してください。',
             'Review and approve the publication in the browser window.');
         render();
         const current = () => open && element.isConnected;
@@ -305,7 +365,7 @@ export function renderProjectPublicationDialog(document: Document, locale: strin
                 goal: merge.checked ? 'merge' : 'pr', issue, ...(useStack.checked && {stackParent: parent})}, current);
         void submitted.then(
             approved => {if (open && !approved) status.textContent = l('PR の登録をキャンセルしました。', 'PR registration was cancelled.');},
-            error => {if (open) alert.textContent = errorText(error, l);}
+            error => {if (open) {status.textContent = ''; alert.textContent = errorText(error, l);}}
         ).finally(() => {busy = false; render();});
     };
     void port.prepare(commit).then(publication => {
@@ -334,7 +394,9 @@ export function renderProjectPublicationDialog(document: Document, locale: strin
         issueModeField.hidden = issueMode.options.length < 2;
         showIssueFields();
         mergeField.hidden = !publication.capabilities.includes('merge') || !publication.capabilities.includes('checks-read');
-        status.textContent = candidates.length || publication.stackParent || publication.progress().job ? '' :
+        status.textContent = candidates.length || publication.stackParent || publication.progress().job ?
+            l('送信先と変更内容を確認してください。',
+                'Check the destination and changes before sending.') :
             l('選べるベースブランチがありません。', 'There are no eligible base branches.');
         stopListening = publication.subscribe(render);
         render();
@@ -342,6 +404,7 @@ export function renderProjectPublicationDialog(document: Document, locale: strin
         if (!open) return;
         status.textContent = '';
         alert.textContent = errorText(error, l);
+        drawSteps(null, true);
     });
     return {element, dispose() {open = false; stopListening?.();}};
 }
