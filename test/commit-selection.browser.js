@@ -74,6 +74,20 @@ test('without an author in Git settings, the commit form asks for one, records i
         JSON.stringify({name: 'Neko', email: 'neko@example.invalid'}));
 });
 
+test('the commit form keeps a complete author when the person leaves the fields, without a commit', async t => {
+    const {page, panel} = await open(t, {locale: 'ja', anonymous: true});
+    await panel.getByRole('list', {name: 'ローカル Git の表示'}).getByRole('button', {name: 'コミット', exact: true}).click();
+    const author = panel.getByRole('group', {name: 'コミットの作者'});
+    const kept = () => page.evaluate(() => localStorage.getItem('twgit-commit-author'));
+    await author.getByLabel('名前').fill(' Neko ');
+    await author.getByLabel('メール').fill('not-an-email');
+    await author.getByLabel('メール').blur();
+    assert.equal(await kept(), null, 'an author no commit would accept is not kept');
+    await author.getByLabel('メール').fill('neko@example.invalid');
+    await author.getByLabel('メール').blur();
+    assert.equal(await kept(), JSON.stringify({name: 'Neko', email: 'neko@example.invalid'}));
+});
+
 test('timeline zoom stays at the chart bottom right beside remote counts without repeated captions', async t => {
     const {page, panel} = await open(t, {locale: 'ja', sync: true, displayName: 'タイムライン配置の検証作品'});
     await page.evaluate(() => configureSendPreview({kind: 'same', connected: false}));
