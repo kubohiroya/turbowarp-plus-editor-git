@@ -1,20 +1,29 @@
 import React, {useLayoutEffect, useMemo, useRef, useState} from 'react';
 import type {HistoryCommit} from './repository.js';
+import {pushStateLabels} from './commit-publication.js';
 import type {CommitPublication} from './commit-publication.js';
+import {layoutHistory} from './history-graph.js';
+import {laneColors} from './history-graph-view.js';
 
 const labelsFor = (locale: string) => locale.startsWith('ja') ? {
     timeline: 'コミット履歴のタイムライン', current: '現在のコミット',
     zoom: 'タイムラインの拡大率', in: '拡大', out: '縮小', changes: '作業中の変更へ戻る',
     more: '以前のコミットを表示', loading: '履歴を読み込み中…', empty: 'コミットはまだありません。',
-    failed: '履歴を読み込めませんでした。', fresh: '新規', pushed: 'push済み', unpushed: '未push', unknown: '未確認',
+    failed: '履歴を読み込めませんでした。', fresh: '新規',
     publication: 'GitHubへの反映状況', comparison: '取得済み origin/* との比較', checked: '最終確認', fetch: 'fetchで確認'
 } : {
     timeline: 'Commit timeline', current: 'Current commit',
     zoom: 'Timeline zoom', in: 'Zoom in', out: 'Zoom out', changes: 'Back to working changes',
     more: 'Show earlier commits', loading: 'Reading history…', empty: 'No commits yet.',
-    failed: 'Could not read history.', fresh: 'New', pushed: 'Pushed', unpushed: 'Not pushed', unknown: 'Unknown',
+    failed: 'Could not read history.', fresh: 'New',
     publication: 'GitHub publication status', comparison: 'Compared with fetched origin/* refs', checked: 'Last checked', fetch: 'Fetch to check'
 };
+
+/** A vertical "〜" across the end of the axis: the history goes on beyond this side of the view. */
+const AxisBreak = ({side}: {side: 'left' | 'right'}) => <svg className="twgit-timeline-axis-break" data-side={side}
+    width="12" height="28" viewBox="0 0 12 28" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
+    <path d="M6 2C1 8 1 10 6 14S11 20 6 26"/>
+</svg>;
 
 /** An event timeline: commits remain legible at equal intervals, with their exact dates below each point. */
 export function CommitTimeline({id, commits, head, selected, recent, locale, busy, loading, failed, hasMore, publication,
@@ -26,13 +35,19 @@ export function CommitTimeline({id, commits, head, selected, recent, locale, bus
     remoteControls?: React.ReactNode; zoom?: number; onZoomChange?(zoom: number): void;
     showWorkingButton?: boolean;
 }) {
-    const labels = labelsFor(locale);
+    const labels = {...labelsFor(locale), ...pushStateLabels(locale)};
     const checked = publication?.checkedAt ? new Date(publication.checkedAt).toLocaleString(locale, {
         year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit'
     }) : `${labels.unknown} · ${labels.fetch}`;
     const observation = `${labels.comparison}${publication?.refs.length ? ` (${publication.refs.join(', ')})` : ''} · ` +
         `${labels.checked}${publication?.checkedBranch ? ` (${publication.checkedBranch})` : ''}: ${checked}`;
     const ordered = useMemo(() => [...commits].reverse().sort((a, b) => a.timestamp - b.timestamp), [commits]);
+    // The line has the color that the history graph gives to the lane of the current commit.
+    const lineColor = useMemo(() => {
+        const {rows} = layoutHistory(commits);
+        const row = rows.find(entry => entry.oid === head) ?? rows[0];
+        return row && laneColors[row.color % laneColors.length];
+    }, [commits, head]);
     const [viewport, setViewport] = useState<HTMLDivElement | null>(null);
     const points = useRef<(HTMLButtonElement | null)[]>([]);
     const [localZoom, setLocalZoom] = useState(1);
@@ -46,12 +61,25 @@ export function CommitTimeline({id, commits, head, selected, recent, locale, bus
     zoomRef.current = zoom;
     const step = Math.max(104, (viewportWidth - 268) / Math.max(1, ordered.length - 1));
     const position = (index: number) => (48 + index * step) * zoom;
+    const lastIndex = ordered.length - 1;
+    const [beyond, setBeyond] = useState({left: false, right: false});
+    // Which sides have commits out of view: scrolled away, or earlier ones not read yet.
+    const readBeyond = () => {
+        if (!viewport) return;
+        const left = lastIndex >= 0 && (hasMore || position(0) < viewport.scrollLeft);
+        const right = lastIndex >= 0 && position(lastIndex) > viewport.scrollLeft + viewport.clientWidth;
+        setBeyond(value => value.left === left && value.right === right ? value : {left, right});
+    };
     const active = [focused, selected, head].find(oid => ordered.some(commit => commit.oid === oid)) ??
         ordered[ordered.length - 1]?.oid;
     useLayoutEffect(() => {
         const element = viewport;
         if (!element) return;
-        const readWidth = () => setViewportWidth(element.clientWidth);
+        const readWidth = () => {
+            setViewportWidth(element.clientWidth);
+            // The dates are at the bottom: when the height does not fit, they stay in view.
+            element.scrollTop = element.scrollHeight;
+        };
         readWidth();
         const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(readWidth);
         observer?.observe(element);
@@ -60,6 +88,7 @@ export function CommitTimeline({id, commits, head, selected, recent, locale, bus
     useLayoutEffect(() => {
         const element = viewport;
         if (!element || !ordered.length) return;
+        element.scrollTop = element.scrollHeight;
         if (oldestRequested.current) {
             element.scrollLeft = 0;
             oldestRequested.current = false;
@@ -77,6 +106,8 @@ export function CommitTimeline({id, commits, head, selected, recent, locale, bus
             zoomCenter.current = null;
         }
     }, [zoom, viewport]);
+    // After the effects above have placed the scroll position.
+    useLayoutEffect(readBeyond);
     const changeZoom = (amount: number, clientX?: number) => {
         const previous = zoomRef.current;
         const next = Math.max(.5, Math.min(3, Math.round((previous + amount) * 1000) / 1000));
@@ -137,15 +168,16 @@ export function CommitTimeline({id, commits, head, selected, recent, locale, bus
     return <section id={id} className="twgit-timeline" aria-label={labels.timeline}>
         <div className="twgit-timeline-body">
         <div className="twgit-timeline-chart">
-        {(selected && showWorkingButton || loading) && <header>
+        {(selected && showWorkingButton || loading) && <header data-floating={!(selected && showWorkingButton) || undefined}>
             {selected && showWorkingButton && <button type="button" disabled={busy} onClick={onWorkingChanges}>{labels.changes}</button>}
             {loading && <span>{labels.loading}</span>}
         </header>}
-        <div className="twgit-timeline-viewport" ref={setViewport}>
+        <div className="twgit-timeline-viewport" ref={setViewport} onScroll={readBeyond}>
             {!ordered.length && <p>{failed ? labels.failed : loading ? labels.loading : labels.empty}</p>}
             <div className="twgit-timeline-track" style={{width: position(Math.max(0, ordered.length - 1)) + 220 * zoom,
-                minHeight: 180 * textZoom, '--twgit-timeline-text-zoom': textZoom} as React.CSSProperties}>
-                <span className="twgit-timeline-axis" style={{bottom: 48 * textZoom}} aria-hidden="true"/>
+                minHeight: 132 * textZoom, '--twgit-timeline-text-zoom': textZoom, '--twgit-timeline-line': lineColor} as React.CSSProperties}>
+                {lastIndex >= 0 && <span className="twgit-timeline-axis" aria-hidden="true" style={{bottom: 48 * textZoom,
+                    left: hasMore ? 0 : position(0), width: position(lastIndex) - (hasMore ? 0 : position(0))}}/>}
                 {ordered.map((commit, index) => {
                     const date = new Date(commit.timestamp * 1000);
                     const known = Number.isFinite(date.getTime());
@@ -174,6 +206,10 @@ export function CommitTimeline({id, commits, head, selected, recent, locale, bus
                         </time>
                     </div>;
                 })}
+                <div className="twgit-timeline-axis-breaks" style={{bottom: 48 * textZoom}} aria-hidden="true">
+                    {beyond.left && <AxisBreak side="left"/>}
+                    {beyond.right && <AxisBreak side="right"/>}
+                </div>
             </div>
         </div>
         <footer>
