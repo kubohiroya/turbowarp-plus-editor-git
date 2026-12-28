@@ -306,6 +306,16 @@ An AI agent reads the original generation with the read-only MCP tools `merge_pl
 - `resolves` is optional. It can list the `conflicts[].id` of unresolved conflicts that concern the fixed files. Items whose save you approve in the editor are adopted in the playtest of that new generation. Other conflicts remain unconfirmed.
 - After importing, you can switch between the original generation and the new one with the same candidate and playtest them. They are stored in the candidate's journal.
 
+## Playtesting two generations side by side
+
+When at least two generations are saved, choose the other one in **Compare with** and press **Playtest side by side**. It can belong to another candidate. The two generations stand side by side, or one above the other in a narrow window.
+
+- The green flag, stop, keys, mouse, dragging and answers to questions reach both players, whichever one you use. The mouse arrives at the same place on the stage.
+- Each press of the green flag starts both at once with the same random numbers. They can still drift apart when they use random numbers in another order or run at another speed.
+- When one player stops before a conflict, the other one stops too. They go on once the conflicts of both are settled.
+- Only the left player makes sound. **Sound from** switches it. Extensions that play sound on their own may not follow it.
+- Edits tried here are not saved. To save them as a new generation, use **Playtest** on a single generation.
+
 ## Saving the playtest state to a shared folder
 
 Playtest a saved generation and press **Share this playtest state**. Choose the variables and lists you need, the recent log and your playtest notes, and specify a shared folder that does not overlap the original Git repository. Existing records are kept, and each save creates one `merge-playtest-<UUID>.json`. After the playtest ends, the agent on the shared side can still read this file.
