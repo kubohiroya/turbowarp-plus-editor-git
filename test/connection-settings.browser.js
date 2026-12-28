@@ -322,12 +322,24 @@ test('Desktop device authentication shows the code in its own dialog and closes 
         return text;
     }), 'ABCD-1234');
     await page.context().grantPermissions(['clipboard-read', 'clipboard-write'], {origin: new URL(page.url()).origin});
+    const label = copy.getByText('デバイスコードをコピー', {exact: true});
+    const check = copy.locator('svg');
+    await expect(label).toBeVisible();
+    await expect(check).toHaveCount(0);
+    const size = await copy.boundingBox();
     await copy.click();
     await expect(codeDialog.getByText('デバイスコードをコピーしました。', {exact: true})).toBeVisible();
+    // The check mark replaces the label without resizing the button.
+    await expect(check).toBeVisible();
+    await expect(label).toBeHidden();
+    const {width: copiedWidth, height: copiedHeight} = await copy.boundingBox();
+    assert.deepEqual([copiedWidth, copiedHeight], [size.width, size.height]);
     assert.equal(await page.evaluate(() => navigator.clipboard.readText()), 'ABCD-1234');
     await page.evaluate(() => {navigator.clipboard.writeText = () => Promise.reject(new Error('denied'));});
     await copy.click();
     await expect(codeDialog.getByText('コピーできませんでした。コードを選択してコピーしてください。', {exact: true})).toBeVisible();
+    await expect(check).toHaveCount(0);
+    await expect(label).toBeVisible();
     for (const width of [1280, 360]) {
         await page.setViewportSize({width, height: 720});
         const [frame, first, last, button] = await code.evaluate(node => {

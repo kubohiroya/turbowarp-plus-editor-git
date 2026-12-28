@@ -267,6 +267,9 @@
 @media (prefers-reduced-motion: reduce) { .twgit-auth-spinner { animation: none; } }
 .twgit-device-code-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 12px 16px; margin: 20px 0 8px; }
 .twgit-auth-content > .twgit-device-code-copy-status { min-height: 1.5em; text-align: center; }
+.twgit-device-code-copy { display: inline-grid; place-items: center; }
+.twgit-device-code-copy > * { grid-area: 1 / 1; }
+.twgit-device-code-copy[data-copied] > span { visibility: hidden; }
 .twgit-device-code { margin: 0; text-align: center; white-space: nowrap;
     font: 600 clamp(13px, 4.2vw, 20px)/1.8 ui-monospace, monospace; user-select: text; }
 .twgit-device-code > span { margin: 0 .1em; }
