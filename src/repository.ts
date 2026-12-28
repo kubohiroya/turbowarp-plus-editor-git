@@ -17,6 +17,7 @@ import type {GetRemoteSession, RemoteOperation} from './remote-operations.js';
 import {assetLimit, assetsDirectoryParts, folderSettingsLimit, isAssetName} from './project-asset-paths.js';
 import type {ProjectAssetLoader, ProjectVersion} from './project-assets.js';
 import type {FileVersion} from './change-marks.js';
+import {projectDirectories, projectSourceFiles} from './version-files.js';
 import {planProjectRestore, projectScope, projectVersionFile} from './project-version.js';
 import {createMergePlan, mergeRepositoryFilePrefix, type MergePlan, type MergePlanBranch, type MergePlanFiles} from './merge-plan.js';
 import {prepareMergeCommit, type ValidateMergeProject} from './merge-plan-commit.js';
@@ -510,14 +511,13 @@ export async function openRepository(root: FileSystemDirectoryHandle) {
         if (head.head !== expected.head || head.branch !== expected.branch) return null;
 
         const prefix = scope ? scope + '/' : '';
-        const inputs = ['project.source.json', 'sb3-source.json', 'embedded-extensions.json', 'block-palette.json'];
-        const directories = ['assets', 'extensions'];
+        const inputs = [...projectSourceFiles, 'block-palette.json'];
         const tracked = await entries(head.head, scope, path => path.startsWith(prefix) &&
-            (inputs.includes(path.slice(prefix.length)) || directories.some(dir => path.startsWith(prefix + dir + '/'))));
+            (inputs.includes(path.slice(prefix.length)) || projectDirectories.some(dir => path.startsWith(prefix + dir + '/'))));
         const names = new Set(await fs.promises.readdir('/' + scope));
         const paths = inputs.filter(name => names.has(name));
         if (!paths.includes('project.source.json')) return null;
-        for (const dir of directories.filter(name => names.has(name))) {
+        for (const dir of projectDirectories.filter(name => names.has(name))) {
             const fileNames = await fs.promises.readdir('/' + prefix + dir);
             paths.push(...fileNames.map(name => dir + '/' + name));
         }
