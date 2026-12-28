@@ -192,7 +192,7 @@ test('deletes a merged branch, loose or packed, and leaves everything else as it
     git('config', 'branch.done.remote', 'origin');
     git('update-ref', 'refs/remotes/origin/done', 'main');
     git('update-ref', 'refs/pull/origin/7/head', 'feature');
-    git('tag', '-a', 'v1', '-m', 'v1', '--no-sign');
+    git('-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', '-c', 'user.useConfigOnly=true', 'tag', '-a', 'v1', '-m', 'v1');
     git('pack-refs', '--all');
     // One branch is only in packed-refs; the other also has a newer loose ref over an older packed value.
     git('update-ref', 'refs/heads/done', 'feature');
