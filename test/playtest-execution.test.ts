@@ -112,6 +112,27 @@ test('stopping holds every script before the command and its inputs run, and res
     assert.equal(play.total(), 1112);
 });
 
+test('a script that already ran in the step that stopped is not taken for one still waiting', async () => {
+    const wait = (next: string, parent: string): Block => ({opcode: 'control_wait', next, parent, inputs: {DURATION: number(0)}});
+    const play = await playtest({
+        other: hat('otherWait'), otherWait: wait('forever', 'other'),
+        forever: {opcode: 'control_forever', parent: 'otherWait', inputs: {SUBSTACK: [2, 'again']}}, again: add(null, 'forever'),
+        flag: hat('wait'), wait: wait('last', 'flag'), last: add(null, 'wait')}, 'last');
+    // Waits for the next step, as a broadcast that waits for a waiting script does.
+    play.runtime._primitives.control_wait = (_: unknown, util: {stackFrame: {waited?: boolean}; yieldTick(): void}) => {
+        if (util.stackFrame.waited) return;
+        util.stackFrame.waited = true;
+        util.yieldTick();
+    };
+    play.vm.greenFlag();
+    play.step();
+    assert.deepEqual(play.statuses(), [3, 3]);
+    play.step();
+    assert.equal(play.log.at(-1), 'stop last');
+    assert.equal(play.log.includes('again done'), true);
+    assert.deepEqual(play.statuses(), [0, 0]);
+});
+
 test('scripts of the observed VM stay interpreted while the compiler setting is kept', async () => {
     const play = await playtest({flag: hat('first'), first: add(null, 'flag')});
     assert.equal(play.runtime.compilerOptions.enabled, true);

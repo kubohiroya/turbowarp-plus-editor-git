@@ -17,6 +17,8 @@ export interface PlaytestThread {
     target: unknown;
     updateMonitor?: boolean;
     isCompiled?: boolean;
+    blockGlowInFrame?: unknown;
+    warpTimer?: {timeElapsed(): number} | null;
     peekStack(): string | null;
     peekStackFrame?(): {waitingReporter?: boolean} | null | undefined;
     goToNextBlock?(): void;
@@ -32,24 +34,28 @@ export interface PlaytestRuntime<T extends PlaytestThread> {
     _restartThread?(...args: unknown[]): unknown;
 }
 
-// scratch-vm's thread statuses.
-const RUNNING = 0;
-const YIELD = 2;
+// scratch-vm's status of a thread that waits for the next step.
 const YIELD_TICK = 3;
 
-/** Where the sequencer is in the loop that runs a thread's commands. */
-type Position =
-    | 'outside'
-    /** The first look at the thread, before the loop. */
-    | 'entering'
-    /** The next look picks the command to run. */
-    | 'choosing'
-    /** A command is running. */
-    | 'running'
-    /** A command has finished; the next look decides where to go from it. */
-    | 'finished'
-    /** Leaving finished branches until there is a command to run. */
-    | 'advancing';
+// Where the sequencer is in the loop that runs a thread's commands.
+/** The first look at the thread, before the loop. */
+const ENTERING = 0;
+/** The next look picks the command to run. */
+const CHOOSING = 1;
+/** A command is running, or has just run. */
+const EXECUTING = 2;
+/** Leaving finished branches until there is a command to run. */
+const ADVANCING = 3;
+/** Looks that do not belong to the loop. */
+const IGNORED = 4;
+
+interface Stepping<T> {
+    thread: T;
+    at: number;
+    watched: boolean;
+    command: string;
+    depth: number;
+}
 
 export function observePlaytestExecution<T extends PlaytestThread>(runtime: PlaytestRuntime<T>,
     observer: PlaytestExecutionObserver<T>) {
@@ -57,10 +63,12 @@ export function observePlaytestExecution<T extends PlaytestThread>(runtime: Play
     if (!sequencer?.stepThread || !runtime._step || !runtime.startHats || !runtime._pushThread || !runtime._restartThread) {
         throw new Error('Playtest execution cannot be observed');
     }
-    const entries = new WeakMap<T, () => void>();
+    // The thread being stepped. A block can step another thread before its own command returns.
+    let stepping: Stepping<T> | undefined;
     // Threads that must not run in this step, with the status to give back when it ends.
     const held = new Map<T, number | undefined>();
-    // The sequencer clears a single-tick yield before it steps the thread, so remember who had one.
+    // The sequencer clears a single-tick yield before it steps the thread, so remember who had one
+    // and has not run since.
     let yielded = new Set<T>();
     let stoppedAt: T | undefined;
 
@@ -75,76 +83,74 @@ export function observePlaytestExecution<T extends PlaytestThread>(runtime: Play
         held.clear();
     };
 
-    /** The sequencer looks at the top of the stack at known points of its loop. Follow them on this thread. */
-    const watch = (thread: T) => {
-        const peek = thread.peekStack;
-        const goToNextBlock = thread.goToNextBlock;
-        const observed = () => !thread.updateMonitor && Boolean(thread.target);
-        let position: Position = 'outside';
-        let command = '';
-        let depth = 0;
-        let glow: unknown = (thread as {blockGlowInFrame?: unknown}).blockGlowInFrame;
+    // The sequencer looks at the top of the stack at known points of its loop. These stand in for the thread's own
+    // methods and follow it. The threads keep their shape, so scripts stay about as fast as without an observer.
+    let methods: Pick<T, 'peekStack' | 'goToNextBlock'> | undefined;
+    const timed = new WeakSet<object>();
 
-        const choose = (block: string | null) => {
-            if (!block) {
-                position = 'outside';
-                return block;
-            }
-            if (observed() && !observer.before(thread, block)) {
-                position = 'outside';
-                stoppedAt = thread;
-                // An empty top ends the loop before the command or any of its inputs run.
-                return null;
-            }
-            command = block;
-            depth = thread.stack.length;
-            position = 'running';
-            return block;
-        };
-        const advance = (block: string | null) => {
-            position = block ? 'choosing' : 'advancing';
-            return block;
-        };
-        thread.peekStack = () => {
-            const block = peek.call(thread);
-            switch (position) {
-            case 'entering':
-                position = 'choosing';
-                return block;
-            case 'choosing':
-                return choose(block);
-            case 'finished':
-                if (observed() && !thread.peekStackFrame?.()?.waitingReporter) observer.after(thread, command);
-                // At the same depth, this look only asks whether the command moved the thread.
-                if (thread.stack.length !== depth) return advance(block);
-                position = 'advancing';
-                return block;
-            case 'advancing':
-                return advance(block);
-            default:
-                return block;
-            }
-        };
-        thread.goToNextBlock = () => {
-            const resume = position;
-            position = 'outside';
-            goToNextBlock?.call(thread);
-            position = resume;
-        };
-        // The sequencer records the command it has just run here.
-        Object.defineProperty(thread, 'blockGlowInFrame', {
-            configurable: true,
-            enumerable: true,
-            get: () => glow,
-            set: (value: unknown) => {
-                glow = value;
-                if (position !== 'running') return;
-                // A yielded thread either leaves the loop or, inside a warp, runs the same command again.
-                position = thread.status === RUNNING ? 'finished' : thread.status === YIELD ? 'choosing' : 'outside';
-            }
-        });
-        return () => {position = 'entering';};
+    const choose = (state: Stepping<T>, thread: T, block: string | null) => {
+        if (!block) return block;
+        if (state.watched && !observer.before(thread, block)) {
+            stoppedAt = thread;
+            // An empty top ends the loop before the command or any of its inputs run.
+            return null;
+        }
+        state.command = block;
+        state.depth = thread.stack.length;
+        state.at = EXECUTING;
+        // The sequencer writes the command here as soon as it has run it, so an empty value means it is still running.
+        thread.blockGlowInFrame = null;
+        return block;
     };
+
+    /** In a warp, a yielded command runs again at once. Only then is the time checked before the next look. */
+    const followWarp = (thread: T) => {
+        const timer = thread.warpTimer;
+        if (!timer || timed.has(timer)) return;
+        timed.add(timer);
+        const timeElapsed = timer.timeElapsed;
+        timer.timeElapsed = () => {
+            if (stepping?.thread === thread && stepping.at === EXECUTING && thread.blockGlowInFrame !== null) {
+                stepping.at = CHOOSING;
+            }
+            return timeElapsed.call(timer);
+        };
+    };
+
+    function peekStack(this: T) {
+        const block = methods!.peekStack.call(this);
+        const state = stepping;
+        if (state?.thread !== this) return block;
+        switch (state.at) {
+        case ENTERING:
+            state.at = CHOOSING;
+            return block;
+        case CHOOSING:
+            return choose(state, this, block);
+        case EXECUTING:
+            if (this.blockGlowInFrame === null) {
+                followWarp(this);
+                return block;
+            }
+            if (state.watched && this.target && !this.peekStackFrame?.()?.waitingReporter) observer.after(this, state.command);
+            // At the same depth, this look only asks whether the command moved the thread.
+            state.at = this.stack.length === state.depth || !block ? ADVANCING : CHOOSING;
+            return block;
+        case ADVANCING:
+            if (block) state.at = CHOOSING;
+            return block;
+        default:
+            return block;
+        }
+    }
+
+    function goToNextBlock(this: T) {
+        const state = stepping?.thread === this ? stepping : undefined;
+        const at = state?.at;
+        if (state) state.at = IGNORED;
+        methods!.goToNextBlock?.call(this);
+        if (state) state.at = at!;
+    }
 
     const stepThread = sequencer.stepThread;
     sequencer.stepThread = thread => {
@@ -155,11 +161,20 @@ export function observePlaytestExecution<T extends PlaytestThread>(runtime: Play
             stoppedAt = undefined;
             release();
         }
+        yielded.delete(thread);
         if (thread.isCompiled) return stepThread.call(sequencer, thread);
-        let enter = entries.get(thread);
-        if (!enter) entries.set(thread, enter = watch(thread));
-        enter();
-        stepThread.call(sequencer, thread);
+        if (thread.peekStack !== peekStack) {
+            methods ??= {peekStack: thread.peekStack, goToNextBlock: thread.goToNextBlock};
+            thread.peekStack = peekStack;
+            thread.goToNextBlock = goToNextBlock;
+        }
+        const outer = stepping;
+        stepping = {thread, at: ENTERING, watched: !thread.updateMonitor && Boolean(thread.target), command: '', depth: 0};
+        try {
+            stepThread.call(sequencer, thread);
+        } finally {
+            stepping = outer;
+        }
         if (observer.paused) hold(thread);
     };
 
