@@ -23,7 +23,7 @@ The panel first shows only what a step needs, with one filled button for its mai
 | Comparison | **Changed values and view options**, **Colors and totals**, **Files and Git groups** |
 | Commit log | **ID and parents** |
 | Creating and merging a pull request | **About the source branch**, **Branches and commits** |
-| Merge plan | **Generations, tests and other options** (choosing a generation, duplicating, editing blocks, tests, importing a fix), **Share with other tools** |
+| Merge plan | **Generations, tests and other options** (choosing a generation, playing two side by side, duplicating, editing blocks, tests, importing a fix), **Share with other tools** |
 | Releases | npm and GitHub Pages |
 
 Unconfirmed conflicts, active sharing and an ongoing correction are shown unfolded. In the list on the left an unstaged change has only the mark “○”; **List by file** and the mark's tooltip have the words.
@@ -32,7 +32,15 @@ Unconfirmed conflicts, active sharing and an ongoing correction are shown unfold
 
 In **Commit**, use the checkbox at the left of each changed item. Selected items show **Include in commit** and update the selected file count. Enter a message and press **Run commit** to record only the selected files.
 
-Selection is by file: code and settings stored in the same `project.source.json` stay synchronized. An item spanning several files shows a mixed state when only some are selected. Selecting checkboxes does not itself change the Git index.
+Each changed item of the project is selected on its own, although the code, costumes, sounds and variables of every sprite are stored in one `project.source.json`. As with `git add -p`, the commit then records a project file built from the last commit and the selected items, together with the assets they use and the matching asset list in `sb3-source.json`. The files in the project folder and the open project are not changed, and the other changes stay uncommitted. Selecting every item, or `project.source.json` in the list by file, records the files as they are. Selecting checkboxes does not itself change the Git index.
+
+- Definitions of variables, lists and messages that the selected code uses are recorded with it, also the ones for all sprites. An existing variable keeps the value of the last commit, and a new one is recorded as 0 or an empty list.
+- **Contents of variables** and **State** (position, direction, size, visibility, the costume shown and so on) are items of their own, because running the project changes them too. Select them only when they are part of the work.
+- A sprite is added or removed as a whole. Code that needs a new extension brings the extension's settings and files.
+- A selection that leaves out something it needs, or that would not open as a project (when the host offers `validateProjectVersion`), is refused with the reason. A first commit records the whole project.
+- `repository.selectProjectElements(snapshot, folder, list, keys, others, validate)` returns the files of such a commit for `localOperation`. A file with `content` is recorded with those bytes in place of the working tree's version.
+
+For a changed sound, **Play** under **Before** and **After** plays each version, one at a time. Nothing is read before that. WAV files with IMA ADPCM, which browsers do not play, are converted for playback.
 
 Local Git adds a panel to the TurboWarp Plus Editor. Select the repository root once; its root is the sb3-toolchain v1 project folder. Project editing and saving are supplied by the Editor's project-folder integration.
 
@@ -58,7 +66,7 @@ With `localWrite`, **Correct the last commit (Amend)** in the commit form replac
 
 With `localWrite`, **Discard Changes…** in the commit view puts saved files back as in the last commit, one at a time or all the selected ones, together with what is staged for them. It asks first, and asks again before deleting files that are not in the last commit; discarded changes cannot be brought back. Files that belong to the project keep their changes, with the reason shown: the project data (`project.source.json`, `sb3-source.json`, `embedded-extensions.json`, `block-palette.json`), the assets and extensions that the saved or the committed project uses, and actor state documents that were added or deleted out of step with the project data. While the project data cannot be read, all of `assets/` and `extensions/` is kept. Project files that another tool deleted can be brought back, and the text of an actor state document can go back. It is refused while the project runs or has unsaved edits, for executable files and links, and when a file, the stage or HEAD changed after the question. `Repository.planDiscard(paths)` tells what would happen, and the `discard` operation applies it. The rule itself is `readProjectFiles` in `@kubohiroya/turbowarp-plus-editor-git/project-files`, without dependencies, for other packages that protect the same files.
 
-While a project folder is open, on supporting hosts a commit's **Open this version** lets you check the project as it was at that point, with its images, sounds and bundled extensions, in a separate player. On hosts that enable **Restore this version…**, you can review the project files that will be added, changed or deleted, and create a restore commit on the current branch. Save and commit your edits, and resolve any staged changes and conflicts with the restore target, before running it. It covers the sb3-toolchain v1 project data and settings tracked by Git, plus `assets/` and `extensions/`. After restoring, open the result with **Reload Project**.
+While a project folder is open, on supporting hosts a commit's **Open this version** lets you check the project as it was at that point, with its images, sounds and bundled extensions, in a separate player. On hosts that enable **Restore this version…**, you can review the project files that will be added, changed or deleted, and create a restore commit on the current branch. Save and commit your edits, and resolve any staged changes and conflicts with the restore target, before running it. It covers the sb3-toolchain v1 project data and settings tracked by Git, plus `assets/`, `extensions/` and the actor state documents in `actor-states/`. A restore stops while `actor-states/` holds a document that Git does not record: the folder reads every document in it, so it would mix into the restored version or keep the folder from opening. After restoring, open the result with **Reload Project**.
 
 Before writing the restored files and before finalizing the commit, the branch, HEAD, the staged changes and the target project's files are checked again. If an external tool changes the branch or the project during the restore, the commit is not finalized and the restore diff already applied is rolled back. Changes made by external tools are never overwritten. To switch the feature off, set the host's `restoreProjectVersions` to `false`; in the Editor, start with `twPlusGitRestoreVersion=0`. Restore commits that were already created stay in the history.
 
@@ -311,9 +319,19 @@ An AI agent reads the original generation with the read-only MCP tools `merge_pl
 ```
 
 - `files` contains only the changed files. `data` is the whole file: `utf8` for text and standard `base64` for binary. Specify a deletion as `{"path":"assets/old-file-name.svg","delete":true}`.
-- The allowed paths are `project.source.json`, `sb3-source.json`, `embedded-extensions.json`, `block-palette.json`, `.tw-plus/workspace.json`, and everything under `assets/` and `extensions/`. The JSON is limited to 32 MiB and one change to 256 paths.
+- The allowed paths are `project.source.json`, `sb3-source.json`, `embedded-extensions.json`, `block-palette.json`, `.tw-plus/workspace.json`, and everything under `assets/`, `extensions/` and `actor-states/`. The JSON is limited to 32 MiB and one change to 256 paths.
 - `resolves` is optional. It can list the `conflicts[].id` of unresolved conflicts that concern the fixed files. Items whose save you approve in the editor are adopted in the playtest of that new generation. Other conflicts remain unconfirmed.
 - After importing, you can switch between the original generation and the new one with the same candidate and playtest them. They are stored in the candidate's journal.
+
+## Playtesting two generations side by side
+
+When at least two generations are saved, choose the other one in **Compare with** and press **Playtest side by side**. It can belong to another candidate. The two generations stand side by side, or one above the other in a narrow window.
+
+- The green flag, stop, keys, mouse, dragging and answers to questions reach both players, whichever one you use. The mouse arrives at the same place on the stage.
+- Each press of the green flag starts both at once with the same random numbers. They can still drift apart when they use random numbers in another order or run at another speed.
+- When one player stops before a conflict, the other one stops too. They go on once the conflicts of both are settled.
+- Only the left player makes sound. **Sound from** switches it. Extensions that play sound on their own may not follow it.
+- Edits tried here are not saved. To save them as a new generation, use **Playtest** on a single generation.
 
 ## Saving the playtest state to a shared folder
 

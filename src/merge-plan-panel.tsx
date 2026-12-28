@@ -14,6 +14,7 @@ import {mergePlaytestRequest, saveMergePlaytest} from './merge-playtest.js';
 import {createPlaytestRecordPort, playtestRecordPicker} from './merge-playtest-record.js';
 import {createMergePlanPlaytest, createMergePlanReader, type MergePlanSharePort} from './merge-plan-sharing.js';
 import type {PlaytestObserver} from './merge-playtest-observation.js';
+import {openPlaytestPair, type PlaytestPairSide} from './playtest-pair-dialog.js';
 import {MergePlanTestView} from './merge-plan-test-view.js';
 import {mergePlanTestResult, type MergePlanTestResult, type RunMergePlanTests} from './merge-plan-tests.js';
 import type {MergeSide} from './project-source-merge.js';
@@ -23,7 +24,8 @@ import {More} from './more.js';
 const words = {
     en: {
         title: 'Merge plans', target: 'Merge into', from: 'Bring in from', choose: 'Choose a branch',
-        create: 'Create candidate', candidateOptions: 'Generations, tests and other options', sharingOptions: 'Share with other tools', duplicate: 'Duplicate', play: 'Playtest', candidate: 'Candidate',
+        create: 'Create candidate', candidateOptions: 'Generations, tests and other options', sharingOptions: 'Share with other tools', duplicate: 'Duplicate', play: 'Playtest',
+        playWith: 'Compare with', playPair: 'Playtest side by side', candidate: 'Candidate',
         copiedFrom: 'Copied from', unconfirmed: 'Unconfirmed changes', problems: 'Project issues',
         loading: 'Reading branches…', empty: 'No other local or fetched branches.',
         help: 'Choose a side to save a new generation, or playtest a saved generation in a separate player.',
@@ -50,7 +52,8 @@ const words = {
     },
     ja: {
         title: 'マージプラン', target: '取り込み先', from: '取り込み元', choose: 'ブランチを選ぶ',
-        create: '候補を作成', candidateOptions: '世代・テスト・そのほかの操作', sharingOptions: 'ほかのツールとの共有', duplicate: '複製', play: '試遊', candidate: '候補',
+        create: '候補を作成', candidateOptions: '世代・テスト・そのほかの操作', sharingOptions: 'ほかのツールとの共有', duplicate: '複製', play: '試遊',
+        playWith: '比べる世代', playPair: '並べて試遊', candidate: '候補',
         copiedFrom: '複製元', unconfirmed: '未確認の変更', problems: '作品データの問題',
         loading: 'ブランチを読み込み中…', empty: 'ほかのローカルブランチや取得済みブランチがありません。',
         help: '競合箇所の採用元を選んで新しい世代を保存し、保存した世代を別のプレーヤーで試せます。',
@@ -232,6 +235,8 @@ export function MergePlanPanel({document, locale, context, journal, persistent, 
         else groups.set(plan.planId, [plan]);
     }
     const names = new Map([...groups.keys()].map((id, index) => [id, name(index)]));
+    const others = [...groups].flatMap(([id, generations]) => generations.map((plan, index) =>
+        ({plan, title: `${names.get(id)} · ${text.generation} ${index + 1}`})));
     const close = () => {
         setOpen(false);
         setPlaytestImport(undefined);
@@ -305,6 +310,26 @@ export function MergePlanPanel({document, locale, context, journal, persistent, 
                         }
                         return play(plan, files, title, request, session?.observe);
                     })}
+                    others={others}
+                    playPair={(left, right) => void act(async () => {
+                        const sides: PlaytestPairSide[] = [];
+                        for (const {plan, title} of [left, right]) {
+                            const files = await journal.files(plan);
+                            const seed = await journal.seed(plan);
+                            const request: ProjectVersionPlaytest = mergePlaytestRequest(plan, files, seed);
+                            if (renderComparison) request.compare = point => {
+                                if (point.conflictId && activeContext.current === context) {
+                                    openMergeConflictComparison(document, locale, plan, seed, point.conflictId, renderComparison, point);
+                                }
+                            };
+                            request.collect = (archive, page) => sides.push({title, archive, page, playtest: request});
+                            await play(plan, files, title, request);
+                        }
+                        // The host may have refused a side, or the panel may show another repository by now.
+                        if (sides.length === 2 && activeContext.current === context) {
+                            openPlaytestPair(document, locale, [sides[0], sides[1]]);
+                        }
+                    })}
                     edit={edit && ((plan, title) => act(async () => {
                         const files = await journal.files(plan);
                         return edit(plan, files, title, async changes => {
@@ -349,7 +374,9 @@ export function MergePlanPanel({document, locale, context, journal, persistent, 
     </>;
 }
 
-function Candidate({text, name, generations, busy, copiedFrom, duplicate, play, revise, edit, prepareImport, saveImport, finalize,
+interface TitledPlan {plan: MergePlan; title: string}
+
+function Candidate({text, name, generations, busy, copiedFrom, duplicate, play, playPair, others, revise, edit, prepareImport, saveImport, finalize,
     renderTests, compare, compareLabel}: {
     text: typeof words.en;
     name: string;
@@ -358,6 +385,9 @@ function Candidate({text, name, generations, busy, copiedFrom, duplicate, play, 
     copiedFrom?: string;
     duplicate(plan: MergePlan): void;
     play(plan: MergePlan, title: string): void;
+    /** Every saved generation, in the order the panel lists them. */
+    others: readonly TitledPlan[];
+    playPair(left: TitledPlan, right: TitledPlan): void;
     edit?(plan: MergePlan, title: string): Promise<string | undefined>;
     revise(plan: MergePlan, choices: MergePlanChoices): Promise<string | undefined>;
     prepareImport?(plan: MergePlan, file: File): Promise<MergePlanImport | undefined>;
@@ -368,10 +398,15 @@ function Candidate({text, name, generations, busy, copiedFrom, duplicate, play, 
     compare?(plan: MergePlan, id: string): void;
 }) {
     const [selected, setSelected] = useState('');
+    const [other, setOther] = useState('');
     const plan = generations.find(item => item.id === selected) ?? generations[generations.length - 1];
     const generation = (index: number) => `${text.generation} ${index + 1}`;
     const unconfirmed = plan.conflicts.filter(conflict => !mergePlanConflictResolved(plan, conflict.id)).length;
     const title = `${name} · ${generation(generations.indexOf(plan))}`;
+    const choices = others.filter(item => item.plan.id !== plan.id);
+    // The generation it was made from is the likely one to compare with.
+    const partner = choices.find(item => item.plan.id === other) ??
+        choices.find(item => item.plan === generations[generations.indexOf(plan) - 1]) ?? choices[0];
     return <section aria-label={name} className="twgit-merge-candidate">
         <h3>{name}{generations.length > 1 && <small> · {generation(generations.indexOf(plan))}</small>}</h3>
         <p><code>{plan.inputs.incoming.name} @{plan.inputs.incoming.oid.slice(0, 8)}</code> →{' '}
@@ -405,6 +440,14 @@ function Candidate({text, name, generations, busy, copiedFrom, duplicate, play, 
                 if (id) setSelected(id);
             }}>{text.editCode}</button>}
         </div>
+        {partner && <div className="twgit-merge-plan-actions">
+            <label>{text.playWith}{' '}
+                <select value={partner.plan.id} disabled={busy} onChange={event => setOther(event.currentTarget.value)}>
+                    {choices.map(item => <option key={item.plan.id} value={item.plan.id}>{item.title}</option>)}
+                </select>
+            </label>
+            <button type="button" disabled={busy} onClick={() => playPair({plan, title}, partner)}>{text.playPair}</button>
+        </div>}
         {renderTests?.(plan)}
         {prepareImport && <CandidateImport key={plan.id} text={text} plan={plan} busy={busy}
             prepare={file => prepareImport(plan, file)}

@@ -3,6 +3,7 @@ import {observePlaytest, PLAYTEST_COMPARE, PLAYTEST_EDIT_ADOPTED, resumeScriptEd
 import {openProjectVersionEditor} from './project-version-editor.js';
 import type {ProjectVersionZip} from './project-version-preview.js';
 import {observePlaytestExecution, type PlaytestRuntime} from './playtest-execution.js';
+import {connectPlaytestPair, PLAYTEST_EDITING, type PairVM} from './playtest-pair.js';
 import {readPlaytestObservation, type ObservationTarget, type PlaytestReadRequest} from './merge-playtest-observation.js';
 
 type Blocks = {_blocks: Record<string, unknown>; resetCache(): void};
@@ -34,7 +35,7 @@ export function connectMergePlaytest(view: Window, vm: PlaytestVM, request: Merg
     }) {
     let modified = false;
     if (trackEdits) vm.on?.('PROJECT_CHANGED', () => {modified = true;});
-    if (!request.conflicts.length) return (query: PlaytestReadRequest) => readPlaytestObservation(vm, query, undefined, modified);
+    if (!request.conflicts.length && !request.pair) return (query: PlaytestReadRequest) => readPlaytestObservation(vm, query, undefined, modified);
     const {document} = view;
     const params = new URLSearchParams(view.location.search);
     const locale = params.get('lang') ?? 'en';
@@ -44,23 +45,56 @@ export function connectMergePlaytest(view: Window, vm: PlaytestVM, request: Merg
     toolbar.hidden = true;
     const state = document.createElement('span');
     state.role = 'status';
-    state.textContent = ja ? '試遊全体を一時停止中' : 'The whole playtest is paused';
     const edit = document.createElement('button');
     edit.type = 'button';
     edit.textContent = ja ? 'スクリプトを編集' : 'Edit script';
     toolbar.append(state, edit);
     document.body.append(toolbar);
+    let paused = false;
+    let loading = Boolean(request.pair);
+    /** Shows whether the playtest is paused, and by what. */
+    const update = () => {
+        if (paused !== observer.paused) {
+            paused = observer.paused;
+            const clock = vm.runtime.ioDevices?.clock;
+            if (paused) clock?.pause();
+            else {
+                vm.runtime.updateCurrentMSecs?.();
+                clock?.resume();
+            }
+        }
+        player.inert = paused || loading;
+        toolbar.hidden = !player.inert;
+        edit.hidden = !observer.stopped;
+        if (observer.stopped) state.textContent = ja ? '試遊全体を一時停止中' : 'The whole playtest is paused';
+        else if (paused) state.textContent = ja ? 'もう一方の画面に合わせて一時停止中' : 'Paused with the other player';
+        else if (loading) state.textContent = ja ? 'もう一方の画面を待っています…' : 'Waiting for the other player…';
+    };
     const observer = observePlaytest(request.conflicts, () => {
-        vm.runtime.ioDevices?.clock.pause();
-        player.inert = true;
-        toolbar.hidden = false;
+        pair?.paused(true);
+        update();
         queueMicrotask(() => edit.focus());
     });
     observePlaytestExecution<Thread>(vm.runtime, observer);
+    const pair = request.pair && connectPlaytestPair(view as Window & typeof globalThis, vm as unknown as PairVM, request.pair, {
+        onReady() {
+            loading = false;
+            update();
+        },
+        onPeerPaused(on) {
+            observer.hold(on);
+            update();
+        }
+    });
+    if (pair) update();
+    const editing = (on: boolean) => {
+        if (pair) view.parent.postMessage({kind: PLAYTEST_EDITING, on}, view.location.origin);
+    };
     edit.onclick = async () => {
         const stop = observer.stopped;
         if (!stop) return;
         edit.disabled = true;
+        editing(true);
         try {
             // Keep block IDs stable across the two VM instances for selection and continuation.
             const zip = new Zip();
@@ -104,16 +138,15 @@ export function connectMergePlaytest(view: Window, vm: PlaytestVM, request: Merg
                 return stop.id;
             });
             if (adopted) {
-                vm.runtime.updateCurrentMSecs?.();
-                vm.runtime.ioDevices?.clock.resume();
                 observer.resume();
-                player.inert = false;
-                toolbar.hidden = true;
+                pair?.paused(false);
+                update();
             }
         } catch {
             state.textContent = ja ? '試遊全体を一時停止中。編集タブを開けませんでした。' :
                 'The whole playtest is paused. The editor could not be opened.';
         } finally {
+            editing(false);
             edit.disabled = false;
         }
     };

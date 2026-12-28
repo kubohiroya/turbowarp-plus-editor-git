@@ -3,6 +3,7 @@ import {mergeJson} from './merge-json.js';
 import {mergePlanConflictResolved, saveMergePlanProject, type MergePlan, type MergePlanFiles, type MergePlanSeed} from './merge-plan.js';
 import {checkProject, parseSourceProject, type SourceProject, type SourceTarget} from './project-source-merge.js';
 import {equal, isRecord} from './project-source-patch.js';
+import type {PlaytestPairRequest} from './playtest-pair.js';
 
 export interface PlaytestConflict {
     id: string;
@@ -19,6 +20,8 @@ export interface MergePlaytestRequest {
     blocking: string[];
     canCompare?: boolean;
     canSaveGeneration?: boolean;
+    /** Set when two players run side by side. */
+    pair?: PlaytestPairRequest;
 }
 
 export interface PlaytestStop extends PlaytestConflict {
@@ -115,8 +118,11 @@ export function observePlaytest(conflicts: readonly PlaytestConflict[], onStop: 
     const adopted = new Set<string>();
     let stopped: PlaytestStop | undefined;
     let stoppedThread: ExecutionThread | undefined;
+    let held = false;
     return {
-        get paused() {return stopped !== undefined;},
+        get paused() {return stopped !== undefined || held;},
+        /** Pauses without a conflict of its own, while something else has to wait. */
+        hold(on: boolean) {held = on;},
         get stopped() {return stopped;},
         get stoppedThread() {return stoppedThread;},
         before(thread: ExecutionThread, block: string) {

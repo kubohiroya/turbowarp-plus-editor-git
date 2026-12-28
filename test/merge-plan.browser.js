@@ -107,7 +107,7 @@ async function start(t, fixture, testDigest, {allowWrites = false} = {}) {
         await expect(candidate(1)).toBeVisible();
     }
     async function startPlaytest(number, generation) {
-        await candidate(number).getByRole('button', {name: 'Playtest'}).click();
+        await candidate(number).getByRole('button', {name: 'Playtest', exact: true}).click();
         const player = page.getByRole('dialog', {name: `Playtest · Candidate ${number} · Generation ${generation}`});
         await expect(player).toBeVisible();
         const frame = await (await player.locator('iframe').elementHandle()).contentFrame();
@@ -741,5 +741,129 @@ test('creates a candidate, duplicates it, plays a generation and commits that ge
     const merged = JSON.parse(fixture.git('show', commit + ':project.source.json'));
     const walker = merged.targets.find(target => target.name === 'Walker');
     assert.deepEqual(walker.blocks.move.inputs.STEPS, [1, [4, '25']], 'the incoming side chosen in generation 2');
+    assert.deepEqual(errors, []);
+});
+
+test('plays two generations side by side with the same input, random numbers and pauses', options, async t => {
+    const fixture = await mergePlanFixture(t, '', true);
+    await fixture.put(35, 30);
+    fixture.commit('Change the same inputs on main');
+    const before = await fixture.snapshot();
+    const {page, candidate, createCandidate, errors} = await start(t, fixture);
+    await createCandidate();
+    // The new generation takes the incoming steps, so only the first one still has conflicts to stop at.
+    await candidate(1).getByText(/Choose versions for conflicting changes/).click();
+    for (const choice of await candidate(1).getByLabel(/project.source.json.*Walker/).all()) await choice.selectOption('incoming');
+    await candidate(1).getByRole('button', {name: 'Save as new generation'}).click();
+    await expect(candidate(1).getByRole('option', {name: 'Generation 2', exact: true})).toBeAttached();
+    await expect(candidate(1).getByLabel(/^Compare with/).locator('option:checked')).toHaveText('Candidate 1 · Generation 1');
+    await candidate(1).getByRole('button', {name: 'Playtest side by side'}).click();
+    const dialog = page.getByRole('dialog', {name: 'Playtest side by side'});
+    await expect(dialog.locator('figcaption')).toHaveText(['Candidate 1 · Generation 2', 'Candidate 1 · Generation 1']);
+    const [left, right] = await Promise.all([0, 1].map(async index =>
+        (await dialog.locator('iframe').nth(index).elementHandle()).contentFrame()));
+    const walker = () => window.vm?.runtime.getSpriteTargetByName('Walker')?.x;
+    for (const frame of [left, right]) {
+        await frame.waitForFunction(() => window.vm?.runtime.getSpriteTargetByName('Walker'), null, {timeout: 45_000});
+        await expect(frame.locator('.twgit-playtest-toolbar')).toBeHidden({timeout: 30_000});
+    }
+    const boxes = await dialog.locator('iframe').evaluateAll(frames => frames.map(frame => frame.getBoundingClientRect().toJSON()));
+    assert.ok(boxes[0].right <= boxes[1].left && boxes[0].top === boxes[1].top, 'the players stand side by side');
+
+    // The flag reaches both. The right one stops at its conflict, and the left one waits with it.
+    await left.getByTitle('Go', {exact: true}).click();
+    await expect(right.getByText('The whole playtest is paused', {exact: true})).toBeVisible();
+    await expect(left.getByText('Paused with the other player', {exact: true})).toBeVisible();
+    assert.equal(await right.evaluate(walker), 5);
+    const numbers = await Promise.all([left, right].map(frame => frame.evaluate(() => [Math.random(), Math.random()])));
+    assert.deepEqual(numbers[0], numbers[1]);
+
+    await right.getByRole('button', {name: 'Edit script', exact: true}).click();
+    const editor = right.getByRole('dialog', {name: 'Edit script', exact: true});
+    const adopt = editor.getByRole('button', {name: 'Try edit and resume', exact: true});
+    await expect(adopt).toBeEnabled({timeout: 30_000});
+    await expect.poll(() => dialog.locator('iframe').nth(1).evaluate(frame => frame.getBoundingClientRect().width))
+        .toBe(await page.evaluate(() => innerWidth));
+    await adopt.click();
+    for (const frame of [left, right]) await expect(frame.locator('.twgit-playtest-toolbar')).toBeHidden();
+    await right.waitForFunction(() => window.vm.runtime.getSpriteTargetByName('Walker').x > 5);
+
+    // The mouse is at the same place on the stage, whichever player the pointer is over.
+    const canvas = await right.locator('canvas').first().boundingBox();
+    await page.mouse.move(canvas.x + canvas.width * .75, canvas.y + canvas.height * .25);
+    const mouse = () => {
+        const {_scratchX: x, _scratchY: y, _isDown: down} = window.vm.runtime.ioDevices.mouse;
+        return [Math.round(x), Math.round(y), down];
+    };
+    await expect.poll(() => left.evaluate(mouse)).toEqual([120, 90, false]);
+    await page.mouse.down();
+    await expect.poll(() => left.evaluate(mouse)).toEqual([120, 90, true]);
+    await page.mouse.up();
+    for (const frame of [left, right]) await expect.poll(() => frame.evaluate(mouse)).toEqual([120, 90, false]);
+
+    // Keys go to both, once: an operation that came back would press the key again.
+    for (const frame of [left, right]) await frame.evaluate(() => {
+        window.presses = 0;
+        window.vm.runtime.on('KEY_PRESSED', key => {if (key === 'A') window.presses++;});
+    });
+    await page.keyboard.press('a');
+    for (const frame of [left, right]) await frame.waitForFunction(() => window.presses === 1 && !window.vm.runtime.ioDevices.keyboard.getKeyIsDown('a'));
+
+    const volumes = () => Promise.all([left, right].map(frame => frame.evaluate(() => window.vm.runtime.audioEngine.inputNode.gain.value)));
+    assert.deepEqual(await volumes(), [1, 0]);
+    await dialog.getByLabel(/^Sound from/).selectOption({index: 1});
+    await expect.poll(volumes).toEqual([0, 1]);
+
+    await right.getByTitle('Stop', {exact: true}).click();
+    for (const frame of [left, right]) await frame.waitForFunction(() => window.vm.runtime.threads.length === 0);
+    assert.deepEqual(await Promise.all([left, right].map(frame => frame.evaluate(() => window.presses))), [1, 1]);
+    await page.setViewportSize({width: 760, height: 900});
+    await expect.poll(() => dialog.locator('iframe').evaluateAll(([a, b]) =>
+        a.getBoundingClientRect().bottom <= b.getBoundingClientRect().top)).toBe(true);
+    await dialog.getByRole('button', {name: 'Close', exact: true}).click();
+    await expect(dialog).toHaveCount(0);
+    await expect(candidate(1).getByRole('option', {name: 'Generation 3', exact: true})).toHaveCount(0);
+    assert.deepEqual(await fixture.snapshot(), before);
+    assert.deepEqual(errors, []);
+});
+
+test('two players that both stop at a conflict go on only when both are settled', options, async t => {
+    const fixture = await mergePlanFixture(t, '', true);
+    await fixture.put(35, 30);
+    fixture.commit('Change the same inputs on main');
+    const {page, candidate, createCandidate, errors} = await start(t, fixture);
+    await createCandidate();
+    await expect(candidate(1).getByRole('button', {name: 'Playtest side by side'})).toHaveCount(0);
+    await candidate(1).getByRole('button', {name: 'Duplicate'}).click();
+    await candidate(2).getByRole('button', {name: 'Playtest side by side'}).click();
+    const dialog = page.getByRole('dialog', {name: 'Playtest side by side'});
+    const frames = await Promise.all([0, 1].map(async index =>
+        (await dialog.locator('iframe').nth(index).elementHandle()).contentFrame()));
+    for (const frame of frames) {
+        await frame.waitForFunction(() => window.vm?.runtime.getSpriteTargetByName('Walker'), null, {timeout: 45_000});
+        await expect(frame.locator('.twgit-playtest-toolbar')).toBeHidden({timeout: 30_000});
+    }
+    await frames[1].getByTitle('Go', {exact: true}).click();
+    const stopped = frame => frame.getByText('The whole playtest is paused', {exact: true});
+    const adopt = async frame => {
+        await frame.getByRole('button', {name: 'Edit script', exact: true}).click();
+        const button = frame.getByRole('dialog', {name: 'Edit script', exact: true})
+            .getByRole('button', {name: 'Try edit and resume', exact: true});
+        await expect(button).toBeEnabled({timeout: 30_000});
+        await button.click();
+    };
+    const position = frame => frame.evaluate(() => window.vm.runtime.getSpriteTargetByName('Walker').x);
+    // Either may stop first. The other one waits, then stops at its own conflict once the first one is settled.
+    await expect(stopped(frames[0]).or(frames[0].getByText('Paused with the other player', {exact: true}))).toBeVisible();
+    const [first, second] = await stopped(frames[0]).isVisible() ? frames : [frames[1], frames[0]];
+    await adopt(first);
+    await expect(stopped(second)).toBeVisible();
+    await expect(first.getByText('Paused with the other player', {exact: true})).toBeVisible();
+    assert.equal(await position(second), 5);
+    await adopt(second);
+    for (const frame of frames) {
+        await expect(frame.locator('.twgit-playtest-toolbar')).toBeHidden();
+        await expect.poll(() => position(frame)).toBeGreaterThan(5);
+    }
     assert.deepEqual(errors, []);
 });

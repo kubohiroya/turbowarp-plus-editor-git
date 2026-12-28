@@ -1,11 +1,13 @@
 import {createPlusDialog, dialogAction} from '@kubohiroya/turbowarp-plus-editor-windows';
 import {PLAYTEST_COMPARE, PLAYTEST_EDIT_ADOPTED, type MergePlaytestRequest, type PlaytestConflict, type PlaytestEdit,
     type SavePlaytestGeneration} from './merge-playtest.js';
+import {embedActorStates} from './version-files.js';
 import {isRecord} from './project-source-patch.js';
 import type {PlaytestObserver, PlaytestReadRequest} from './merge-playtest-observation.js';
 import {isProjectVersionEditor} from './project-version-editor.js';
 import {connectPlaytestRecord} from './merge-playtest-record-dialog.js';
 import type {PlaytestRecordPort} from './merge-playtest-record.js';
+import {reportPlaytestPairFailure} from './playtest-pair.js';
 export {isProjectVersionEditor, openProjectVersionEditor, receiveProjectVersionEditor} from './project-version-editor.js';
 export type {MergePlanCodeEdit} from './merge-plan.js';
 export {connectMergePlaytest, focusPlaytestStop} from './merge-playtest-view.js';
@@ -77,7 +79,11 @@ export interface ProjectVersionPlaytest extends MergePlaytestRequest {
     saveGeneration?: SavePlaytestGeneration;
     record?: PlaytestRecordPort;
     importRevision?(): void;
+    /** Takes the built archive to show it beside another one, instead of in a dialog of its own. */
+    collect?(archive: ArrayBuffer, page: ProjectVersionPage): void;
 }
+
+export type ProjectVersionPage = Pick<ProjectVersionPreviewOptions, 'page' | 'params'>;
 
 /** The narrowest layout of the editor page: below it, the stage and the sprite pane are cut off. */
 const editorMinWidth = 1024;
@@ -109,7 +115,7 @@ function fitEditorFrame(document: Document, frame: HTMLIFrameElement) {
  * The player page keeps the stage at its own size at the left, and leaves the rest of a wide frame empty. Once the
  * stage is drawn, the frame takes the stage's size and is centered, so the dialog shows no empty area beside it.
  */
-function fitPlayerFrame(frame: HTMLIFrameElement) {
+export function fitPlayerFrame(frame: HTMLIFrameElement) {
     frame.addEventListener('load', () => {
         let tries = 0;
         const measure = () => {
@@ -133,8 +139,42 @@ function fitPlayerFrame(frame: HTMLIFrameElement) {
     }, {once: true});
 }
 
+/** The player page's frame, on this page's own origin. */
+export function createPlayerFrame(document: Document, locale: string, title: string, {page, params = {}}: ProjectVersionPage) {
+    const {location} = document.defaultView!;
+    const url = new URL(page, location.href);
+    if (url.protocol !== location.protocol || url.host !== location.host) throw new Error('Unexpected player origin');
+    url.searchParams.set('lang', locale);
+    for (const [name, value] of Object.entries(params)) url.searchParams.set(name, value);
+    const frame = document.createElement('iframe');
+    frame.src = url.href;
+    frame.title = title;
+    frame.allow = 'autoplay; fullscreen';
+    frame.style.cssText = 'width: 100%; height: min(630px, 70vh); border: 0; display: block';
+    return frame;
+}
+
+/** Why the candidate cannot be played yet. */
+export function describeBlockingConflicts(document: Document, locale: string, blocking: readonly string[]) {
+    const summary = document.createElement('p');
+    summary.role = 'alert';
+    summary.textContent = japanese(locale) ? '試遊の前に、次の構造上の競合を候補で解決してください。' :
+        'Resolve these structural conflicts in the candidate before playtesting.';
+    const list = document.createElement('ul');
+    for (const description of blocking) {
+        const item = document.createElement('li');
+        item.textContent = description;
+        list.append(item);
+    }
+    return [summary, list];
+}
+
 export function openProjectVersionPreview(document: Document, oid: string, archive: ArrayBuffer, locale: string,
     {page, params = {}, title, playtest, observe}: ProjectVersionPreviewOptions) {
+    if (playtest?.collect) {
+        playtest.collect(archive, {page, params});
+        return;
+    }
     const text = projectVersionPreviewMessages(locale);
     const heading = title ?? `${text.title} · ${oid.slice(0, 12)}`;
     // Saving a generation keeps the dialog open, so the result is not lost.
@@ -143,31 +183,11 @@ export function openProjectVersionPreview(document: Document, oid: string, archi
     const plus = createPlusDialog(document, {title: heading, closeLabel: text.close, size: observe ? 'full' : 'large',
         className: 'twgit-version-preview', onRequestClose: () => {if (!lock.saving) plus.close();}});
     const preview = plus.dialog;
-    const frame = document.createElement('iframe');
     const view = document.defaultView!;
-    const url = new URL(page, view.location.href);
-    const origin = view.location.origin;
-    if (url.protocol !== view.location.protocol || url.host !== view.location.host) throw new Error('Unexpected player origin');
-    url.searchParams.set('lang', locale);
-    for (const [name, value] of Object.entries(params)) url.searchParams.set(name, value);
-    if (observe) url.searchParams.set(observeParam, '1');
-    frame.src = url.href;
-    frame.title = heading;
-    frame.allow = 'autoplay; fullscreen';
-    frame.style.cssText = 'width: 100%; height: min(630px, 70vh); border: 0; display: block';
-    if (playtest?.blocking.length) {
-        const summary = document.createElement('p');
-        summary.role = 'alert';
-        summary.textContent = japanese(locale) ? '試遊の前に、次の構造上の競合を候補で解決してください。' :
-            'Resolve these structural conflicts in the candidate before playtesting.';
-        const list = document.createElement('ul');
-        for (const description of playtest.blocking) {
-            const item = document.createElement('li');
-            item.textContent = description;
-            list.append(item);
-        }
-        plus.body.append(summary, list);
-    } else if (observe) plus.body.append(fitEditorFrame(document, frame));
+    const {origin} = view.location;
+    const frame = createPlayerFrame(document, locale, heading, {page, params: {...params, ...(observe && {[observeParam]: '1'})}});
+    if (playtest?.blocking.length) plus.body.append(...describeBlockingConflicts(document, locale, playtest.blocking));
+    else if (observe) plus.body.append(fitEditorFrame(document, frame));
     else {
         plus.body.append(frame);
         fitPlayerFrame(frame);
@@ -359,6 +379,7 @@ export async function packProjectVersion(files: ReadonlyMap<string, Uint8Array>,
         (project.extensionURLs ??= {})[id] =
             `data:${[mediaType, ...parameters].join(';')}${encoding === 'base64' ? ';base64' : ''},${payload}`;
     }
+    embedActorStates(project, files);
     const archive = new Zip();
     for (const name of manifest.archiveEntries) {
         if (name === 'project.json') archive.file(name, JSON.stringify(project));
@@ -405,6 +426,7 @@ export function receiveProjectVersionPreview(view: Window, player: ProjectVersio
             view.parent.postMessage(previewLoaded, origin);
         } catch {
             player.loaded?.(false);
+            if (event.data.playtest?.pair) reportPlaytestPairFailure(event.data.playtest.pair);
             player.showError(projectVersionPreviewMessages(new URLSearchParams(view.location.search).get('lang')).loadFailed);
         }
     };
