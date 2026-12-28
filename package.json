@@ -1,6 +1,6 @@
 {
   "name": "@kubohiroya/turbowarp-plus-editor-git",
-  "version": "0.41.2",
+  "version": "0.41.3",
   "description": "Read-only local Git panel for TurboWarp Plus Editor",
   "type": "module",
   "license": "MPL-2.0",
@@ -146,6 +146,7 @@
     "react": "16.14.0",
     "react-diff-view": "3.3.3",
     "react-dom": "16.14.0",
+    "scratch-vm": "github:kubohiroya/scratch-vm#d0f9d4c467437773c5a04126ba9dcfbc75f363fb",
     "typescript": "6.0.3",
     "vite": "8.4.0"
   }

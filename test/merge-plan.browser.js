@@ -87,9 +87,10 @@ async function start(t, fixture, testDigest, {allowWrites = false} = {}) {
         await dropDirectory(fixture.root);
         await page.waitForFunction(() => window.mergePlanFixtureReady);
         await page.getByText('File', {exact: true}).click();
+        await page.getByRole('button', {name: 'Open from Another Location', exact: true}).click();
         await page.getByRole('button', {name: 'Open Folder…', exact: true}).click();
-        await page.getByRole('button', {name: 'Branch: main'}).click();
-        await page.getByRole('menuitem', {name: 'Open Local Git', exact: true}).click();
+        // Opening a repository adds Local Git as a tab behind the sprite.
+        await page.getByRole('tab', {name: 'Local Git', exact: true}).click();
         await page.getByRole('button', {name: 'Merge plans', exact: true}).click();
     }
     const plans = page.getByRole('dialog', {name: 'Merge plans'});
