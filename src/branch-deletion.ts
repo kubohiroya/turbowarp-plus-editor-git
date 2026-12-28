@@ -12,6 +12,8 @@ export interface BranchDeletion {
     message: string;
     /** The branches that were checked for its commits: the current one, `main` and `origin/<name>`, where they exist. */
     checked: string[];
+    /** Those of `checked` whose own history has the branch's latest commit, and so every commit of the branch. */
+    containing: string[];
     /** Commits of the branch that none of `checked` has. Zero when it is merged. */
     unmerged: number;
 }
@@ -47,25 +49,34 @@ export async function inspectBranchDeletion(options: GitOptions, name: string): 
         try {return await git.resolveRef({...options, ref: target});}
         catch (error) {if (missing(error)) return null; throw error;}
     };
+    const known = new Map<string, string[] | null>();
     const parents = async (oid: string) => {
-        try {return (await git.readCommit({...options, oid})).commit.parent;}
-        // A shallow clone stops before the parents it does not have.
-        catch (error) {if (missing(error)) return null; throw error;}
+        let value = known.get(oid);
+        if (value === undefined) {
+            try {value = (await git.readCommit({...options, oid})).commit.parent;}
+            // A shallow clone stops before the parents it does not have.
+            catch (error) {if (!missing(error)) throw error; value = null;}
+            known.set(oid, value);
+        }
+        return value;
     };
     const oid = await resolve(ref);
     if (!oid) throw new GitPanelError('invalid');
     const targets = new Map([[current || 'HEAD', 'HEAD'], [`origin/${name}`, `refs/remotes/origin/${name}`]]);
     if (name !== 'main') targets.set('main', 'refs/heads/main');
-    const checked: string[] = [], reached = new Set<string>();
+    const checked: string[] = [], containing: string[] = [], reached = new Set<string>();
     for (const [label, target] of targets) {
         const tip = await resolve(target);
         if (!tip) continue;
         checked.push(label);
-        reached.add(tip);
-    }
-    for (const commit of reached) {
-        if (reached.has(oid)) break;
-        for (const parent of await parents(commit) ?? []) reached.add(parent);
+        // Each branch is followed on its own: the message names the ones that really have the commits.
+        const history = new Set([tip]);
+        for (const commit of history) {
+            if (history.has(oid)) break;
+            for (const parent of await parents(commit) ?? []) history.add(parent);
+        }
+        if (history.has(oid)) containing.push(label);
+        for (const commit of history) reached.add(commit);
     }
     let unmerged = 0;
     const branch = new Set([oid]);
@@ -77,7 +88,7 @@ export async function inspectBranchDeletion(options: GitOptions, name: string): 
         for (const parent of next) branch.add(parent);
     }
     const {commit} = await git.readCommit({...options, oid});
-    return {name, oid, message: commit.message.split('\n')[0], checked, unmerged};
+    return {name, oid, message: commit.message.split('\n')[0], checked, containing, unmerged};
 }
 
 /**

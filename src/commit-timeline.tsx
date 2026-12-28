@@ -25,7 +25,7 @@ const AxisBreak = ({side}: {side: 'left' | 'right'}) => <svg className="twgit-ti
     <path d="M6 2C1 8 1 10 6 14S11 20 6 26"/>
 </svg>;
 
-/** An event timeline: commits remain legible at equal intervals, with their exact dates below each point. */
+/** An event timeline of one branch: commits remain legible at equal intervals, with their exact dates below each point. */
 export function CommitTimeline({id, commits, head, selected, recent, locale, busy, loading, failed, hasMore, publication,
     onSelect, onWorkingChanges, onShowMore, remoteControls, zoom: zoomValue, onZoomChange, showWorkingButton = true}: {
     id?: string; commits: readonly HistoryCommit[]; head: string | null; selected: string | null; recent?: string;

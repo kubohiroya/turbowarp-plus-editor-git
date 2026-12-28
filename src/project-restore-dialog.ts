@@ -6,7 +6,7 @@ export function confirmProjectRestore(document: Document, plan: ProjectRestorePl
     const frame = createPlusDialog(document, {title: labels.historyRestoreVersion, closeLabel: labels.close,
         className: 'twgit-change-review'});
     const description = document.createElement('p');
-    description.textContent = labels.restoreSummary.replace('{folder}', () => plan.folder || '.')
+    description.textContent = (plan.folder ? labels.restoreSummary : labels.restoreSummaryRoot).replace('{folder}', () => plan.folder)
         .replace('{branch}', () => plan.branch).replace('{oid}', () => plan.oid.slice(0, 12));
     const list = document.createElement('ul');
     const prefix = plan.folder ? plan.folder.length + 1 : 0;

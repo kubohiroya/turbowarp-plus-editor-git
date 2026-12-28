@@ -200,7 +200,7 @@ test('deletes a merged branch, loose or packed, and leaves everything else as it
     const config = await fs.readFile(path.join(root, '.git/config'));
     const before = {...state(git), refs: refs(git), tag: git('rev-parse', 'v1^{}')};
     assert.deepEqual(await repository.branchDeletion('topic/packed'), {name: 'topic/packed', oid: git('rev-parse', 'main'),
-        message: 'initial', checked: ['main'], unmerged: 0});
+        message: 'initial', checked: ['main'], containing: ['main'], unmerged: 0});
     await remove(repository, 'done');
     await remove(repository, 'topic/packed');
     assert.deepEqual({...state(git), refs: refs(git), tag: git('rev-parse', 'v1^{}')},
@@ -241,7 +241,10 @@ test('counts the commits that the current branch, main and origin/<name> lack, a
     git('update-ref', 'refs/remotes/origin/feature', 'feature');
     assert.deepEqual((({checked, unmerged}) => ({checked, unmerged}))(await repository.branchDeletion('feature')),
         {checked: ['main', 'origin/feature'], unmerged: 0});
+    // Only the branches that have the commits are named as having them.
+    assert.deepEqual((await repository.branchDeletion('feature')).containing, ['origin/feature']);
     git('update-ref', '-d', 'refs/remotes/origin/feature');
+    assert.deepEqual((await repository.branchDeletion('feature')).containing, []);
     // The current branch counts too, and main can be deleted while another branch has its commits.
     git('switch', '-q', 'copy');
     assert.deepEqual((({checked, unmerged}) => ({checked, unmerged}))(await repository.branchDeletion('feature')),

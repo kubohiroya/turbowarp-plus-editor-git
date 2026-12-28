@@ -27,7 +27,8 @@ const original = {targets: [{...target, isStage: true, name: 'Stage'}, {...targe
     }}]};
 
 globalThis.mountCommitSelection = async ({locale = 'ja', writable = true, sync = false, displayName,
-    dirty = false, sounds = false, twoSprites = false, sideHistory = false, openPanel = !sideHistory, pr = false, merged = false, tabs = false, anonymous = false, hostAuthor} = {}) => {
+    dirty = false, sounds = false, twoSprites = false, sideHistory = false, openPanel = !sideHistory, pr = false, merged = false, tabs = false, anonymous = false, hostAuthor,
+    otherCommits = 0} = {}) => {
     document.head.append(Object.assign(document.createElement('style'), {textContent: style}));
     const storage = await navigator.storage.getDirectory();
     const root = await storage.getDirectoryHandle(crypto.randomUUID(), {create: true});
@@ -108,6 +109,17 @@ globalThis.mountCommitSelection = async ({locale = 'ja', writable = true, sync =
         await transaction.commit(() => {});
         return oid;
     };
+    if (otherCommits) {
+        // A branch off the first commit, with commits newer than the current branch's; it is on GitHub too.
+        const transaction = createMutationFs(root, false);
+        const options = {fs: transaction.fs, dir: '/', gitdir: '/.git'};
+        const {commit: {tree}} = await git.readCommit({...options, oid: initialHead});
+        let parent = initialHead;
+        for (let index = 1; index <= otherCommits; index++) parent = await git.commit({...options, ref: 'refs/heads/other', parent: [parent], tree,
+            message: `other ${index}`, author: {name: 'Fixture', email: 'fixture@example.invalid', timestamp: 1_750_000_000 + index, timezoneOffset: 0}});
+        await git.writeRef({...options, ref: 'refs/remotes/origin/other', value: parent, force: true});
+        await transaction.commit(() => {});
+    }
     const mergeOid = merged ? await commitFixture(['project.source.json', 'assets/new.svg', 'notes.txt'], 'Merge PR #9') : null;
     const mergedPR = {number: 9, title: '歩数を20歩に変更', body_text: '', user: {login: 'fixture'}, changed_files: 1,
         state: 'closed', merged_at: '2026-11-29T08:00:00Z', merge_commit_sha: mergeOid,

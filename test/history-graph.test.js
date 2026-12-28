@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {layoutHistory} from '../dist/index.js';
+import {branchHistory, layoutHistory} from '../dist/index.js';
 
 // `graph('c:b a', 'b:a', 'a:')` lists commits newest first as `oid:parents`.
 const graph = (...lines) => lines.map(line => {
@@ -115,4 +115,16 @@ test('every edge leads down to its parent in a larger mixed history (ordering in
     for (const commit of commits) for (const parent of commit.parents) assert.ok(rowOf.get(parent) > rowOf.get(commit.oid));
     assert.deepEqual(trace(commits, layout), parentEdges(commits));
     assert.ok(layout.width <= 3);
+});
+
+test('one branch out of the graph has the commits its head leads back to, merged ones included', () => {
+    const commits = graph('o:b', 'm:c f', 'f:b', 'c:b', 'b:a', 'a:');
+    const oids = head => branchHistory(commits, head).commits.map(commit => commit.oid);
+    assert.deepEqual(oids('c'), ['c', 'b', 'a']);
+    assert.deepEqual(oids('m'), ['m', 'f', 'c', 'b', 'a']);
+    assert.deepEqual(branchHistory(commits, null), {commits: [], complete: true});
+    assert.equal(branchHistory(commits, 'c').complete, true);
+    // Commits not loaded yet: an earlier one, and the head itself behind newer commits of other branches.
+    assert.equal(branchHistory(commits.slice(0, 4), 'c').complete, false);
+    assert.deepEqual(branchHistory(commits.slice(0, 1), 'c'), {commits: [], complete: false});
 });
