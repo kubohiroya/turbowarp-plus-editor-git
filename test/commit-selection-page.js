@@ -20,14 +20,14 @@ const source = project => encode(JSON.stringify(project, null, 2) + '\n');
 const svg = color => `<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"><rect width="16" height="16" fill="${color}"/></svg>`;
 const costume = asset => ({name: 'Square', assetId: asset, dataFormat: 'svg', md5ext: asset + '.svg'});
 const target = {variables: {}, lists: {}, broadcasts: {}, comments: {}, sounds: [], costumes: [], blocks: {}};
-const before = {targets: [{...target, isStage: true, name: 'Stage'}, {...target, isStage: false, name: 'Cat', x: 0,
+const original = {targets: [{...target, isStage: true, name: 'Stage'}, {...target, isStage: false, name: 'Cat', x: 0,
     costumes: [costume('old')], blocks: {
         flag: {opcode: 'event_whenflagclicked', next: 'move', parent: null, inputs: {}, fields: {}, shadow: false, topLevel: true, x: 0, y: 0},
         move: {opcode: 'motion_movesteps', next: null, parent: 'flag', inputs: {STEPS: [1, [4, '10']]}, fields: {}, shadow: false, topLevel: false}
     }}]};
 
 globalThis.mountCommitSelection = async ({locale = 'ja', writable = true, sync = false, displayName,
-    dirty = false, sideHistory = false, openPanel = !sideHistory, pr = false, merged = false, tabs = false, anonymous = false, hostAuthor,
+    dirty = false, sounds = false, twoSprites = false, sideHistory = false, openPanel = !sideHistory, pr = false, merged = false, tabs = false, anonymous = false, hostAuthor,
     otherCommits = 0} = {}) => {
     document.head.append(Object.assign(document.createElement('style'), {textContent: style}));
     const storage = await navigator.storage.getDirectory();
@@ -46,12 +46,26 @@ globalThis.mountCommitSelection = async ({locale = 'ja', writable = true, sync =
         for (const part of parts.slice(0, -1)) folder = await folder.getDirectoryHandle(part);
         return (await (await folder.getFileHandle(parts.at(-1))).getFile()).arrayBuffer();
     };
+    const before = structuredClone(original);
+    if (twoSprites) before.targets.push({...structuredClone(before.targets[1]), name: 'Dog'});
+    // A quiet tone, long enough to stop by hand.
+    const tone = (pitch, seconds) => {
+        const count = 8000 * seconds, bytes = new Uint8Array(44 + count * 2), view = new DataView(bytes.buffer);
+        for (const [at, value] of [[0, 'RIFF'], [8, 'WAVE'], [12, 'fmt '], [36, 'data']]) bytes.set(encode(value), at);
+        for (const [at, value] of [[4, 36 + count * 2], [16, 16], [24, 8000], [28, 16000], [40, count * 2]]) view.setUint32(at, value, true);
+        for (const [at, value] of [[20, 1], [22, 1], [32, 2], [34, 16]]) view.setUint16(at, value, true);
+        for (let i = 0; i < count; i++) view.setInt16(44 + i * 2, 300 * Math.sin(i * pitch), true);
+        return bytes;
+    };
+    const sound = (name, asset, seconds) => ({name, assetId: asset, dataFormat: 'wav', md5ext: asset + '.wav', rate: 8000, sampleCount: 8000 * seconds});
+    if (sounds) before.targets[1].sounds = [sound('Meow', 'meow1', 30), sound('Gone', 'gone', 1)];
     await prepareInitialRepository({directory: root, operationId: crypto.randomUUID(),
         remote: 'https://github.com/example/commit-selection.git', repositoryId: 1, timestamp: 1_700_000_000,
         author: {name: 'Fixture', email: 'fixture@example.invalid'}, files: [
             {path: 'project.source.json', bytes: source(before)},
             {path: 'sb3-source.json', bytes: encode(JSON.stringify({formatVersion: 1, project: 'project.source.json', assetsDirectory: 'assets'}))},
             {path: 'assets/old.svg', bytes: encode(svg('blue'))},
+            ...sounds ? [{path: 'assets/meow1.wav', bytes: tone(.2, 30)}, {path: 'assets/gone.wav', bytes: tone(.3, 1)}] : [],
             {path: 'notes.txt', bytes: encode('first\n')}
         ]});
     if (anonymous) {
@@ -63,6 +77,23 @@ globalThis.mountCommitSelection = async ({locale = 'ja', writable = true, sync =
     after.targets[1].x = 12;
     after.targets[1].blocks.move.inputs.STEPS = [1, [4, '20']];
     after.targets[1].costumes = [costume('new')];
+    if (twoSprites) after.targets[2].blocks.move.inputs.STEPS = [1, [4, '30']];
+    if (sounds) {
+        after.targets[1].sounds = [sound('Meow', 'meow2', 1), sound('Broken', 'broken', 2)];
+        await write('assets/meow2.wav', tone(.4, 1));
+        await write('assets/broken.wav', encode('not a sound'));
+        globalThis.soundUrls = {created: 0, revoked: 0};
+        const {createObjectURL, revokeObjectURL} = URL, live = new Set();
+        URL.createObjectURL = blob => {
+            const url = createObjectURL.call(URL, blob);
+            if (blob.type.startsWith('audio/')) {soundUrls.created++; live.add(url);}
+            return url;
+        };
+        URL.revokeObjectURL = url => {if (live.delete(url)) soundUrls.revoked++; revokeObjectURL.call(URL, url);};
+        globalThis.players = [];
+        const NativeAudio = globalThis.Audio;
+        globalThis.Audio = function () {const player = new NativeAudio(); player.muted = true; players.push(player); return player;};
+    }
     await write('project.source.json', source(after));
     await write('assets/new.svg', encode(svg('green')));
     await write('notes.txt', encode('leave this edit out of the commit\n'));
@@ -333,6 +364,11 @@ globalThis.mountCommitSelection = async ({locale = 'ja', writable = true, sync =
         render(React.createElement(CommitAccordion, {locale, commit: {oid: 'a'.repeat(40), author: 'remote author',
             timestamp: NaN, message: 'Remote subject\n\n<script>window.unexpected = true</script>\nAnother line'}}), host);
     };
+    globalThis.readRecordedProject = async () => {
+        const snapshot = await repository.read('');
+        return JSON.parse(new TextDecoder().decode((await repository.readProjectVersion(snapshot.head, '')).get('project.source.json')));
+    };
+    globalThis.readWorkingProject = async () => JSON.parse(new TextDecoder().decode(await read('project.source.json')));
     globalThis.inspectCommitSelection = async () => {
         const snapshot = await repository.read('');
         const changes = snapshot.head ? await repository.historyChanges(snapshot, snapshot.head) : [];

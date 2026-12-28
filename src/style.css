@@ -756,6 +756,12 @@
 .twgit-version-preview-tools { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0 0; }
 
 .twgit-conflict-sides { display: flex; flex-wrap: wrap; gap: 4px; }
+/* Two stages of 480 px fit beside each other in a wide window, and one above the other in a narrow one. */
+.twgit-playtest-pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 500px), 1fr)); gap: 12px; position: relative; margin-top: 12px; }
+.twgit-playtest-pair > figure { margin: 0; min-width: 0; }
+.twgit-playtest-pair figcaption { margin-bottom: 4px; text-align: center; font-weight: bold; }
+/* The script editor opens inside the player, so its player takes the whole width while it is open. */
+.twgit-playtest-pair iframe.twgit-playtest-editing { position: fixed; z-index: 1; inset: 0; width: 100% !important; height: 100% !important; }
 .twgit-version-preview-fit { width: 100%; height: min(630px, 70vh); overflow: hidden; }
 .twgit-version-preview-fit > iframe { transform-origin: 0 0; }
 
@@ -843,3 +849,5 @@
     .twgit-publish-field > span { padding-block-start: 0; }
     .twgit-publish .twgit-publish-fields label.twgit-publish-choice:not([hidden]) { padding-inline-start: 0; }
 }
+.twgit-partial { display: grid; gap: 4px; padding: 6px 8px; border: 1px solid color-mix(in srgb, CanvasText 18%, Canvas); border-radius: 6px; }
+.twgit-partial p { margin: 0; font-size: 12px; overflow-wrap: anywhere; }

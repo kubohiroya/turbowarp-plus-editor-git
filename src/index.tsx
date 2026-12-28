@@ -9,6 +9,7 @@ import {confirmGit} from './dialog-words.js';
 import {FileDiffView} from './file-diff-view.js';
 import {SaveFilesView} from './save-files-view.js';
 import {FileIdentity, GitStatusBadge} from './file-presentation.js';
+import {composeSelection, followingFiles, isPartial, omittedStates, toggleElement, type ElementSelectionContext} from './commit-element-selection.js';
 import {CommitFileSections, findElement, ProjectChangeListView, ProjectElementView, projectChangeLabels, useProjectChanges} from './project-change-list.js';
 import {confirmProjectRestore} from './project-restore-dialog.js';
 import type {ChangedFile} from './project-change-model.js';
@@ -932,6 +933,7 @@ function GitPanel({vm, document, host: panelHost, controller, views}: {
     const [recentCommit, setRecentCommit] = useState<{repository: Repository; oid: string} | null>(null);
     const [commitSelection, setCommitSelection] = useState<{
         repository: Repository; branch: string; head: string | null; scope: string; paths: ReadonlySet<string>;
+        elements: ReadonlySet<string>;
     } | null>(null);
     const localOperation = (request: LocalOperation | ((repository: Repository, guard: () => void) => Promise<LocalOperation>),
         notice?: string, isCurrent = () => true, waitForOwn = false) => {
@@ -1342,6 +1344,14 @@ function GitPanel({vm, document, host: panelHost, controller, views}: {
         accountAuthor={() => host.collaboration?.accountAuthor?.()} localAuthor={() => host.localWrite?.author?.()} onClose={() => setRelease(undefined)}/>;
     const gitHubLinksDialog = gitHubLinksOpen && <GitHubLinksDialog locale={locale} repository={state.repository}
         onClose={() => setGitHubLinksOpen(false)}/>;
+    const elementList = typeof worktreeChanges === 'object' ? worktreeChanges : null;
+    const selectedElements = commitSelection?.elements;
+    // Composing reads the whole project, so it runs once for each change of the selection.
+    const partialProject = useMemo(() => {
+        if (!elementList || !selectedElements?.size) return null;
+        const context = {list: elementList.list, sources: elementList.sources, folder: '', pending: new Map()};
+        try {return composeSelection(context, selectedElements);} catch {return null;}
+    }, [elementList?.list, elementList?.sources, selectedElements]);
     if (!shown) return <>{null}{connectionDialog}{releaseDialog}{gitHubLinksDialog}</>;
     const snapshot = state.snapshot;
     const mergePlanRefs = refs ?? snapshot;
@@ -1352,9 +1362,17 @@ function GitPanel({vm, document, host: panelHost, controller, views}: {
     const needsAuthor = writable && configuredAuthor === null && !host.localWrite?.author?.();
     const filesToSave = [...unsaved].sort();
     const publication = host.pullRequestPublication?.();
-    const selectedPaths = commitSelection && commitSelection.repository === state.repository &&
+    const currentSelection = commitSelection && commitSelection.repository === state.repository &&
         snapshot && commitSelection.branch === snapshot.branch && commitSelection.head === snapshot.head &&
-        commitSelection.scope === snapshot.scope ? commitSelection.paths : new Set<string>();
+        commitSelection.scope === snapshot.scope ? commitSelection : {paths: new Set<string>(), elements: new Set<string>()};
+    const projectFile = state.project === null ? null : [state.project, 'project.source.json'].filter(Boolean).join('/');
+    const elementContext: ElementSelectionContext | null = elementList && state.project !== null && !commitView ?
+        {list: elementList.list, sources: elementList.sources, folder: state.project, pending} : null;
+    const partial = elementContext && isPartial(elementContext, currentSelection) ? partialProject : null;
+    // While only some rows of the project are selected, its files follow those rows.
+    const rowFiles = elementContext && partial ? followingFiles(elementContext, partial) : null;
+    const selectedPaths = new Set(currentSelection.paths);
+    for (const [path, included] of rowFiles ?? []) included ? selectedPaths.add(path) : selectedPaths.delete(path);
     const filesToCommit = [...selectedPaths].flatMap(path => {
         const change = pending.get(path);
         return change && !unsaved.has(path) ? [{path, oid: change.after}] : [];
@@ -1362,18 +1380,32 @@ function GitPanel({vm, document, host: panelHost, controller, views}: {
     const refusals = discardRefusals?.files === savedFiles ? discardRefusals.reasons : null;
     const selectedRefusals = new Set(filesToCommit.map(file => refusals?.get(file.path)));
     const discardSelectedReason = refusals && filesToCommit.length && !selectedRefusals.has(undefined) ? [...selectedRefusals][0] : undefined;
-    const commitReady = !panelBusy && !!message.trim() && !(needsAuthor && !isValidAuthor(authorDraft)) &&
+    const commitReady = !panelBusy && !partial?.problems.length && !!message.trim() && !(needsAuthor && !isValidAuthor(authorDraft)) &&
         (filesToCommit.length > 0 || !!amending && message.trim() !== amending.message);
     const filteredPaths = !commitView && onlySelectedFiles ? new Set(filesToCommit.map(file => file.path)) : undefined;
     const visibleSavedFiles = filteredPaths ? savedFiles.filter(file => filteredPaths.has(file.path)) : savedFiles;
     const toggleCommitFiles = (selected: readonly string[], included: boolean) => {
         if (!state.repository || !snapshot?.branch) return;
-        const paths = new Set(selectedPaths);
+        const paths = new Set(currentSelection.paths);
         for (const path of selected) {
             if (included && pending.has(path) && !unsaved.has(path)) paths.add(path);
             else paths.delete(path);
         }
-        setCommitSelection({repository: state.repository, branch: snapshot.branch, head: snapshot.head, scope: snapshot.scope, paths});
+        // Choosing the project file itself records it as it is.
+        const elements = projectFile !== null && selected.includes(projectFile) ? new Set<string>() : currentSelection.elements;
+        setCommitSelection({repository: state.repository, branch: snapshot.branch, head: snapshot.head, scope: snapshot.scope, paths, elements});
+    };
+    const toggleCommitElement = (key: string, included: boolean) => {
+        if (!state.repository || !snapshot?.branch || !elementContext) return;
+        const next = toggleElement(elementContext, currentSelection, key, included);
+        setCommitSelection({repository: state.repository, branch: snapshot.branch, head: snapshot.head, scope: snapshot.scope, ...next});
+    };
+    /** `mixed` for a row whose files are recorded only in part. */
+    const elementIncluded = (key: string): boolean | 'mixed' => {
+        if (currentSelection.elements.has(key)) return true;
+        const files = elementList ? findElement(elementList.list, key)?.element.files.filter(file => pending.has(file.path)) ?? [] : [];
+        const chosen = files.filter(file => currentSelection.paths.has(file.path)).length;
+        return chosen > 0 && (chosen === files.length || 'mixed');
     };
     const toggleCommitFile = (path: string, included: boolean) => toggleCommitFiles([path], included);
     const saveFiles = () => run(async () => {
@@ -1384,7 +1416,6 @@ function GitPanel({vm, document, host: panelHost, controller, views}: {
     });
     const projectList = typeof projectChanges === 'object' ? projectChanges : null;
     // The open project matches the working tree, so only the working-tree side of its project file can be located.
-    const projectFile = state.project === null ? null : [state.project, 'project.source.json'].filter(Boolean).join('/');
     const fileLocator = (change: FileChange) => locator && change.path === projectFile &&
         (change.group === 'unstaged' || change.group === 'untracked' ||
             (change.group === 'staged' && !state.changes.some(item => item.path === change.path && item.group === 'unstaged'))) ?
@@ -1393,6 +1424,9 @@ function GitPanel({vm, document, host: panelHost, controller, views}: {
         !state.changes.length ? locator : undefined;
     const selection = projectList && !selected ? findElement(projectList.list, element) : null;
     const selectedFiles = selected ? [selected] : selection?.element.files ?? [];
+    // A row of the project goes back only as a whole: one file that has to stay keeps the others too.
+    const elementFiles = selection ? selection.element.files.map(file => file.path).filter(path => pending.has(path)) : [];
+    const elementRefusal = elementFiles.map(path => refusals?.get(path)).find(reason => reason);
     const stageActions = writable ? selectedFiles.filter(file => pending.has(file.path) &&
         state.changes.some(change => change.path === file.path && change.group === file.group) &&
         // The project comparison shows the working copy when a path has both versions.
@@ -1412,14 +1446,19 @@ function GitPanel({vm, document, host: panelHost, controller, views}: {
         openTabs(`${commit?.oid ?? change.group}:${change.path}`, files);
     });
     const savedFileRow = (change: FileChange) => <li key={change.path}>
-        {writable && <input type="checkbox" checked={selectedPaths.has(change.path)}
-            aria-label={labels.includeFile.replace('{path}', change.path)} disabled={panelBusy}
+        {writable && <input type="checkbox" checked={selectedPaths.has(change.path) && !(partial && change.path === projectFile)}
+            ref={input => {if (input) input.indeterminate = !!partial && change.path === projectFile;}}
+            aria-checked={partial && change.path === projectFile ? 'mixed' : selectedPaths.has(change.path)}
+            title={rowFiles?.has(change.path) && change.path !== projectFile ? labels.followsElements : undefined}
+            aria-label={labels.includeFile.replace('{path}', change.path)}
+            disabled={panelBusy || !!rowFiles?.has(change.path) && change.path !== projectFile}
             onChange={event => toggleCommitFile(change.path, event.currentTarget.checked)}/>}
         <button type="button" className="twgit-file twgit-file-entry" data-git-group={change.group} disabled={panelBusy}
             aria-pressed={selected?.path === change.path} onClick={() => openDiff(change)}>
             <FileIdentity path={change.path}/>
             <small className="twgit-change-kind">{!change.after ? labels.deleted : !change.before ? labels.added : labels.modified}</small>
-            <GitStatusBadge group={change.group} labels={labels} included={writable && selectedPaths.has(change.path)}/>
+            <GitStatusBadge group={change.group} labels={labels} included={writable && selectedPaths.has(change.path) &&
+                (partial && change.path === projectFile ? 'mixed' : true)}/>
         </button>
     </li>;
     const savedFileList = (files: readonly FileChange[]) =>
@@ -1448,8 +1487,9 @@ function GitPanel({vm, document, host: panelHost, controller, views}: {
         selected={selection ? element : null} selectedFile={selected} locale={locale} busy={panelBusy}
         onSelect={openElement} onSelectFile={openFile} fileListOpen={fileListOpen} setFileListOpen={setFileListOpen}
         fileList={commitView ? fileDetails : projectFiles.length > 0 && savedFileList(projectFiles)}
-        commitSelection={writable ? {paths: selectedPaths, availablePaths: new Set(savedFiles.map(file => file.path)),
-            onChange: toggleCommitFiles} : undefined}
+        filterElement={filteredPaths ? key => elementIncluded(key) !== false : undefined}
+        commitSelection={writable ? {included: elementIncluded, availablePaths: new Set(savedFiles.map(file => file.path)),
+            onChange: toggleCommitElement} : undefined}
         renderOtherFile={commitView ? undefined : file => {
             const change = pending.get(file.path);
             return change && !unsaved.has(file.path) ? savedFileRow(change) : null;
@@ -1700,7 +1740,7 @@ function GitPanel({vm, document, host: panelHost, controller, views}: {
                         </>}
                     </section>}
                 </aside>
-                <main className="twgit-diff" data-git-actions={stageActions.length ? '' : undefined}>
+                <main className="twgit-diff" data-git-actions={stageActions.length || writable && selection ? '' : undefined}>
                     <div className="twgit-diff-scroll">
                     <div className="twgit-diff-content">
                     {selection && projectList ? <ProjectElementView changes={projectList} selection={selection} locale={locale}
@@ -1711,7 +1751,17 @@ function GitPanel({vm, document, host: panelHost, controller, views}: {
                             renderBlock={host.renderReviewBlock}/> :
                             <p>{commitView && !commit ? labels.selectRecord : labels.select}</p>}
                     </div>
-                    {stageActions.length > 0 && <div className="twgit-diff-actions" role="group" aria-label={labels.recordFileActions}>
+                    {writable && selection?.element.files.some(file => pending.has(file.path)) ? <div className="twgit-diff-actions" role="group"
+                        aria-label={labels.recordFileActions}><div>
+                            <button type="button" disabled={panelBusy || !refusals || !!elementRefusal || elementFiles.some(path => unsaved.has(path))}
+                                aria-describedby={elementRefusal && `${panelId}-element-discard`}
+                                onClick={() => void discardChanges(elementFiles)}>{labels.discard}</button>
+                            <button className="twgit-primary" type="button" disabled={panelBusy}
+                                onClick={() => toggleCommitElement(selection.element.key, elementIncluded(selection.element.key) !== true)}>
+                                <span aria-hidden="true">{elementIncluded(selection.element.key) === true ? '■' : '☑️'}</span>
+                                {labels[elementIncluded(selection.element.key) === true ? 'unstage' : 'stage']}</button>
+                            {elementRefusal && <small id={`${panelId}-element-discard`}>{discardReason(labels, elementRefusal)}</small>}
+                        </div></div> : stageActions.length > 0 && <div className="twgit-diff-actions" role="group" aria-label={labels.recordFileActions}>
                         {stageActions.map(file => {
                             const kind = selectedPaths.has(file.path) ? 'unstage' : 'stage';
                             const descriptionId = `${panelId}-target-${kind}-${encodeURIComponent(file.path)}`;
@@ -1738,19 +1788,33 @@ function GitPanel({vm, document, host: panelHost, controller, views}: {
                         const typed = needsAuthor ? {name: authorDraft.name.trim(), email: authorDraft.email.trim()} : undefined;
                         if (typed) saveAuthor(typed);
                         const author = host.localWrite?.author?.() ?? typed;
-                        const selection = {branch: snapshot.branch!, head: snapshot.head, files: filesToCommit};
+                        const others = filesToCommit.map(file => file.path).filter(path => !rowFiles?.has(path));
+                        const readSelection = async (repository: Repository) => ({branch: snapshot.branch!, head: snapshot.head,
+                            files: partial && elementContext ? await repository.selectProjectElements(snapshot, elementContext.folder,
+                                elementContext.list, currentSelection.elements, others, host.validateProjectVersion) : filesToCommit});
                         if (amending) void localOperation(async (repository, guard) => {
                             const {oid} = await readAmendment(repository);
                             guard();
                             if (oid !== amending.oid) throw new GitPanelError('changed');
-                            return {kind: 'amendCommit', head: oid, message, author, ...filesToCommit.length ? {selection} : {}};
+                            const selection = filesToCommit.length ? await readSelection(repository) : undefined;
+                            guard();
+                            return {kind: 'amendCommit', head: oid, message, author, ...selection && {selection}};
                         });
-                        else void localOperation({kind: 'commit', message, author, selection}, labels.committed);
+                        else void localOperation(async repository => ({kind: 'commit', message, author, selection: await readSelection(repository)}), labels.committed);
                     }}>
                         {snapshot.head && <label className="twgit-amend"><input type="checkbox" checked={!!amending} disabled={panelBusy}
                             onChange={event => toggleAmend(event.currentTarget.checked)}/> {labels.amendCommit}</label>}
                         {amending && <p>{labels.amendHelp}</p>}
                         {(savedFiles.length > 0 || amending) && <><p role="status">{labels.selectedFiles.replace('{count}', String(filesToCommit.length))}</p>
+                        {partial && <div className="twgit-partial" role="note">
+                            <p>{labels.partialCommit}</p>
+                            {partial.definitions.length > 0 && <p>{labels.partialDefinitions.replace('{names}', partial.definitions.join(locale.startsWith('ja') ? '、' : ', '))}</p>}
+                            {partial.addedExtensions && <p>{labels.partialExtensions}</p>}
+                        </div>}
+                        {partial && partial.problems.length > 0 && <p role="alert">{labels.partialProblems.replace('{names}',
+                            [...new Set(partial.problems.map(problem => problem.target))].join(locale.startsWith('ja') ? '、' : ', '))}</p>}
+                        {elementContext && omittedStates(elementContext, currentSelection, partial).length > 0 &&
+                            <p role="note">{labels.omittedStates}</p>}
                         <label>{labels.commitLabel}<textarea value={message} rows={3} disabled={panelBusy}
                             onChange={event => setMessage(event.currentTarget.value)}/></label>
                         {/* Kept when the person leaves a field, so other commits, such as a retried save and commit, can use it without one here. */}

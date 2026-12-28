@@ -317,7 +317,7 @@ function mergeBlocks(base: Blocks, current: Blocks, incoming: Blocks, target: st
 }
 
 /** Keeps every renumbered sprite layer distinct, in the merged order. */
-function normalizeLayerOrder(targets: SourceTarget[]) {
+export function normalizeLayerOrder(targets: SourceTarget[]) {
     const layers = targets.map(target => target.layerOrder);
     if (!layers.every(layer => typeof layer === 'number') || new Set(layers).size === layers.length) return;
     [...targets].map((target, index) => ({target, index}))
@@ -349,6 +349,22 @@ function usedVariables(blocks: Blocks) {
         }
     }
     return {variables, lists};
+}
+
+/** IDs, with names, of the variables, lists and messages that a target's blocks refer to. */
+export function projectReferences(target: SourceTarget) {
+    const blocks: Blocks = isRecord(target.blocks) ? target.blocks : {};
+    const broadcasts = new Map<string, string>();
+    const add = (id: unknown, name: unknown) => {if (typeof id === 'string') broadcasts.set(id, String(name));};
+    for (const block of Object.values(blocks)) {
+        if (!isRecord(block)) continue;
+        if (isRecord(block.inputs)) for (const input of Object.values(block.inputs)) {
+            if (Array.isArray(input)) for (const value of input.slice(1)) if (Array.isArray(value) && value[0] === 11) add(value[2], value[1]);
+        }
+        const option = isRecord(block.fields) && block.fields.BROADCAST_OPTION;
+        if (Array.isArray(option)) add(option[1], option[0]);
+    }
+    return {...usedVariables(blocks), broadcasts};
 }
 
 /**

@@ -1,6 +1,7 @@
 import * as git from 'isomorphic-git';
 import type {createMutationFs} from './mutation-fs.js';
 import {GitPanelError, pathParts} from './filesystem.js';
+import {projectDirectories, projectSourceFiles} from './version-files.js';
 
 export function projectScope(folder: string): string {
     const parts = pathParts(folder);
@@ -12,12 +13,11 @@ function safePart(part: string): boolean {
     return part.toLowerCase() !== '.git' && !/[\\\x00-\x1f\x7f]/u.test(part);
 }
 
-/** The sb3-toolchain project inputs, relative to the selected project's root. */
+/** Whether a path is one of the sb3-toolchain project inputs, relative to the selected project's root. */
 export function projectVersionFile(path: string): boolean {
     const parts = pathParts(path);
     if (!parts.length || parts.join('/') !== path || parts.some(part => !safePart(part))) return false;
-    return parts.length === 1 ? ['project.source.json', 'sb3-source.json', 'embedded-extensions.json'].includes(path) :
-        ['assets', 'extensions'].includes(parts[0]);
+    return (parts.length === 1 ? projectSourceFiles as readonly string[] : projectDirectories as readonly string[]).includes(parts[0]);
 }
 
 export interface ProjectRestorePlan {
@@ -52,7 +52,7 @@ export async function planProjectRestore(options: GitOptions, oid: string, folde
             if (!path.startsWith(prefix)) return prefix.startsWith(path + '/') ? undefined : null;
             const relative = path.slice(prefix.length);
             if (!projectVersionFile(relative)) {
-                return ['', 'assets', 'extensions'].includes(relative) ? undefined : null;
+                return ['', ...projectDirectories].includes(relative) ? undefined : null;
             }
             const change = {path, before: await file(before), after: await file(after)};
             if (path === sourcePath && change.after) hasProject = true;
