@@ -179,3 +179,115 @@ test('refs reads the branch fields of a snapshot alone, and follows switches by 
     assert.deepEqual(await repository.refs(), {branch: undefined, head: git('rev-parse', 'main'), branches: ['feature', 'main'],
         remoteBranches: ['score']});
 });
+
+// Deleting a branch: `git branch -D` without writing .git/config.
+const refs = git => git('for-each-ref', '--format=%(refname) %(objectname)').split('\n');
+const remove = async (repository, name, unmerged = false) => run(repository,
+    {kind: 'deleteBranch', name, oid: (await repository.branchDeletion(name)).oid, unmerged});
+
+test('deletes a merged branch, loose or packed, and leaves everything else as it was', async t => {
+    const {root, git, repository} = await fixture(t);
+    git('branch', 'done');
+    git('branch', 'topic/packed');
+    git('config', 'branch.done.remote', 'origin');
+    git('update-ref', 'refs/remotes/origin/done', 'main');
+    git('update-ref', 'refs/pull/origin/7/head', 'feature');
+    git('tag', '-a', 'v1', '-m', 'v1', '--no-sign');
+    git('pack-refs', '--all');
+    // One branch is only in packed-refs; the other also has a newer loose ref over an older packed value.
+    git('update-ref', 'refs/heads/done', 'feature');
+    git('update-ref', 'refs/heads/done', 'main');
+    const config = await fs.readFile(path.join(root, '.git/config'));
+    const before = {...state(git), refs: refs(git), tag: git('rev-parse', 'v1^{}')};
+    assert.deepEqual(await repository.branchDeletion('topic/packed'), {name: 'topic/packed', oid: git('rev-parse', 'main'),
+        message: 'initial', checked: ['main'], unmerged: 0});
+    await remove(repository, 'done');
+    await remove(repository, 'topic/packed');
+    assert.deepEqual({...state(git), refs: refs(git), tag: git('rev-parse', 'v1^{}')},
+        {...before, refs: before.refs.filter(ref => !/^refs\/heads\/(done|topic)/u.test(ref))});
+    assert.deepEqual(await fs.readFile(path.join(root, '.git/config')), config);
+    assert.deepEqual((await repository.read()).branches, ['feature', 'main']);
+    await assert.rejects(fs.access(path.join(root, '.git/logs/refs/heads/done')));
+    git('fsck', '--no-progress');
+    // Nothing is left of topic/, so a branch can take that name.
+    await run(repository, {kind: 'createBranch', name: 'topic', checkout: false});
+    assert.equal(git('rev-parse', 'topic'), git('rev-parse', 'main'));
+});
+
+test('deletes a loose branch with slashes, keeps its neighbours, and creates it again at the same commit', async t => {
+    const {root, git, repository} = await fixture(t);
+    git('branch', 'topic/one', 'feature');
+    git('branch', 'topic/deep/two');
+    const oid = git('rev-parse', 'topic/one');
+    await remove(repository, 'topic/deep/two');
+    await assert.rejects(fs.access(path.join(root, '.git/refs/heads/topic/deep')));
+    assert.equal(git('rev-parse', 'topic/one'), oid);
+    await remove(repository, 'topic/one', true);
+    await assert.rejects(fs.access(path.join(root, '.git/refs/heads/topic')));
+    await run(repository, {kind: 'createBranch', name: 'topic/one', at: oid, checkout: false});
+    assert.equal(git('rev-parse', 'topic/one'), oid);
+});
+
+test('counts the commits that the current branch, main and origin/<name> lack, and deletes them only when told to', async t => {
+    const {git, repository} = await fixture(t);
+    const before = refs(git);
+    const {oid, message, checked, unmerged} = await repository.branchDeletion('feature');
+    assert.deepEqual({oid, message, checked, unmerged}, {oid: git('rev-parse', 'feature'), message: 'feature', checked: ['main'], unmerged: 1});
+    await assert.rejects(run(repository, {kind: 'deleteBranch', name: 'feature', oid, unmerged: false}), {code: 'changed'});
+    assert.deepEqual(refs(git), before);
+    // Another local branch having the commits is not one of the checked branches; origin/<name> is.
+    git('branch', 'copy', 'feature');
+    assert.equal((await repository.branchDeletion('feature')).unmerged, 1);
+    git('update-ref', 'refs/remotes/origin/feature', 'feature');
+    assert.deepEqual((({checked, unmerged}) => ({checked, unmerged}))(await repository.branchDeletion('feature')),
+        {checked: ['main', 'origin/feature'], unmerged: 0});
+    git('update-ref', '-d', 'refs/remotes/origin/feature');
+    // The current branch counts too, and main can be deleted while another branch has its commits.
+    git('switch', '-q', 'copy');
+    assert.deepEqual((({checked, unmerged}) => ({checked, unmerged}))(await repository.branchDeletion('feature')),
+        {checked: ['copy', 'main'], unmerged: 0});
+    assert.deepEqual((({checked, unmerged}) => ({checked, unmerged}))(await repository.branchDeletion('main')), {checked: ['copy'], unmerged: 0});
+    git('switch', '-q', 'main');
+    await remove(repository, 'feature', true);
+    assert.deepEqual((await repository.read()).branches, ['copy', 'main']);
+});
+
+test('refuses the current branch, one used by another worktree, and one that moved after confirming', async t => {
+    const {root, git, repository} = await fixture(t);
+    const linked = await fs.mkdtemp(path.join(os.tmpdir(), 'twgit-linked-'));
+    t.after(() => fs.rm(linked, {recursive: true, force: true}));
+    git('branch', 'moving');
+    git('branch', 'linked');
+    git('worktree', 'add', '-q', path.join(linked, 'tree'), 'linked');
+    const {oid} = await repository.branchDeletion('moving');
+    git('update-ref', 'refs/heads/moving', 'feature');
+    const before = {refs: refs(git), ...state(git)};
+    await assert.rejects(run(repository, {kind: 'deleteBranch', name: 'moving', oid, unmerged: true}), {code: 'changed'});
+    await assert.rejects(repository.branchDeletion('main'), {code: 'branchCurrent'});
+    await assert.rejects(run(repository, {kind: 'deleteBranch', name: 'main', oid, unmerged: true}), {code: 'branchCurrent'});
+    await assert.rejects(repository.branchDeletion('linked'), {code: 'branchInUse'});
+    await assert.rejects(repository.branchDeletion('nothing'), {code: 'invalid'});
+    await fs.writeFile(path.join(root, '.git/packed-refs.lock'), '');
+    await assert.rejects(run(repository, {kind: 'deleteBranch', name: 'moving', oid: git('rev-parse', 'feature'), unmerged: true}), {code: 'changed'});
+    await fs.rm(path.join(root, '.git/packed-refs.lock'));
+    assert.deepEqual({refs: refs(git), ...state(git)}, before);
+});
+
+test('a stopped deletion puts the branch back', async t => {
+    const {git, repository} = await fixture(t);
+    git('branch', 'topic/one');
+    git('pack-refs', '--all');
+    git('update-ref', 'refs/heads/topic/one', 'feature');
+    git('update-ref', 'refs/heads/topic/one', 'main');
+    const before = refs(git);
+    const {oid} = await repository.branchDeletion('topic/one');
+    for (let stop = 1; ; stop++) {
+        let calls = 0;
+        const done = await repository.localOperation({kind: 'deleteBranch', name: 'topic/one', oid, unmerged: false}, () => {
+            if (++calls === stop) throw new Error('stopped');
+        }).then(() => true, error => {assert.match(error.message, /stopped/u);});
+        if (done) break;
+        assert.deepEqual(refs(git), before, `stopped at ${stop}`);
+    }
+    assert.equal(refs(git).some(ref => ref.includes('topic')), false);
+});

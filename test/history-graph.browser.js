@@ -135,7 +135,7 @@ test('the history graph draws lanes, moves with the keyboard and offers each com
     };
     // A commit with a local branch that is not the current one, and an origin branch without a local one.
     const sound = commits.findIndex(commit => commit.refs.some(ref => ref.name === 'sound'));
-    assert.deepEqual(await menuItems(sound), ['ここからブランチを作る…', 'sound に切り替える', 'sound-remote を作って切り替える',
+    assert.deepEqual(await menuItems(sound), ['ここからブランチを作る…', 'sound に切り替える', 'sound を削除…', 'sound-remote を作って切り替える',
         'コミットの ID をコピー']);
     if (screenshots) await page.screenshot({path: path.join(screenshots, 'history-menu.png')});
     await closeMenu();
@@ -200,10 +200,13 @@ test('the history graph draws lanes, moves with the keyboard and offers each com
     // Switch and create from origin call through with the branch name.
     await menuItems(sound);
     await page.getByRole('menuitem', {name: 'sound に切り替える'}).click();
+    await menuItems(sound);
+    await page.getByRole('menuitem', {name: 'sound を削除…'}).click();
+    assert.deepEqual((await page.evaluate(() => calls)).slice(-2), [['switchBranch', 'sound'], ['deleteBranch', 'sound']]);
     await menuItems(score);
     await page.getByRole('menuitem', {name: 'score を作って切り替える'}).click();
     await page.getByRole('button', {name: 'さらに表示'}).click();
-    assert.deepEqual((await page.evaluate(() => calls)).slice(-3), [['switchBranch', 'sound'], ['createFromRemote', 'score'], ['showMore']]);
+    assert.deepEqual((await page.evaluate(() => calls)).slice(-3), [['deleteBranch', 'sound'], ['createFromRemote', 'score'], ['showMore']]);
 
     await page.locator('body').click({position: {x: 470, y: 600}});
     await rows.nth(1).focus();

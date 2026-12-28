@@ -8,7 +8,7 @@ import windowsStyle from '@kubohiroya/turbowarp-plus-editor-windows/styles.css';
 // The host loads the shared dialog frame's stylesheet beside the panel's.
 const style = windowsStyle + gitStyle;
 
-globalThis.mountBranchButton = ({state, locale}) => {
+globalThis.mountBranchButton = ({state, locale, deletes}) => {
     if (!document.getElementById('twgit-style')) document.head.append(Object.assign(document.createElement('style'), {id: 'twgit-style', textContent: style}));
     document.body.style.cssText = 'margin: 0; background: Canvas; font: 12px/1.5 "Helvetica Neue", Helvetica, Arial, sans-serif';
     let bar = document.getElementById('menu-bar');
@@ -30,5 +30,11 @@ globalThis.mountBranchButton = ({state, locale}) => {
         open: () => calls.push(['open']), choose: () => calls.push(['choose']), reload: () => calls.push(['reload']),
         switchBranch: name => operation('switchBranch', name),
         createBranch: (name, checkout) => operation('createBranch', name, checkout),
-        createFromRemote: name => operation('createFromRemote', name)}), document.getElementById('branch'));
+        createFromRemote: name => operation('createFromRemote', name),
+        // `finishDelete` settles a deletion with an `undo` that is recorded like the other operations.
+        ...deletes ? {deleteBranch: name => {
+            globalThis.finishDelete = () => finish({done: true, name, oid: 'abcdef0123456789abcdef0123456789abcdef01',
+                undo: () => operation('undo', name)});
+            return operation('deleteBranch', name);
+        }} : {}}), document.getElementById('branch'));
 };

@@ -1,6 +1,7 @@
 import * as git from 'isomorphic-git';
 import {createReadOnlyFs, errorCode, GitPanelError, pathParts} from './filesystem.js';
 import {createMutationFs} from './mutation-fs.js';
+import {inspectBranchDeletion, stageBranchDeletion} from './branch-deletion.js';
 import {planProjectRestore, projectVersionFile} from './project-version.js';
 import type {ProjectRestorePlan} from './project-version.js';
 import {commitAuthor, type GitAuthor} from './commit-author.js';
@@ -21,7 +22,12 @@ export type LocalOperation =
      * failing, and one that points elsewhere fails with `pullRequestBranch` and is never moved.
      */
     | {kind: 'createBranch'; name: string; fromRemote?: boolean; at?: string; checkout: boolean; reuse?: boolean}
-    | {kind: 'switchBranch'; name: string};
+    | {kind: 'switchBranch'; name: string}
+    /**
+     * Deletes the local branch `name` while it still points at `oid`. Without `unmerged`, it is deleted only while its
+     * commits are on the current branch, `main` or `origin/<name>`. `.git/config` keeps the branch's settings, if any.
+     */
+    | {kind: 'deleteBranch'; name: string; oid: string; unmerged: boolean};
 
 /**
  * The local branch a pull request is opened on: `pr/<number>`, a name `git check-ref-format --branch` accepts. It is
@@ -280,6 +286,10 @@ async function applyLocalOperation(root: FileSystemDirectoryHandle, operation: L
                 await git.checkout({...options, ref: name});
                 if (await git.currentBranch(options) !== name) throw new GitPanelError('changed');
             }
+        } else if (operation.kind === 'deleteBranch') {
+            const deletion = await inspectBranchDeletion(options, operation.name);
+            if (deletion.oid !== operation.oid || deletion.unmerged && !operation.unmerged) throw new GitPanelError('changed');
+            await stageBranchDeletion(options, operation.name);
         } else if (operation.kind === 'stage') {
             await stage(operation.paths);
         } else if (operation.kind === 'unstage') {
