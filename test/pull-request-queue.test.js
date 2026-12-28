@@ -283,6 +283,8 @@ test('pushes the journaled OID without moving local HEAD, and refuses a conflict
         ...access, remote, oid, ref, fetch: send
     });
     await push(approved);
+    // Kept on this device, so the commit is known to be on GitHub without a remote-tracking branch.
+    assert.equal(git(server.client, 'for-each-ref', '--format=%(objectname)', 'refs/tw-plus/sent'), approved);
     const count = server.upstream.length;
     await push(approved);
     assert.equal(server.upstream.length, count + 1);

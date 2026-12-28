@@ -4,6 +4,7 @@ import {createMutationFs} from './mutation-fs.js';
 import {pushWithoutForce, remoteError} from './remote-operations.js';
 import type {GetRemoteSession} from './remote-operations.js';
 import type {Commit} from './repository.js';
+import {sentCommitRef} from './commit-amendment.js';
 import {createGitSmartHttp, remoteUrl} from './smart-http.js';
 
 const emptyOid = '0'.repeat(40);
@@ -148,7 +149,13 @@ type PushNewRef = {
 export async function pushPublicationCommit(options: PushNewRef) {
     if (!/^refs\/heads\/tw-plus\/pr-[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/u.test(options.ref))
         throw new GitPanelError('invalid');
-    return pushNewRef(options);
+    const {root, oid, ref, guard = () => {}} = options;
+    return pushNewRef({...options, async sending() {
+        // Before sending, so a push with an unclear result also counts as sent.
+        const transaction = createMutationFs(root, false);
+        await git.writeRef({fs: transaction.fs, dir: '/', gitdir: '/.git', ref: sentCommitRef(ref.slice('refs/heads/tw-plus/'.length)), value: oid, force: true});
+        await transaction.commit(guard);
+    }});
 }
 
 export const validReleaseTag = (tag: string) => /^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/.test(tag) &&
@@ -159,7 +166,7 @@ export function pushReleaseTag({tag, ...options}: Omit<PushNewRef, 'ref'> & {tag
     return pushNewRef({...options, ref: 'refs/tags/' + tag});
 }
 
-async function pushNewRef({root, remote, oid, ref, getSession, guard = () => {}, signal, fetch}: PushNewRef) {
+async function pushNewRef({root, remote, oid, ref, getSession, guard = () => {}, signal, fetch, sending}: PushNewRef & {sending?(): Promise<void>}) {
     const target = remoteUrl(remote);
     if (!/^[0-9a-f]{40}$/u.test(oid)) throw new GitPanelError('invalid');
     guard();
@@ -178,8 +185,12 @@ async function pushNewRef({root, remote, oid, ref, getSession, guard = () => {},
     try {
         const refs = await git.listServerRefs({...transport, forPush: true, protocolVersion: 1, symrefs: false});
         const current = refs.find(entry => entry.ref === ref);
-        if (current?.oid === oid) return;
+        if (current?.oid === oid) {
+            await sending?.();
+            return;
+        }
         if (current) throw new GitPanelError('diverged');
+        await sending?.();
     } catch (error) {
         throw remoteError(error);
     }

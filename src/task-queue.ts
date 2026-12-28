@@ -197,6 +197,16 @@ export function createSaveCommitQueue({root, journal, projectFolder, guard = () 
     };
 }
 
+/** Whether a saved "Save and Commit" job still has to build on the commit `head` of `branch`, or to be recorded as it. */
+export async function hasUnfinishedCommit(journal: Pick<SaveCommitJournal, 'list'>, root: FileSystemDirectoryHandle, branch: string, head: string) {
+    for (const {job, root: other} of await journal.list()) {
+        if (job.status === 'completed' || job.selection.branch !== branch ||
+            job.selection.head !== head && !('preparedOid' in job && job.preparedOid === head)) continue;
+        if (await root.isSameEntry(other)) return true;
+    }
+    return false;
+}
+
 /** Store the granted handle with the job so two checkouts of the same branch cannot pick up each other's work. */
 export function createIndexedDbSaveCommitJournal(indexedDb: IDBFactory): SaveCommitJournal {
     const storeName = 'jobs';

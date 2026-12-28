@@ -234,6 +234,13 @@ globalThis.mountCommitSelection = async ({locale = 'ja', writable = true, sync =
         renderSideHistory();
     }
     if (openPanel) panel.open(locale);
+    globalThis.forgetOrigin = async () => {
+        const config = new TextDecoder().decode(await read('.git/config'));
+        await write('.git/config', encode(config.replace(/^\[remote "origin"\][^[]*/mu, '')));
+        await panel.refresh();
+    };
+    globalThis.readLastCommits = async () => (await git.log({fs: createMutationFs(root, false).fs, dir: '/', gitdir: '/.git'}))
+        .map(({commit}) => ({message: commit.message, tree: commit.tree}));
     globalThis.refreshCommitSelection = () => panel.refresh();
     globalThis.readCommitAuthor = async () => {
         const options = {fs: createMutationFs(root, false).fs, dir: '/', gitdir: '/.git'};

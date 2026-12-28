@@ -17,6 +17,7 @@ import type {BranchRefs, Repository, Snapshot, FileChange, FileDiff, HistoryComm
 import {BranchButton, BranchIcon, Snackbar, useBranchSnackbar} from './branch-button.js';
 import type {BranchDeletionResult} from './branch-button.js';
 import type {BranchDeletion} from './branch-deletion.js';
+import {createIndexedDbSaveCommitJournal, hasUnfinishedCommit} from './task-queue.js';
 import {changeMarks, fileStatuses} from './change-marks.js';
 import type {ChangeMark, FileStatus, MergedFileVersions} from './change-marks.js';
 import type {BranchButtonState} from './branch-button.js';
@@ -931,10 +932,13 @@ function GitPanel({vm, document, host: panelHost, controller, views}: {
             guard();
             let operation = typeof request === 'function' ? await request(repository, guard) : request;
             let attribution: CommitAttribution | null | undefined;
-            if (operation.kind === 'commit' && host.collaboration) {
+            const recording = operation.kind === 'commit' || operation.kind === 'amendCommit';
+            if ((operation.kind === 'commit' || operation.kind === 'amendCommit') && host.collaboration) {
                 attribution = await host.collaboration.prepareCommit(repository.root, operation.message);
                 guard();
                 if (attribution === null) return {};
+                // Amending would put pair work into a commit without its record.
+                if (attribution?.collaboration && operation.kind === 'amendCommit') throw new GitPanelError('amendPair');
                 if (attribution) operation = {...operation, message: attribution.message,
                     author: attribution.author, explicitAuthor: true};
             }
@@ -942,7 +946,7 @@ function GitPanel({vm, document, host: panelHost, controller, views}: {
                 guard();
                 // Staging records the saved files; edits still in the Editor would be left out without a word.
                 if (operation.kind === 'stage' && host.isProjectDirty()) throw new GitPanelError('saveFirst');
-                if (operation.kind === 'commit' && operation.selection) {
+                if ((operation.kind === 'commit' || operation.kind === 'amendCommit') && operation.selection) {
                     const {project} = current.current;
                     const pending = host.unsavedProjectPaths?.();
                     const prefix = project ? project + '/' : '';
@@ -959,15 +963,16 @@ function GitPanel({vm, document, host: panelHost, controller, views}: {
                 const oid = await repository.localOperation(operation, check);
                 if (oid && attribution?.collaboration) await host.collaboration!.committed(repository.root, oid, attribution.collaboration);
             }
-            if (operation.kind === 'commit') setMessage('');
+            if (recording) setMessage('');
             const snapshot = await repository.read(current.current.project ?? '');
-            if (operation.kind === 'commit' && snapshot.head) {
+            if (recording && snapshot.head) {
                 setRecentCommit({repository, oid: snapshot.head});
                 setTimelinePreview(false);
             }
             const update = {snapshot, changes: snapshot.changes, selected: null, diff: null, commit: null,
-                notice: operation.kind === 'commit' ?
-                    labels.commitAdded.replace('{message}', operation.message.trim().split(/\r?\n/, 1)[0]) : notice};
+                notice: operation.kind === 'commit' || operation.kind === 'amendCommit' ?
+                    (operation.kind === 'commit' ? labels.commitAdded : labels.commitAmended)
+                        .replace('{message}', () => (operation as {message: string}).message.trim().split(/\r?\n/, 1)[0]) : notice};
             if (operation.kind !== 'stage' && operation.kind !== 'unstage') return update;
             const active = current.current.selected;
             if (!active) return update;
@@ -983,6 +988,34 @@ function GitPanel({vm, document, host: panelHost, controller, views}: {
                 throw error;
             }
         }, false, false, waitForOwn);
+    };
+    /** The commit being corrected, and the message the form held before. It ends when HEAD moves. */
+    const [amendment, setAmendment] = useState<{repository: Repository; branch: string; oid: string; message: string; draft: string} | null>(null);
+    const amending = amendment && amendment.repository === state.repository && amendment.oid === state.snapshot?.head &&
+        amendment.branch === state.snapshot.branch ? amendment : null;
+    useEffect(() => {
+        if (!amendment || amending) return;
+        setMessage(amendment.draft);
+        setAmendment(null);
+    }, [amendment, amending]);
+    const readAmendment = async (repository: Repository) => {
+        const value = await repository.commitAmendment();
+        const factory = document.defaultView?.indexedDB;
+        if (factory && await hasUnfinishedCommit(createIndexedDbSaveCommitJournal(factory), repository.root, value.branch, value.oid))
+            throw new GitPanelError('amendQueued');
+        return value;
+    };
+    const toggleAmend = (on: boolean) => {
+        const repository = state.repository;
+        if (!on) {
+            if (amending) setMessage(amending.draft);
+            setAmendment(null);
+        } else if (repository) void run(async () => {
+            const value = await readAmendment(repository);
+            setAmendment({repository, ...value, draft: message});
+            setMessage(value.message);
+            return {};
+        });
     };
     const [newBranch, setNewBranch] = useState('');
     const [switchAfterCreate, setSwitchAfterCreate] = useState(true);
@@ -1279,6 +1312,8 @@ function GitPanel({vm, document, host: panelHost, controller, views}: {
         const change = pending.get(path);
         return change && !unsaved.has(path) ? [{path, oid: change.after}] : [];
     });
+    const commitReady = !panelBusy && !!message.trim() && !(needsAuthor && !isValidAuthor(authorDraft)) &&
+        (filesToCommit.length > 0 || !!amending && message.trim() !== amending.message);
     const filteredPaths = !commitView && onlySelectedFiles ? new Set(filesToCommit.map(file => file.path)) : undefined;
     const visibleSavedFiles = filteredPaths ? savedFiles.filter(file => filteredPaths.has(file.path)) : savedFiles;
     const toggleCommitFiles = (selected: readonly string[], included: boolean) => {
@@ -1634,16 +1669,26 @@ function GitPanel({vm, document, host: panelHost, controller, views}: {
                     </div>}
                     </div>
                 </main>
-                {writable && snapshot?.branch && savedFiles.length > 0 && <footer className="twgit-commit-footer">
+                {writable && snapshot?.branch && (savedFiles.length > 0 || snapshot.head) && <footer className="twgit-commit-footer">
                     <form className="twgit-commit" aria-label={labels.nextRecord} onSubmit={event => {
                         event.preventDefault();
-                        if (!filesToCommit.length || !message.trim() || panelBusy || needsAuthor && !isValidAuthor(authorDraft)) return;
+                        if (!commitReady) return;
                         const typed = needsAuthor ? {name: authorDraft.name.trim(), email: authorDraft.email.trim()} : undefined;
                         if (typed) saveAuthor(typed);
-                        void localOperation({kind: 'commit', message, author: host.localWrite?.author?.() ?? typed,
-                            selection: {branch: snapshot.branch!, head: snapshot.head, files: filesToCommit}}, labels.committed);
+                        const author = host.localWrite?.author?.() ?? typed;
+                        const selection = {branch: snapshot.branch!, head: snapshot.head, files: filesToCommit};
+                        if (amending) void localOperation(async (repository, guard) => {
+                            const {oid} = await readAmendment(repository);
+                            guard();
+                            if (oid !== amending.oid) throw new GitPanelError('changed');
+                            return {kind: 'amendCommit', head: oid, message, author, ...filesToCommit.length ? {selection} : {}};
+                        });
+                        else void localOperation({kind: 'commit', message, author, selection}, labels.committed);
                     }}>
-                        <p role="status">{labels.selectedFiles.replace('{count}', String(filesToCommit.length))}</p>
+                        {snapshot.head && <label className="twgit-amend"><input type="checkbox" checked={!!amending} disabled={panelBusy}
+                            onChange={event => toggleAmend(event.currentTarget.checked)}/> {labels.amendCommit}</label>}
+                        {amending && <p>{labels.amendHelp}</p>}
+                        {(savedFiles.length > 0 || amending) && <><p role="status">{labels.selectedFiles.replace('{count}', String(filesToCommit.length))}</p>
                         <label>{labels.commitLabel}<textarea value={message} rows={3} disabled={panelBusy}
                             onChange={event => setMessage(event.currentTarget.value)}/></label>
                         {/* Kept when the person leaves a field, so other commits, such as a retried save and commit, can use it without one here. */}
@@ -1659,8 +1704,8 @@ function GitPanel({vm, document, host: panelHost, controller, views}: {
                                 onChange={event => {const email = event.currentTarget.value; setAuthorDraft(author => ({...author, email}));}}/></label>
                         </fieldset>}
                         <button className="twgit-primary" type="submit"
-                            disabled={panelBusy || !filesToCommit.length || !message.trim() || needsAuthor && !isValidAuthor(authorDraft)}>
-                            {labels.commitButton}</button>
+                            disabled={!commitReady}>
+                            {amending ? labels.amendButton : labels.commitButton}</button></>}
                     </form>
                 </footer>}
                 </div>}
