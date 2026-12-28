@@ -9,7 +9,7 @@ import {gitHubRepositoryFromOrigin} from './github-pull-requests.js';
 import {createProjectSourceDiff} from './project-source-patch.js';
 import type {ProjectSourceReviewFile} from './project-source-review.js';
 import {runLocalOperation} from './local-operations.js';
-import type {LocalOperation} from './local-operations.js';
+import type {CommitFile, LocalOperation} from './local-operations.js';
 import {planDiscard, type DiscardPlan} from './discard-changes.js';
 import {readCommitAmendment, type CommitAmendment} from './commit-amendment.js';
 import {inspectBranchDeletion} from './branch-deletion.js';
@@ -19,9 +19,12 @@ import type {ProjectAssetLoader, ProjectVersion} from './project-assets.js';
 import type {FileVersion} from './change-marks.js';
 import {projectDirectories, projectSourceFiles} from './version-files.js';
 import {planProjectRestore, projectScope, projectVersionFile} from './project-version.js';
+import {composeManifest, composeProject} from './partial-project.js';
+import type {ProjectChangeList} from './project-change-model.js';
 import {createMergePlan, mergeRepositoryFilePrefix, type MergePlan, type MergePlanBranch, type MergePlanFiles} from './merge-plan.js';
 import {prepareMergeCommit, type ValidateMergeProject} from './merge-plan-commit.js';
-import type {FileVersions} from './project-folder-merge.js';
+import {projectAssetNames, type FileVersions} from './project-folder-merge.js';
+import {parseSourceProject} from './project-source-merge.js';
 
 export {createReadOnlyFs, GitPanelError} from './filesystem.js';
 export {pullRequestRef} from './remote-operations.js';
@@ -881,6 +884,89 @@ export async function openRepository(root: FileSystemDirectoryHandle) {
         await fs.checkReads();
         return {before: before.source, after: after.source, assetsDirectory: {before: before.assetsDirectory, after: after.assetsDirectory}};
     };
+    /**
+     * The files that record only the selected rows of a project folder, with `others` from the working tree. The
+     * project file and `sb3-source.json` are built for the commit; the assets and extension files follow the rows.
+     * `validate` throws for a version that cannot be opened. It is not asked when the last commit already is one.
+     */
+    const selectProjectElements = async (snapshot: Snapshot, folder: string, list: ProjectChangeList, keys: ReadonlySet<string>,
+        others: readonly string[], validate?: (files: Map<string, Uint8Array<ArrayBuffer>>) => void): Promise<CommitFile[]> => {
+        const scope = projectScope(folder);
+        const {before, after, assetsDirectory} = await readProject(snapshot, folder, {kind: 'worktree'});
+        if (before === null || after === null || !snapshot.head) throw new GitPanelError('changed');
+        const partial = composeProject(before, after, list, keys);
+        if (partial.problems.length) throw new GitPanelError('partialInvalid');
+        const prefix = scope ? scope + '/' : '';
+        const encode = (text: string) => new TextEncoder().encode(text);
+        const work = async (path: string) => {
+            try {return Uint8Array.from(await fs.promises.readFile('/' + path) as Uint8Array);}
+            catch (error) {
+                if (errorCode(error) === 'ENOENT' || errorCode(error) === 'ENOTDIR') return null;
+                throw error;
+            }
+        };
+        const files = new Map<string, CommitFile>();
+        const add = async (path: string, content?: Uint8Array | null) => {
+            const bytes = await work(path);
+            const oid = bytes && (await git.hashBlob({object: bytes})).oid;
+            files.set(path, content === undefined ? {path, oid} : {path, oid, content});
+        };
+        const pending = new Map(snapshot.changes.map(change => [change.path, change]));
+        for (const path of others) await add(path);
+        await add(prefix + 'project.source.json', encode(partial.text));
+        // The rows were chosen from this version of the project file.
+        if (files.get(prefix + 'project.source.json')!.oid !== pending.get(prefix + 'project.source.json')?.after) throw new GitPanelError('changed');
+
+        const tracked = await entries(snapshot.head, scope);
+        const directory = assetsDirectory.after;
+        for (const name of partial.assets) {
+            const path = `${prefix}${directory}/${name}`;
+            if (!tracked.has(path)) await add(path);
+        }
+        for (const name of partial.baseAssets) {
+            const path = `${prefix}${assetsDirectory.before}/${name}`;
+            if (!partial.assets.has(name) && tracked.has(path)) await add(path, null);
+        }
+        const manifestPath = prefix + 'sb3-source.json';
+        const manifestEntry = tracked.get(manifestPath);
+        const manifest = await work(manifestPath);
+        if (manifestEntry && manifest) {
+            const {blob} = await git.readBlob({...options, cache, oid: manifestEntry.oid});
+            const text = new TextDecoder().decode(blob);
+            const project = parseSourceProject(after);
+            const composed = composeManifest(text, new TextDecoder().decode(manifest), partial.assets,
+                new Set([...partial.baseAssets, ...projectAssetNames(project)]));
+            if (composed !== text) await add(manifestPath, encode(composed));
+        }
+        if (partial.extensions) for (const path of pending.keys()) {
+            if (path === prefix + 'embedded-extensions.json' || path.startsWith(prefix + 'extensions/')) await add(path);
+        }
+        if (validate) {
+            const version = async () => {
+                const result = new Map<string, Uint8Array<ArrayBuffer>>();
+                for (const [path, entry] of tracked) {
+                    if (path.startsWith(prefix) && projectVersionFile(path.slice(prefix.length))) {
+                        result.set(path.slice(prefix.length), Uint8Array.from((await git.readBlob({...options, cache, oid: entry.oid})).blob));
+                    }
+                }
+                return result;
+            };
+            const recorded = await version();
+            let valid = true;
+            try {validate(new Map(recorded));} catch {valid = false;}
+            for (const {path, content} of files.values()) {
+                const relative = path.slice(prefix.length);
+                if (!path.startsWith(prefix) || !projectVersionFile(relative)) continue;
+                const bytes = content === undefined ? await work(path) : content;
+                if (bytes) recorded.set(relative, Uint8Array.from(bytes));
+                else recorded.delete(relative);
+            }
+            if (valid) try {validate(recorded);} catch {throw new GitPanelError('partialInvalid');}
+        }
+        await assertSnapshot(snapshot);
+        await fs.checkReads();
+        return [...files.values()];
+    };
     const hasCommit = async (oid: string) => {
         try {
             await git.readCommit({...options, cache, oid});
@@ -1132,6 +1218,10 @@ export async function openRepository(root: FileSystemDirectoryHandle) {
         readPullRequest: (head: string, base: PullRequestBase) => serial(() => readPullRequest(head, base)),
         pullRequestCommits: (head: string, base: string, signal: AbortSignal) =>
             serial(() => pullRequestCommits(head, base, signal)),
+        /** The files of a commit that records only the selected rows of the project folder. Writes nothing. */
+        selectProjectElements: (snapshot: Snapshot, folder: string, list: ProjectChangeList, keys: ReadonlySet<string>,
+            others: readonly string[], validate?: (files: Map<string, Uint8Array<ArrayBuffer>>) => void) =>
+            serial(() => selectProjectElements(snapshot, folder, list, keys, others, validate)),
         /** Stages, unstages or commits; see `runLocalOperation`. `guard` throws to stop before each write. */
         localOperation: (operation: LocalOperation, guard: () => void) => serial(async () => {
             // After an unclear push, only a fetch tells whether the commit is on GitHub.

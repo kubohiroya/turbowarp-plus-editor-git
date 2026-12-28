@@ -237,11 +237,11 @@ test('shows the host repository title, refreshes renamed titles and reuses its a
     await expect(identity.locator('strong')).toHaveText('名前を変更した作品');
 });
 
-test('selects project elements from the left, synchronizes shared files and commits only the checked files', async t => {
+test('selects project elements from the left, keeps them apart from the project file and commits the checked files', async t => {
     const {page, panel} = await open(t, {locale: 'ja'});
     await panel.getByRole('list', {name: 'ローカル Git の表示'}).getByRole('button', {name: 'コミット', exact: true}).click();
     const code = panel.locator('[data-git-element="code"]').locator('..');
-    const settings = panel.locator('[data-git-element="settings"]').locator('..');
+    const settings = panel.locator('[data-git-element="state"]').locator('..');
     const costume = panel.locator('[data-git-element="costumes"]').locator('..');
     await expect(panel.getByRole('heading', {name: 'コミットするファイルの選択', exact: true})).toBeVisible();
     const groups = panel.locator('.twgit-selection-section');
@@ -273,23 +273,35 @@ test('selects project elements from the left, synchronizes shared files and comm
     await code.getByRole('checkbox').focus();
     await page.keyboard.press('Space');
     await expect(code.getByRole('checkbox')).toBeChecked();
-    await expect(settings.getByRole('checkbox')).toBeChecked();
+    await expect(settings.getByRole('checkbox')).not.toBeChecked();
     await expect(code).toContainText('コミットに含める');
+    await expect(panel.locator('.twgit-partial')).toContainText('選んだ項目だけを記録します');
     await expect(code.locator('[data-git-status="unstaged"]')).toHaveCount(0);
-    await expect(costume.getByRole('checkbox')).toHaveAttribute('aria-checked', 'mixed');
-    await expect(costume).toContainText('一部をコミットに含める');
+    await expect(costume.getByRole('checkbox')).not.toBeChecked();
     await expect(panel.getByRole('status').filter({hasText: '選択したファイル 1 件'})).toBeVisible();
     await panel.getByText('ファイル単位の一覧', {exact: true}).click();
     const projectFile = panel.getByRole('checkbox', {name: 'コミットに含める: project.source.json', exact: true});
-    await expect(projectFile).toBeChecked();
+    await expect(projectFile).toHaveAttribute('aria-checked', 'mixed');
+    const newAsset = panel.getByRole('checkbox', {name: 'コミットに含める: assets/new.svg', exact: true});
+    await expect(newAsset).toBeDisabled();
+    await projectFile.check();
+    await expect(settings.getByRole('checkbox')).toBeChecked();
+    await expect(costume.getByRole('checkbox')).toHaveAttribute('aria-checked', 'mixed');
+    await expect(costume).toContainText('一部をコミットに含める');
+    await expect(panel.locator('.twgit-partial')).toHaveCount(0);
     await projectFile.uncheck();
     await expect(code.getByRole('checkbox')).not.toBeChecked();
     await expect(settings.getByRole('checkbox')).not.toBeChecked();
     await expect(code).toContainText('Git のインデックスに未追加');
     await expect(costume.getByRole('checkbox')).not.toBeChecked();
     await costume.getByRole('checkbox').check();
-    await expect(code.getByRole('checkbox')).toBeChecked();
-    await expect(settings.getByRole('checkbox')).toBeChecked();
+    await expect(code.getByRole('checkbox')).not.toBeChecked();
+    await expect(newAsset).toBeChecked();
+    // Every row together is the project as it is.
+    await code.getByRole('checkbox').check();
+    await settings.getByRole('checkbox').check();
+    await expect(projectFile).toHaveAttribute('aria-checked', 'true');
+    await expect(newAsset).toBeEnabled();
     await expect(costume.getByRole('checkbox')).toHaveAttribute('aria-checked', 'true');
     await expect(costume).toContainText('コミットに含める');
     const notes = panel.getByRole('checkbox', {name: 'コミットに含める: notes.txt', exact: true});
@@ -670,8 +682,8 @@ test('the selected-files filter toggles without changing selection and commits o
     await code.getByRole('checkbox').check();await filter.click();
     await expect(code.getByRole('checkbox')).toBeChecked();
     await expect(notes).toHaveCount(0);
-    // Shared project.source.json remains selected, while its unselected asset stays out of the file list.
-    await expect(left.locator('[data-git-element="costumes"]').locator('..').getByRole('checkbox')).toHaveAttribute('aria-checked', 'mixed');
+    // The other rows of project.source.json are not recorded, so they stay out as well.
+    await expect(left.locator('[data-git-element]')).toHaveCount(1);
     await left.locator('.twgit-file-list > summary').click();
     await expect(left.locator('.twgit-file-list')).toContainText('project.source.json');
     await expect(left.locator('.twgit-file-list')).not.toContainText('assets/new.svg');
@@ -1029,4 +1041,72 @@ test('merge step shares the timeline and splitter, and history selection opens a
     await expect(panel.locator('.twgit-timeline-preview-changes')).toBeVisible();
     const after = await page.evaluate(() => inspectCommitSelection());
     assert.equal(after.head, before.head);assert.deepEqual(after.index, before.index);assert.deepEqual(after.changes, before.changes);
+});
+
+test('commits the code of one sprite and leaves the other changes of the project file uncommitted', async t => {
+    const {page, panel} = await open(t, {locale: 'ja', twoSprites: true});
+    await panel.getByRole('list', {name: 'ローカル Git の表示'}).getByRole('button', {name: 'コミット', exact: true}).click();
+    const row = name => panel.getByRole('checkbox', {name, exact: true});
+    const state = row('コミットに含める: Cat: 状態: X 座標');
+    await expect(state).toHaveAttribute('title', /実行しただけでも変わります/);
+    await row('コミットに含める: Cat: コード: 1 か所').check();
+    await expect(row('コミットに含める: Dog: コード: 1 か所')).not.toBeChecked();
+    await expect(state).not.toBeChecked();
+    if (process.env.TWGIT_SCREENSHOTS) {
+        await panel.locator('[data-git-element="code"]').first().click();
+        await mkdir(process.env.TWGIT_SCREENSHOTS, {recursive: true});
+        await page.screenshot({path: process.env.TWGIT_SCREENSHOTS + '/partial-commit-ja.png'});
+    }
+    const working = await page.evaluate(() => readWorkingProject());
+    await panel.getByLabel('コミットメッセージ').fill('ネコだけ');
+    await panel.getByRole('button', {name: 'コミットの実行', exact: true}).click();
+    await expect(panel.locator('[data-git-snackbar]').getByRole('status')).toHaveText('コミット「ネコだけ」を履歴に追加しました。');
+    const recorded = await page.evaluate(() => readRecordedProject());
+    const steps = project => project.targets.slice(1).map(target => target.blocks.move.inputs.STEPS[1][1]);
+    assert.deepEqual(steps(recorded), ['20', '10']);
+    assert.equal(recorded.targets[1].x, 0);
+    assert.equal(recorded.targets[1].costumes[0].md5ext, 'old.svg');
+    assert.deepEqual(await page.evaluate(() => readWorkingProject()), working);
+    await expect(row('コミットに含める: Cat: コード: 1 か所')).toHaveCount(0);
+    await expect(row('コミットに含める: Dog: コード: 1 か所')).not.toBeChecked();
+    assert.deepEqual((await page.evaluate(() => inspectCommitSelection())).committedPaths, ['project.source.json']);
+});
+
+test('plays the sound before and after a change, one at a time, and reads nothing before that', async t => {
+    const {page, panel} = await open(t, {locale: 'ja', sounds: true});
+    await panel.getByRole('list', {name: 'ローカル Git の表示'}).getByRole('button', {name: 'コミット', exact: true}).click();
+    const sound = name => panel.locator('[data-git-element="sounds"]').filter({hasText: name});
+    const button = name => panel.getByRole('button', {name, exact: true});
+    const playing = () => page.evaluate(() => players.filter(player => !player.paused).length);
+    await sound('Meow').click();
+    await expect(panel.locator('[data-sound-version="before"]')).toContainText('30.0 秒');
+    assert.deepEqual(await page.evaluate(() => [soundUrls.created, players.length]), [0, 0]);
+    await button('再生: 変更前').focus();
+    await page.keyboard.press('Enter');
+    await expect(button('停止: 変更前')).toBeVisible();
+    await expect.poll(playing).toBe(1);
+    if (process.env.TWGIT_SCREENSHOTS) {
+        await mkdir(process.env.TWGIT_SCREENSHOTS, {recursive: true});
+        await page.screenshot({path: process.env.TWGIT_SCREENSHOTS + '/sound-comparison-ja.png'});
+    }
+    await button('再生: 変更後').click();
+    await expect(button('再生: 変更前')).toBeVisible();
+    await expect.poll(playing).toBe(1);
+    // It ends by itself.
+    await expect(button('再生: 変更後')).toBeVisible();
+    await button('再生: 変更前').click();
+    await expect(button('停止: 変更前')).toBeVisible();
+    await button('停止: 変更前').click();
+    await expect.poll(playing).toBe(0);
+    await button('再生: 変更前').click();
+    await expect(button('停止: 変更前')).toBeVisible();
+    await sound('Gone').click();
+    await expect.poll(playing).toBe(0);
+    await expect(button('再生: 変更前')).toBeVisible();
+    await expect(panel.locator('[data-sound-version="after"]')).toContainText('この版にはありません');
+    await sound('Broken').click();
+    await button('再生: 変更後').click();
+    await expect(panel.locator('[data-sound-version="after"]').getByRole('alert')).toHaveText('このブラウザーでは、この音を再生できません。');
+    await expect(panel.locator('.twgit-element-values')).toBeVisible();
+    assert.deepEqual(await page.evaluate(() => soundUrls.created - soundUrls.revoked), 0);
 });

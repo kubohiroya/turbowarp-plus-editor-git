@@ -9,7 +9,12 @@ export interface ChangedFile {
     group: ChangeGroup;
 }
 
-export type ProjectElementKind = 'code' | 'costumes' | 'sounds' | 'data' | 'settings';
+/**
+ * `data` holds the definitions of variables, lists and messages, and `values` the contents of variables and lists.
+ * `state` holds what running the project changes as well, such as the position. Neither is meant to be recorded
+ * without thought, so both stay apart from the rows that a person edits.
+ */
+export type ProjectElementKind = 'code' | 'costumes' | 'sounds' | 'data' | 'values' | 'settings' | 'state';
 export type ProjectChangeStatus = 'added' | 'removed' | 'updated';
 
 /** One row of the project-shaped change list: something a person recognizes in the Editor. */
@@ -30,6 +35,8 @@ export interface ProjectElementChange {
      * project-level rows (`monitors`, `extensions`, `meta`).
      */
     properties?: string[];
+    /** Each changed variable or list by name, for values rows. */
+    values?: {id: string; name: string; before?: unknown; after?: unknown}[];
     /** Number of changed code items (as counted by the review comparison), for code rows. */
     scripts?: number;
     /** The changed repository files behind this row, so the details view can show them with their Git groups. */
@@ -43,7 +50,7 @@ export interface ProjectTargetChanges {
     status: ProjectChangeStatus;
     before?: ProjectTarget;
     after?: ProjectTarget;
-    /** In the order code, costumes, sounds, data, settings; costumes and sounds in their order in the target. */
+    /** In the order code, costumes, sounds, data, values, settings, state; costumes and sounds in their order in the target. */
     elements: ProjectElementChange[];
 }
 
@@ -69,6 +76,11 @@ export interface OrganizeProjectChangesInput {
 }
 
 const targetDataKeys = ['variables', 'lists', 'broadcasts'] as const;
+/** Target properties that change while the project runs. */
+export const stateKeys: ReadonlySet<string> = new Set(['x', 'y', 'size', 'direction', 'visible', 'currentCostume', 'layerOrder', 'volume',
+    'tempo', 'videoTransparency', 'videoState']);
+/** The contents of a variable or list that is recorded without a value. */
+export const definitionDefault = (section: string) => section === 'lists' ? [] : 0;
 const nonSettingKeys = new Set(['blocks', 'costumes', 'sounds', ...targetDataKeys]);
 
 const propertyLabels = new Map<string, readonly [string, string]>([
@@ -81,7 +93,9 @@ const propertyLabels = new Map<string, readonly [string, string]>([
     ['rotationStyle', ['回転方法', 'Rotation style']], ['tempo', ['テンポ', 'Tempo']],
     ['videoTransparency', ['ビデオの透明度', 'Video transparency']], ['videoState', ['ビデオの状態', 'Video state']],
     ['textToSpeechLanguage', ['音声合成の言語', 'Text to speech language']], ['monitors', ['モニター', 'Monitors']],
-    ['extensions', ['拡張機能', 'Extensions']], ['meta', ['作品の情報', 'Project metadata']]
+    ['extensions', ['拡張機能', 'Extensions']], ['meta', ['作品の情報', 'Project metadata']],
+    ['blockLayout', ['ブロックの内部の情報', 'Internal block data']], ['costumeOrder', ['コスチューム・背景の順番', 'Costume order']],
+    ['soundOrder', ['音の順番', 'Sound order']], ['targetOrder', ['スプライトの順番', 'Sprite order']]
 ]);
 
 /** The Japanese or English name of a project or target property key; unknown keys are returned as they are. */
@@ -131,6 +145,35 @@ function pairEntries(before: Record<string, unknown>[], after: Record<string, un
 
 function changedKeys(before: Record<string, unknown>, after: Record<string, unknown>, skip: (key: string) => boolean) {
     return [...new Set([...Object.keys(after), ...Object.keys(before)])].filter(key => !skip(key) && !equal(before[key], after[key]));
+}
+
+const fieldsOf = (value: unknown) => isRecord(value) ? value : {};
+
+/** Splits changed variables and lists into their definitions and their contents. */
+function dataChanges(before: Record<string, unknown>, after: Record<string, unknown>) {
+    const definitions: string[] = [];
+    const values: NonNullable<ProjectElementChange['values']> = [];
+    for (const section of targetDataKeys) {
+        const old = fieldsOf(before[section]), next = fieldsOf(after[section]);
+        const rest = (entry: unknown) => section !== 'broadcasts' && Array.isArray(entry) ? [entry[0], ...entry.slice(2)] : entry;
+        const ids = [...new Set([...Object.keys(next), ...Object.keys(old)])];
+        if (ids.some(id => !equal(rest(old[id]), rest(next[id])))) definitions.push(section);
+        if (section === 'broadcasts') continue;
+        for (const id of ids) {
+            const a = old[id], b = next[id];
+            // A removed definition takes its contents along.
+            if (!Array.isArray(b)) continue;
+            const base = Array.isArray(a) ? a[1] : definitionDefault(section);
+            if (!equal(base, b[1])) values.push({id, name: String(b[0]), ...Array.isArray(a) ? {before: a[1]} : {}, after: b[1]});
+        }
+    }
+    return {definitions, values};
+}
+
+/** Whether the names that both versions have are in a different order. */
+function reordered(before: string[], after: string[]) {
+    const [old, next] = [new Set(before), new Set(after)];
+    return !equal(before.filter(name => next.has(name)), after.filter(name => old.has(name))) && old.size === before.length && next.size === after.length;
 }
 
 /** Arranges the changed files of one project folder by stage, sprite and element. Pure; reads nothing. */
@@ -188,12 +231,22 @@ export function organizeProjectChanges(input: OrganizeProjectChangesInput): Proj
         }
         if (a && b) {
             const oldFields = a as unknown as Record<string, unknown>, newFields = b as unknown as Record<string, unknown>;
-            const data = changedKeys(oldFields, newFields, property => !(targetDataKeys as readonly string[]).includes(property));
-            if (data.length) elements.push({key: JSON.stringify([key, 'data', '']), kind: 'data', status, properties: data, files: useProject()});
-            const settings = changedKeys(oldFields, newFields, property => nonSettingKeys.has(property));
+            const {definitions, values} = dataChanges(oldFields, newFields);
+            if (definitions.length) {
+                elements.push({key: JSON.stringify([key, 'data', '']), kind: 'data', status, properties: definitions, files: useProject()});
+            }
+            if (values.length) elements.push({key: JSON.stringify([key, 'values', '']), kind: 'values', status, values, files: useProject()});
+            const settings = changedKeys(oldFields, newFields, property => nonSettingKeys.has(property) || stateKeys.has(property));
+            // Differences that no other row shows, so that every change of the file belongs to a row.
+            if (!count && !equal(a.blocks, b.blocks)) settings.push('blockLayout');
+            for (const [kind, property] of [['costumes', 'costumeOrder'], ['sounds', 'soundOrder']] as const) {
+                if (reordered(entriesOf(a, kind).map(nameOf), entriesOf(b, kind).map(nameOf))) settings.push(property);
+            }
             if (settings.length) {
                 elements.push({key: JSON.stringify([key, 'settings', '']), kind: 'settings', status, properties: settings, files: useProject()});
             }
+            const state = changedKeys(oldFields, newFields, property => !stateKeys.has(property));
+            if (state.length) elements.push({key: JSON.stringify([key, 'state', '']), kind: 'state', status, properties: state, files: useProject()});
         } else {
             projectUsed = true;
         }
@@ -207,6 +260,10 @@ export function organizeProjectChanges(input: OrganizeProjectChangesInput): Proj
         key: JSON.stringify(['project', 'settings', property]), kind: 'settings', status: statusOf(before[property], after[property]),
         properties: [property], files: useProject()
     }));
+    if (reordered(before.targets.map(targetKey), after.targets.map(targetKey))) project.push({
+        key: JSON.stringify(['project', 'settings', 'targetOrder']), kind: 'settings', status: 'updated',
+        properties: ['targetOrder'], files: useProject()
+    });
     if (projectUsed) explained.add(projectPath);
     return {targets, project, other: files.filter(file => !explained.has(file.path))};
 }

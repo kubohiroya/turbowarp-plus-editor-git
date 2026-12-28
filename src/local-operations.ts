@@ -54,7 +54,15 @@ const missing = (error: unknown) => ['ENOENT', 'ENOTDIR', 'NotFoundError'].inclu
 export interface CommitSelection {
     branch: string;
     head: string | null;
-    files: readonly {path: string; oid: string | null}[];
+    files: readonly CommitFile[];
+}
+
+export interface CommitFile {
+    path: string;
+    /** The version in the working tree, `null` when the file is not there. It is checked and never written. */
+    oid: string | null;
+    /** What to record in place of the working tree's version; `null` leaves the file out of the commit's tree. */
+    content?: Uint8Array | null;
 }
 
 interface QueuedCommit {
@@ -122,6 +130,24 @@ async function applyLocalOperation(root: FileSystemDirectoryHandle, operation: L
                 if (await exists('/' + path)) await git.add({...options, filepath: path});
                 else await git.remove({...options, filepath: path});
             }
+        };
+        /** Puts the files of a commit into the index: the working tree's versions, or the content built for the commit. */
+        const stageSelection = async (selection: CommitSelection) => {
+            await stage(selection.files.filter(file => file.content === undefined).map(file => file.path));
+            const recorded = new Map(selection.files.map(file => [file.path, file.oid]));
+            for (const {path, content} of selection.files) {
+                if (content === undefined) continue;
+                pathParts(path);
+                if (content) {
+                    const oid = await git.writeBlob({...options, blob: content});
+                    await git.updateIndex({...options, filepath: path, oid, mode: 0o100644, add: true});
+                    recorded.set(path, oid);
+                } else {
+                    await git.remove({...options, filepath: path});
+                    recorded.set(path, null);
+                }
+            }
+            await assertIndex(options, selection.head, recorded, true);
         };
         // Another tool is in the middle of a merge, rebase or its own write: leave the repository to it.
         for (const path of ['/.git/index.lock', '/.git/MERGE_HEAD', '/.git/CHERRY_PICK_HEAD', '/.git/REVERT_HEAD',
@@ -352,8 +378,7 @@ async function applyLocalOperation(root: FileSystemDirectoryHandle, operation: L
             if (selection) {
                 await assertWorktree(options.fs, selection.files);
                 restoreIndex = await prepareSelectedCommit(options, selection);
-                await stage(selection.files.map(file => file.path));
-                await assertIndex(options, oid, new Map(selection.files.map(file => [file.path, file.oid])), true);
+                await stageSelection(selection);
             }
             commitOid = await git.commit({...options, message: message + '\n', author: commit.author, committer,
                 parent: commit.parent, tree: selection ? undefined : commit.tree});
@@ -388,8 +413,7 @@ async function applyLocalOperation(root: FileSystemDirectoryHandle, operation: L
                     throw new GitPanelError('changed');
                 await assertWorktree(options.fs, selection.files);
                 restoreIndex = await prepareSelectedCommit(options, selection);
-                await stage(selection.files.map(file => file.path));
-                await assertIndex(options, selection.head, new Map(selection.files.map(file => [file.path, file.oid])), true);
+                await stageSelection(selection);
             }
             const staged = (await git.statusMatrix({...options, refresh: false})).some(([, head, , stage]) => head !== stage);
             if (!staged) throw new GitPanelError('nothingStaged');
