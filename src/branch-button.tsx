@@ -19,6 +19,9 @@ export interface BranchButtonState extends BranchRefs {
     /** Whether a project folder is selected in the panel, so a switch can offer to reload it. */
     project: boolean;
 }
+/** How deleting a branch ended. `undo` creates it again at the commit it pointed at. */
+export type BranchDeletionResult = {done: true; name: string; oid: string; undo(): Promise<HistoryActionResult>} |
+    {done: false; error?: string};
 /** What the branch button asks the Git panel to do. Branch operations resolve as the panel's own buttons do. */
 export interface BranchButtonActions {
     open(): void;
@@ -30,6 +33,8 @@ export interface BranchButtonActions {
     createBranch(name: string, checkout: boolean): Promise<HistoryActionResult>;
     /** Creates a local branch from `origin/<name>` and switches to it. */
     createFromRemote(name: string): Promise<HistoryActionResult>;
+    /** Asks, then deletes a local branch other than the current one. Without it, the menu offers no deletion. */
+    deleteBranch?(name: string): Promise<BranchDeletionResult>;
 }
 export interface BranchButtonProps extends BranchButtonActions {
     state: BranchButtonState;
@@ -87,7 +92,7 @@ export function Snackbar({snack, closeLabel, onClose, withinPanel = false}: {
  * A declined confirmation tells nothing. `restoreFocus` takes the focus back when the snackbar closes from inside.
  */
 export function useBranchSnackbar(locale: string, project: boolean, actions: Pick<BranchButtonActions, 'open' | 'reload'>,
-    restoreFocus?: () => void) {
+    restoreFocus?: () => void, withinPanel = false) {
     const labels = labelsFor(locale);
     const [snack, setSnack] = useState<Snack | null>(null);
     const snacks = useRef(0);
@@ -103,12 +108,21 @@ export function useBranchSnackbar(locale: string, project: boolean, actions: Pic
             else show(labels.switchedShort, false, project ? {label: labels.reload, run: actions.reload} : undefined);
         } else if (result.error) show(result.error, true, {label: labels.openPanel, run: actions.open});
     };
-    const element = snack && <Snackbar key={snack.id} snack={snack} closeLabel={labels.close} onClose={focus => {
+    const reportDeletion = (result: BranchDeletionResult) => {
+        if (!result.done) return report(result, false);
+        show(labels.branchDeleted.replace('{name}', () => result.name).replace('{oid}', result.oid.slice(0, 8)), false, {label: labels.undo, run: () => {
+            void result.undo().then(undone => {
+                if (undone.done) show(labels.branchRestored, false);
+                else report(undone, false);
+            });
+        }});
+    };
+    const element = snack && <Snackbar key={snack.id} snack={snack} withinPanel={withinPanel} closeLabel={labels.close} onClose={focus => {
         setSnack(previous => previous?.id === snack.id ? null : previous);
         // Focus inside the snackbar would be lost with it.
         if (focus) restoreFocus?.();
     }}/>;
-    return {report, element};
+    return {report, reportDeletion, element};
 }
 
 /** Git's branch glyph, drawn in the text color. */
@@ -128,7 +142,7 @@ export function BranchIcon() {
  */
 export function BranchButton({state, locale = 'en', ...actions}: BranchButtonProps) {
     const labels = labelsFor(locale);
-    const [mode, setMode] = useState<'closed' | 'menu' | 'create'>('closed');
+    const [mode, setMode] = useState<'closed' | 'menu' | 'create' | 'delete'>('closed');
     const [initial, setInitial] = useState<'checked' | 'first' | 'last'>('checked');
     const [name, setName] = useState('');
     const [checkout, setCheckout] = useState(true);
@@ -181,7 +195,7 @@ export function BranchButton({state, locale = 'en', ...actions}: BranchButtonPro
         setInitial(from);
         setMode('menu');
     };
-    const {report, element: snackbar} = useBranchSnackbar(locale, state.project, actions,
+    const {report, reportDeletion, element: snackbar} = useBranchSnackbar(locale, state.project, actions,
         () => trigger.current?.focus({preventScroll: true}));
     const change = async (operation: () => Promise<HistoryActionResult>) => report(await operation(), true);
     const items: Item[] = [];
@@ -210,13 +224,21 @@ export function BranchButton({state, locale = 'en', ...actions}: BranchButtonPro
                 setCreateError('');
                 setMode('create');
             }});
+            if (actions.deleteBranch && state.branches.some(name => name !== branch)) items.push({id: 'delete', label: labels.deleteBranchItem,
+                disabled: state.busy, separatorBefore: !head, run: () => {if (!state.busy) setMode('delete');}});
         }
     }
-    if (!state.tabbed) items.push({id: 'open', label: labels.openPanel, separatorBefore: items.length > 0 && items[items.length - 1].id !== 'create',
+    if (!state.tabbed) items.push({id: 'open', label: labels.openPanel, separatorBefore: items.length > 0 && !['create', 'delete'].includes(items[items.length - 1].id),
         run: () => {close(); actions.open();}});
     // A repository with no commit yet, shown in a tab, has nothing to list: say so rather than open an empty menu.
     if (state.repository && !items.length) items.push({id: 'unborn', label: labels.unborn, disabled: true, run: () => {}});
 
+    const {deleteBranch} = actions;
+    const shownItems: Item[] = mode !== 'delete' || !deleteBranch ? items : state.branches.filter(name => name !== branch).map(name => ({
+        id: 'delete:' + name, label: labels.deleteBranchNamed.replace('{name}', () => name), disabled: state.busy, run: () => {
+            close();
+            void deleteBranch(name).then(reportDeletion);
+        }}));
     const onMenuKey = (event: React.KeyboardEvent<HTMLElement>) => {
         if (event.key === 'Escape') {
             event.preventDefault();
@@ -224,7 +246,7 @@ export function BranchButton({state, locale = 'en', ...actions}: BranchButtonPro
             if (!creating) close();
             return;
         }
-        if (mode !== 'menu') return;
+        if (mode !== 'menu' && mode !== 'delete') return;
         if (event.key === 'Tab') {close(false); return;}
         const elements = [...event.currentTarget.querySelectorAll<HTMLElement>(menuItems)];
         const index = elements.indexOf(event.target as HTMLElement);
@@ -257,7 +279,7 @@ export function BranchButton({state, locale = 'en', ...actions}: BranchButtonPro
         if (next && !event.currentTarget.contains(next) && !creating) setMode('closed');
     }}>
         <button type="button" className="twgit-branch-button" ref={trigger} aria-label={accessibleName} title={accessibleName}
-            aria-haspopup="menu" aria-expanded={mode === 'menu'} data-git-branch={state.repository ? branch ?? head ?? '' : undefined}
+            aria-haspopup="menu" aria-expanded={mode === 'menu' || mode === 'delete'} data-git-branch={state.repository ? branch ?? head ?? '' : undefined}
             onClick={() => mode === 'closed' ? openMenu('checked') : close(false)}
             onKeyDown={event => {
                 if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
@@ -269,8 +291,9 @@ export function BranchButton({state, locale = 'en', ...actions}: BranchButtonPro
             {unborn && branch && <small className="twgit-branch-unborn">{labels.unborn}</small>}
             <span className="twgit-branch-caret" aria-hidden="true">▾</span>
         </button>
-        {mode === 'menu' && <div ref={popup} className="twgit-branch-popup" role="menu" aria-label={labels.branchMenu} onKeyDown={onMenuKey}>
-            {items.map(item => <button key={item.id} type="button" tabIndex={-1} data-action={item.id}
+        {(mode === 'menu' || mode === 'delete') && <div key={mode} ref={popup} className="twgit-branch-popup" role="menu"
+            aria-label={mode === 'delete' ? labels.deleteBranchTitle : labels.branchMenu} onKeyDown={onMenuKey}>
+            {shownItems.map(item => <button key={item.id} type="button" tabIndex={-1} data-action={item.id}
                 role={item.checked === undefined ? 'menuitem' : 'menuitemradio'} aria-checked={item.checked}
                 aria-disabled={item.disabled || undefined} data-separator-before={item.separatorBefore || undefined}
                 onClick={() => {if (!item.disabled || item.checked) item.run();}}>

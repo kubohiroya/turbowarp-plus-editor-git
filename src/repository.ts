@@ -10,6 +10,7 @@ import {createProjectSourceDiff} from './project-source-patch.js';
 import type {ProjectSourceReviewFile} from './project-source-review.js';
 import {runLocalOperation} from './local-operations.js';
 import type {LocalOperation} from './local-operations.js';
+import {inspectBranchDeletion} from './branch-deletion.js';
 import type {GetRemoteSession, RemoteOperation} from './remote-operations.js';
 import {assetLimit, assetsDirectoryParts, folderSettingsLimit, isAssetName} from './project-asset-paths.js';
 import type {ProjectAssetLoader, ProjectVersion} from './project-assets.js';
@@ -1132,6 +1133,11 @@ export async function openRepository(root: FileSystemDirectoryHandle) {
         /** Stages, unstages or commits; see `runLocalOperation`. `guard` throws to stop before each write. */
         localOperation: (operation: LocalOperation, guard: () => void) =>
             serial(() => runLocalOperation(root, operation, guard)),
+        /** What deleting a local branch would leave behind, for asking before `localOperation` deletes it. */
+        branchDeletion: (name: string) => serial(() => {
+            fs.clearReads();
+            return inspectBranchDeletion({...options, cache: {}}, name);
+        }),
         /**
          * Whether a local branch, `origin/<name>` with `remote`, or the commit `name` with `remote` set to `'commit'`,
          * has the folder `path` (the root always exists).

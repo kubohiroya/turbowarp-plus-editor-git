@@ -26,7 +26,7 @@ async function open(t, locale) {
     // The snackbar's time runs on a clock the test moves.
     await page.clock.install();
     await page.goto(server.url);
-    const mount = state => page.evaluate(value => mountBranchButton(value), {state, locale});
+    const mount = (state, deletes = false) => page.evaluate(value => mountBranchButton(value), {state, locale, deletes});
     const calls = () => page.evaluate(() => calls);
     const focused = () => page.evaluate(() => document.activeElement.textContent);
     t.after(() => assert.deepEqual(errors, []));
@@ -197,6 +197,52 @@ test('the branch button lists the branches, moves with the keyboard and switches
     // A click elsewhere closes the menu.
     await page.mouse.click(20, 300);
     await menu.waitFor({state: 'detached'});
+});
+
+test('the branch menu deletes another branch and offers Undo', async t => {
+    const {page, mount, calls, focused} = await open(t, 'ja');
+    await mount(repository, true);
+    const button = page.getByRole('button', {name: 'ブランチ: main'});
+    const snackbar = page.locator('[data-git-snackbar]');
+    const list = page.getByRole('menu', {name: 'ブランチを削除'});
+    const openList = async () => {
+        await button.click();
+        await page.getByRole('menuitem', {name: 'ブランチを削除…'}).click();
+        await list.waitFor();
+    };
+    await openList();
+    // The current branch is not offered; the keyboard moves as in the menu before it.
+    assert.deepEqual(await list.getByRole('menuitem').allTextContents(), ['jump を削除…', 'sound を削除…']);
+    assert.equal(await focused(), 'jump を削除…');
+    if (screenshots) await page.screenshot({path: path.join(screenshots, 'branch-delete-menu.png')});
+    await page.keyboard.press('ArrowDown');
+    await page.keyboard.press('Enter');
+    await list.waitFor({state: 'detached'});
+    assert.deepEqual(await calls(), [['deleteBranch', 'sound']]);
+    await page.evaluate(() => finishDelete());
+    await snackbar.getByRole('status').getByText('sound を削除しました（コミット abcdef01）。').waitFor();
+    if (screenshots) await page.screenshot({path: path.join(screenshots, 'branch-deleted.png')});
+    await snackbar.getByRole('button', {name: '元に戻す'}).click();
+    assert.deepEqual((await calls()).at(-1), ['undo', 'sound']);
+    await page.evaluate(() => finish({done: true}));
+    await snackbar.getByRole('status').getByText('ブランチを元に戻しました。').waitFor();
+    // A refusal tells why; a declined confirmation tells nothing.
+    await openList();
+    await list.getByRole('menuitem', {name: 'jump を削除…'}).click();
+    await page.evaluate(() => finish({done: false, error: '断った理由'}));
+    await snackbar.getByRole('alert').getByText('断った理由').waitFor();
+    await snackbar.getByRole('button', {name: '閉じる'}).click();
+    await openList();
+    await list.getByRole('menuitem', {name: 'jump を削除…'}).click();
+    await page.evaluate(() => finish({done: false}));
+    assert.equal(await snackbar.count(), 0);
+    // Nothing to delete with only the current branch, and nothing offered without writes.
+    for (const state of [{...repository, branches: ['main']}, {...repository, writable: false}]) {
+        await mount(state, true);
+        await button.click();
+        assert.equal(await page.getByRole('menuitem', {name: 'ブランチを削除…'}).count(), 0);
+        await page.keyboard.press('Escape');
+    }
 });
 
 test('the branch button tells each repository state apart, and only lists the branches without writes', async t => {
@@ -424,7 +470,32 @@ test('the branch button shares the panel\'s repository, switches as the panel do
             assert.equal(git('branch', '--show-current'), 'score');
             await snackbar.getByRole('button', {name: 'Close'}).click();
             git('switch', '-q', 'main');
-            git('branch', '-q', '-D', 'score', 'from-cli');
+            // Delete a merged branch from the menu, and put it back with Undo; Git CLI sees both.
+            await page.getByRole('button', {name: 'Branch: main', exact: true}).click();
+            await menu.getByRole('menuitem', {name: 'Delete Branch…'}).click();
+            await page.getByRole('menu', {name: 'Delete Branch'}).getByRole('menuitem', {name: 'Delete score…'}).click();
+            const confirm = page.getByRole('dialog', {name: 'Delete Branch', exact: true});
+            await confirm.getByText('Its commits are all on main, origin/score.', {exact: false}).waitFor();
+            await confirm.getByRole('button', {name: 'Cancel'}).click();
+            await confirm.waitFor({state: 'detached'});
+            assert.equal(git('branch', '--list', 'score'), 'score');
+            // The history's actions reach the same deletion. This branch has a commit of its own.
+            const lone = git('commit-tree', 'HEAD^{tree}', '-p', 'HEAD', '-m', 'only here');
+            git('branch', 'lone', lone);
+            await side.locator(`[data-oid="${lone}"]`).waitFor();
+            await side.getByRole('button', {name: 'Actions: only here'}).click();
+            await side.getByRole('menuitem', {name: 'Delete lone…'}).click();
+            const warning = page.getByRole('dialog', {name: 'Delete a Branch with Unmerged Commits'});
+            await warning.getByText(`commits that are not on main: 1. The latest is “only here” (${lone.slice(0, 8)})`, {exact: false}).waitFor();
+            await warning.getByRole('button', {name: 'Delete Anyway'}).click();
+            await snackbar.getByRole('status').getByText(`Deleted lone (it was at ${lone.slice(0, 8)}).`).waitFor();
+            assert.equal(git('branch', '--list', 'lone'), '');
+            await side.locator(`[data-oid="${lone}"]`).waitFor({state: 'detached'});
+            await snackbar.getByRole('button', {name: 'Undo'}).click();
+            await snackbar.getByRole('status').getByText('Restored the branch.').waitFor();
+            assert.equal(git('rev-parse', 'lone'), lone);
+            await side.locator(`[data-oid="${lone}"]`).waitFor();
+            git('branch', '-q', '-D', 'score', 'lone', 'from-cli');
             // Disposing the panel removes the button.
             await page.evaluate(() => panel.dispose());
             await page.locator('.twgit-branch-button').waitFor({state: 'detached'});
