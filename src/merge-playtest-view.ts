@@ -2,19 +2,17 @@ import {observePlaytest, PLAYTEST_COMPARE, PLAYTEST_EDIT_ADOPTED, resumeScriptEd
     from './merge-playtest.js';
 import {openProjectVersionEditor} from './project-version-editor.js';
 import type {ProjectVersionZip} from './project-version-preview.js';
+import {observePlaytestExecution, type PlaytestRuntime} from './playtest-execution.js';
 import {readPlaytestObservation, type ObservationTarget, type PlaytestReadRequest} from './merge-playtest-observation.js';
 
 type Blocks = {_blocks: Record<string, unknown>; resetCache(): void};
 type Thread = {stack: Array<string | null>; blockContainer: Blocks; target: Target; topBlock: string;
     peekStack(): string | null; updateMonitor?: boolean; status?: number};
 type Target = ObservationTarget & {blocks: Blocks};
-type Observer = ReturnType<typeof observePlaytest>;
 
 export interface PlaytestVM {
-    runtime: {
+    runtime: PlaytestRuntime<Thread> & {
         targets: Target[];
-        threads: Thread[];
-        setBlockExecutionObserver?(observer: Observer): void;
         ioDevices?: {clock: {pause(): void; resume(): void}};
         updateCurrentMSecs?(): void;
     };
@@ -37,7 +35,6 @@ export function connectMergePlaytest(view: Window, vm: PlaytestVM, request: Merg
     let modified = false;
     if (trackEdits) vm.on?.('PROJECT_CHANGED', () => {modified = true;});
     if (!request.conflicts.length) return (query: PlaytestReadRequest) => readPlaytestObservation(vm, query, undefined, modified);
-    if (!vm.runtime.setBlockExecutionObserver) throw new Error('Playtest execution observer is unavailable');
     const {document} = view;
     const params = new URLSearchParams(view.location.search);
     const locale = params.get('lang') ?? 'en';
@@ -59,7 +56,7 @@ export function connectMergePlaytest(view: Window, vm: PlaytestVM, request: Merg
         toolbar.hidden = false;
         queueMicrotask(() => edit.focus());
     });
-    vm.runtime.setBlockExecutionObserver(observer);
+    observePlaytestExecution<Thread>(vm.runtime, observer);
     edit.onclick = async () => {
         const stop = observer.stopped;
         if (!stop) return;
