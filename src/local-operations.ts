@@ -1,6 +1,7 @@
 import * as git from 'isomorphic-git';
 import {createReadOnlyFs, errorCode, GitPanelError, pathParts} from './filesystem.js';
 import {createMutationFs} from './mutation-fs.js';
+import {readCommitAmendment} from './commit-amendment.js';
 import {inspectBranchDeletion, stageBranchDeletion} from './branch-deletion.js';
 import {planProjectRestore, projectVersionFile} from './project-version.js';
 import type {ProjectRestorePlan} from './project-version.js';
@@ -13,6 +14,12 @@ export type LocalOperation =
     | {kind: 'stage'; paths: readonly string[]}
     | {kind: 'unstage'; paths: readonly string[]}
     | {kind: 'commit'; message: string; author?: GitAuthor; explicitAuthor?: boolean; selection?: CommitSelection}
+    /**
+     * Replaces the last commit `head` of the current branch by one with `message` and the files of `selection`, or with the
+     * same files without it. It keeps the parents, the author and the author's time; `author` is the committer. Changes
+     * staged for other files stay staged. Refuses commits that `readCommitAmendment` refuses.
+     */
+    | {kind: 'amendCommit'; head: string; message: string; author?: GitAuthor; explicitAuthor?: boolean; selection?: CommitSelection}
     | {kind: 'restoreProject'; plan: ProjectRestorePlan; author?: GitAuthor; explicitAuthor?: boolean; message?: string}
     | {kind: 'finalizeMergePlan'; plan: MergePlan; files: MergePlanFiles; message: string; author?: GitAuthor; explicitAuthor?: boolean;
         validate: ValidateMergeProject}
@@ -290,6 +297,27 @@ async function applyLocalOperation(root: FileSystemDirectoryHandle, operation: L
             const deletion = await inspectBranchDeletion(options, operation.name);
             if (deletion.oid !== operation.oid || deletion.unmerged && !operation.unmerged) throw new GitPanelError('changed');
             await stageBranchDeletion(options, operation.name);
+        } else if (operation.kind === 'amendCommit') {
+            const message = operation.message.trim(), {selection} = operation;
+            if (!message) throw new GitPanelError('commitMessage');
+            const {branch, oid, commit} = await readCommitAmendment(options);
+            if (oid !== operation.head || selection && (selection.branch !== branch || selection.head !== oid))
+                throw new GitPanelError('changed');
+            const now = new Date();
+            // Without a time of its own, isomorphic-git would give the committer the author's.
+            const committer = {...await commitAuthor(options, operation.author, operation.explicitAuthor),
+                timestamp: Math.floor(now.getTime() / 1000), timezoneOffset: now.getTimezoneOffset()};
+            let restoreIndex: (() => Promise<void>) | undefined;
+            if (selection) {
+                await assertWorktree(options.fs, selection.files);
+                restoreIndex = await prepareSelectedCommit(options, selection);
+                await stage(selection.files.map(file => file.path));
+                await assertIndex(options, oid, new Map(selection.files.map(file => [file.path, file.oid])), true);
+            }
+            commitOid = await git.commit({...options, message: message + '\n', author: commit.author, committer,
+                parent: commit.parent, tree: selection ? undefined : commit.tree});
+            await restoreIndex?.();
+            if (selection) await assertWorktree(createReadOnlyFs(root), selection.files);
         } else if (operation.kind === 'stage') {
             await stage(operation.paths);
         } else if (operation.kind === 'unstage') {

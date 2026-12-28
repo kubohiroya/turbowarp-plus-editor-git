@@ -33,6 +33,52 @@ test('host refresh preserves a commit snackbar until its own dismissal timeout',
     await page.clock.runFor(1100); await expect(snack).toHaveCount(0);
 });
 
+test('the last commit is corrected in place, by its message or with a chosen file', async t => {
+    const {page, panel} = await open(t, {locale: 'ja'});
+    await panel.getByRole('list', {name: 'ローカル Git の表示'}).getByRole('button', {name: 'コミット', exact: true}).click();
+    const message = panel.getByLabel('コミットメッセージ');
+    const amend = panel.getByRole('checkbox', {name: '直前のコミットを修正（Amend）'});
+    const status = panel.locator('[data-git-snackbar]').getByRole('status');
+    // It is not known whether the commit is on GitHub, so it is not corrected.
+    await message.fill('書きかけ');
+    await amend.click();
+    await expect(panel.getByRole('alert')).toContainText('GitHub にあるかを確認できていません');
+    await expect(amend).not.toBeChecked();
+    await expect(message).toHaveValue('書きかけ');
+    await page.evaluate(() => forgetOrigin());
+    // Ticking brings the last message; unticking brings back the draft.
+    const before = await page.evaluate(() => readLastCommits());
+    await amend.click();
+    await expect(amend).toBeChecked();
+    await expect(message).toHaveValue(before[0].message.trim());
+    const run = panel.getByRole('button', {name: 'コミットを修正', exact: true});
+    await expect(run).toBeDisabled();
+    await amend.click();
+    await expect(message).toHaveValue('書きかけ');
+    await amend.click();
+    await expect(amend).toBeChecked();
+    if (process.env.TWGIT_SCREENSHOTS) await page.screenshot({path: process.env.TWGIT_SCREENSHOTS + '/amend-ja.png'});
+    await message.fill('直したメッセージ');
+    await run.click();
+    await expect(status).toHaveText('直前のコミットを「直したメッセージ」に修正しました。');
+    await expect(amend).not.toBeChecked();
+    await expect(message).toHaveValue('書きかけ');
+    const renamed = await page.evaluate(() => readLastCommits());
+    assert.equal(renamed.length, before.length);
+    assert.equal(renamed[0].message, '直したメッセージ\n');
+    assert.equal(renamed[0].tree, before[0].tree);
+    // A chosen file is added with the message unchanged; the others stay as uncommitted changes.
+    await panel.locator('[data-git-element="code"]').locator('..').getByRole('checkbox').check();
+    await amend.click();
+    await expect(amend).toBeChecked();
+    await run.click();
+    await expect(status).toHaveText('直前のコミットを「直したメッセージ」に修正しました。');
+    const added = await page.evaluate(() => readLastCommits());
+    assert.equal(added.length, before.length);
+    assert.notEqual(added[0].tree, before[0].tree);
+    await expect(panel.locator('[data-git-group]').filter({hasText: 'notes.txt'})).toHaveCount(1);
+});
+
 test('a commit without an author explains why, and a host refresh right after keeps that explanation', async t => {
     // The host offers an author, but an empty one: the form does not ask, and the commit fails on the missing author.
     const {page, panel} = await open(t, {locale: 'ja', anonymous: true, hostAuthor: {name: '', email: ''}});

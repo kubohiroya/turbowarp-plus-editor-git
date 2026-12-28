@@ -10,6 +10,7 @@ import {createProjectSourceDiff} from './project-source-patch.js';
 import type {ProjectSourceReviewFile} from './project-source-review.js';
 import {runLocalOperation} from './local-operations.js';
 import type {LocalOperation} from './local-operations.js';
+import {readCommitAmendment, type CommitAmendment} from './commit-amendment.js';
 import {inspectBranchDeletion} from './branch-deletion.js';
 import type {GetRemoteSession, RemoteOperation} from './remote-operations.js';
 import {assetLimit, assetsDirectoryParts, folderSettingsLimit, isAssetName} from './project-asset-paths.js';
@@ -1131,8 +1132,18 @@ export async function openRepository(root: FileSystemDirectoryHandle) {
         pullRequestCommits: (head: string, base: string, signal: AbortSignal) =>
             serial(() => pullRequestCommits(head, base, signal)),
         /** Stages, unstages or commits; see `runLocalOperation`. `guard` throws to stop before each write. */
-        localOperation: (operation: LocalOperation, guard: () => void) =>
-            serial(() => runLocalOperation(root, operation, guard)),
+        localOperation: (operation: LocalOperation, guard: () => void) => serial(async () => {
+            // After an unclear push, only a fetch tells whether the commit is on GitHub.
+            if (operation.kind === 'amendCommit' && pushNeedsFetch) throw new GitPanelError('amendUnknown');
+            return runLocalOperation(root, operation, guard);
+        }),
+        /** The last commit, for correcting it with `amendCommit`. Rejects with the reason when it cannot be corrected. */
+        commitAmendment: () => serial(async (): Promise<CommitAmendment> => {
+            fs.clearReads();
+            const {branch, oid, commit} = await readCommitAmendment({...options, cache: {}});
+            if (pushNeedsFetch) throw new GitPanelError('amendUnknown');
+            return {branch, oid, message: commit.message.trim()};
+        }),
         /** What deleting a local branch would leave behind, for asking before `localOperation` deletes it. */
         branchDeletion: (name: string) => serial(() => {
             fs.clearReads();
