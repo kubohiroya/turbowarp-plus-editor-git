@@ -11,6 +11,7 @@ import type {ProjectSourceReviewFile} from './project-source-review.js';
 import {runLocalOperation} from './local-operations.js';
 import type {CommitFile, LocalOperation} from './local-operations.js';
 import {planDiscard, type DiscardPlan} from './discard-changes.js';
+import {planProjectDiscard, readDiscardUndo, type DiscardUndo, type ProjectDiscardPlan, type ProjectRows} from './discard-project.js';
 import {readCommitAmendment, type CommitAmendment} from './commit-amendment.js';
 import {inspectBranchDeletion} from './branch-deletion.js';
 import type {GetRemoteSession, RemoteOperation} from './remote-operations.js';
@@ -1234,6 +1235,24 @@ export async function openRepository(root: FileSystemDirectoryHandle) {
             const plan = await planDiscard({...options, cache: {}}, paths);
             await fs.checkReads();
             return plan;
+        }),
+        /**
+         * What going back to the last commit with a project folder would write, for `localOperation`'s `discardProject`:
+         * all of the project's files, or only `rows` of its change list. `validate` throws for a version that cannot be opened.
+         */
+        planProjectDiscard: (snapshot: Snapshot, folder: string, rows?: ProjectRows,
+            validate?: (files: Map<string, Uint8Array<ArrayBuffer>>) => void) => serial(async (): Promise<ProjectDiscardPlan> => {
+            fs.clearReads();
+            await assertSnapshot(snapshot);
+            const plan = await planProjectDiscard({...options, cache: {}}, folder, snapshot.changes.map(change => change.path), rows, validate);
+            await assertSnapshot(snapshot);
+            await fs.checkReads();
+            return plan;
+        }),
+        /** What the last `discardProject` replaced, while `undoDiscard` can still bring it back. */
+        readDiscardUndo: () => serial((): Promise<DiscardUndo | null> => {
+            fs.clearReads();
+            return readDiscardUndo({...options, cache: {}});
         }),
         /** The last commit, for correcting it with `amendCommit`. Rejects with the reason when it cannot be corrected. */
         commitAmendment: () => serial(async (): Promise<CommitAmendment> => {

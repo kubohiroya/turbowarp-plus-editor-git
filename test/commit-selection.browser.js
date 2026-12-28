@@ -83,7 +83,7 @@ test('the last commit is corrected in place, by its message or with a chosen fil
     await expect(panel.locator('[data-git-group]').filter({hasText: 'notes.txt'})).toHaveCount(1);
 });
 
-test('discards ordinary files after asking, deletes new ones after asking again, and keeps project files', async t => {
+test('discards ordinary files after asking, deletes new ones after asking again, and keeps project files listed with them', async t => {
     const {page, panel} = await open(t, {locale: 'ja'});
     await page.evaluate(() => writeFixtureFile('memo.txt', 'memo\n'));
     await panel.getByRole('list', {name: 'ローカル Git の表示'}).getByRole('button', {name: 'コミット', exact: true}).click();
@@ -91,13 +91,14 @@ test('discards ordinary files after asking, deletes new ones after asking again,
     await expect(bulk).toBeHidden();
     await panel.locator('.twgit-discard-selected > summary').click();
     await expect(bulk).toBeDisabled();
-    // Project data shows the button, why it cannot be used, and what to do instead.
+    // A file of the project shows the button, why it cannot be used, and what to do instead.
     const code = panel.locator('[data-git-element="code"]');
-    await code.click();
+    await panel.getByText('ファイル単位の一覧', {exact: true}).click();
+    await panel.locator('.twgit-file-list').getByRole('button', {name: /^project\.source\.json/u}).click();
     const single = panel.getByRole('group', {name: '次のコミットに入れる変更', exact: true});
     await single.locator('summary', {hasText: '変更の取り消し'}).click();
     await expect(single.getByRole('button', {name: '変更を破棄…'})).toBeDisabled();
-    await expect(single).toContainText('エディターで編集を取り消し、保存してください');
+    await expect(single).toContainText('項目ごとに破棄するか、作品全体を直前のコミットに戻してください');
     await code.locator('..').getByRole('checkbox').check();
     await expect(bulk).toBeDisabled();
     await expect(bulk).toHaveAccessibleDescription(/ファイル単位では破棄できません/u);
@@ -133,13 +134,71 @@ test('discards ordinary files after asking, deletes new ones after asking again,
     await expect(code).toHaveCount(1);
 });
 
+for (const locale of ['ja', 'en']) test(`discards one part of the project, then all of it, and brings both back (${locale})`, async t => {
+    const ja = locale === 'ja';
+    const {page, panel} = await open(t, {locale, twoSprites: true});
+    const steps = () => page.evaluate(async () => (await readWorkingProject()).targets.slice(1).map(target => target.blocks.move.inputs.STEPS[1][1]));
+    const read = name => page.evaluate(name => readFixtureFile(name), name);
+    const shoot = async name => {if (process.env.TWGIT_SCREENSHOTS) await page.screenshot({path: `${process.env.TWGIT_SCREENSHOTS}/${name}-${locale}.png`});};
+    await panel.getByRole('list', {name: ja ? 'ローカル Git の表示' : 'Local Git views'}).getByRole('button', {name: ja ? 'コミット' : 'Commit', exact: true}).click();
+    const code = panel.locator('[data-git-element="code"]');
+    await expect(code).toHaveCount(2);
+    const saved = await read('project.source.json');
+    await code.first().click();
+    const single = panel.locator('.twgit-diff-actions');
+    await single.locator('summary').click();
+    const one = single.getByRole('button', {name: ja ? '変更を破棄…' : 'Discard Changes…'});
+    await shoot('discard-element-panel');
+    await one.click();
+    const question = page.getByRole('dialog', {name: ja ? '変更を破棄' : 'Discard changes', exact: true});
+    await expect(question.getByRole('listitem')).toHaveText([/Cat/u]);
+    await shoot('discard-element-dialog');
+    await question.getByRole('button', {name: ja ? 'キャンセル' : 'Cancel'}).click();
+    assert.equal(await read('project.source.json'), saved);
+    await one.click();
+    await question.getByRole('button', {name: ja ? '破棄する' : 'Discard', exact: true}).click();
+    const notice = panel.locator('[data-git-snackbar]');
+    await expect(notice.getByRole('status')).toContainText(ja ? '変更を破棄しました' : 'Discarded the changes');
+    await expect(notice.getByRole('button', {name: ja ? '作品を再読込' : 'Reload Project'})).toBeVisible();
+    assert.deepEqual(await steps(), ['10', '30']);
+    await expect(code).toHaveCount(1);
+
+    const more = panel.locator('.twgit-discard-selected');
+    await more.locator('summary').click();
+    await more.getByRole('button').last().scrollIntoViewIfNeeded();
+    await shoot('discard-project-panel');
+    await more.getByRole('button', {name: ja ? '作品を直前のコミットに戻す…' : 'Return the Project to the Last Commit…'}).click();
+    const whole = page.getByRole('dialog', {name: ja ? '作品を直前のコミットに戻す' : 'Return the project to the last commit', exact: true});
+    await expect(whole).toContainText('assets/new.svg');
+    await expect(whole).not.toContainText('notes.txt');
+    await shoot('discard-project-dialog');
+    await whole.getByRole('button', {name: ja ? '戻す' : 'Return', exact: true}).click();
+    await expect(code).toHaveCount(0);
+    assert.deepEqual(await steps(), ['10', '10']);
+    assert.equal(await read('assets/new.svg'), null);
+    assert.equal(await read('notes.txt'), 'leave this edit out of the commit\n');
+
+    const undo = more.getByRole('button', {name: ja ? '破棄する前の状態に戻す…' : 'Bring Back the Discarded State…'});
+    await undo.click();
+    const back = page.getByRole('dialog', {name: ja ? '破棄する前の状態に戻す' : 'Bring back the discarded state', exact: true});
+    await shoot('discard-undo-dialog');
+    await back.getByRole('button', {name: ja ? '戻す' : 'Bring Back', exact: true}).click();
+    await expect(code).toHaveCount(1);
+    assert.deepEqual(await steps(), ['10', '30']);
+    assert.ok(await read('assets/new.svg'));
+    await expect(undo).toHaveCount(0);
+});
+
 test('does not discard while the open project has unsaved edits, and says why', async t => {
     const {page, panel} = await open(t, {locale: 'ja', dirty: true});
     await panel.getByRole('list', {name: 'ローカル Git の表示'}).getByRole('button', {name: 'コミット', exact: true}).click();
     await panel.getByRole('checkbox', {name: /notes\.txt/u}).check();
     await panel.locator('.twgit-discard-selected > summary').click();
-    await panel.getByRole('button', {name: /^選んだ変更を破棄/u}).click();
-    await expect(panel.getByRole('alert')).toContainText('未保存の編集を保存するか取り消してください');
+    for (const name of [/^選んだ変更を破棄/u, '作品を直前のコミットに戻す…']) {
+        await panel.getByRole('button', {name}).click();
+        await expect(panel.getByRole('alert')).toContainText('未保存の編集を保存するか取り消してください');
+    }
+    assert.match(await page.evaluate(() => readFixtureFile('project.source.json')), /"20"/u);
     assert.equal(await page.evaluate(() => readFixtureFile('notes.txt')), 'leave this edit out of the commit\n');
 });
 
