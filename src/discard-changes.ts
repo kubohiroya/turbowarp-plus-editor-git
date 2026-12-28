@@ -22,13 +22,36 @@ export interface DiscardPlan {
     files: DiscardFile[];
     refused: {path: string; reason: DiscardRefusal}[];
 }
-type GitOptions = {fs: Pick<ReturnType<typeof createReadOnlyFs>, 'promises'> | ReturnType<typeof createMutationFs>['fs'];
+export type GitOptions = {fs: Pick<ReturnType<typeof createReadOnlyFs>, 'promises'> | ReturnType<typeof createMutationFs>['fs'];
     dir: string; gitdir: string; cache: object};
 type Version = {oid: string; mode: number};
 
 const emptyTree = '4b825dc642cb6eb9a060e54bf8d69288fbee4904';
 const projectFile = 'project.source.json';
 const missing = (error: unknown) => ['ENOENT', 'ENOTDIR'].includes(errorCode(error) ?? '');
+
+export interface Recorded {
+    branch: string | null;
+    head: string | null;
+    committed: ReadonlyMap<string, Version>;
+    staged: ReadonlyMap<string, Version>;
+}
+/** The files of the last commit and of the index. */
+export async function readRecorded(options: GitOptions): Promise<Recorded> {
+    const branch = await git.currentBranch(options) || null;
+    const head = await git.resolveRef({...options, ref: 'HEAD'}).catch(error => {
+        if (errorCode(error) === 'NotFoundError') return null;
+        throw error;
+    });
+    const committed = new Map<string, Version>(), staged = new Map<string, Version>();
+    await git.walk({...options, trees: [git.TREE({ref: head ?? emptyTree}), git.STAGE()], map: async (path, entries) => {
+        if (path === '.') return;
+        for (const [index, entry] of entries.entries()) {
+            if (entry && await entry.type() !== 'tree') (index ? staged : committed).set(path, {oid: await entry.oid(), mode: await entry.mode()});
+        }
+    }});
+    return {branch, head, committed, staged};
+}
 
 /** Use the same reading for the confirmation and for applying it. Paths without a change are in neither list. */
 export async function planDiscard(options: GitOptions, paths: readonly string[]): Promise<DiscardPlan> {
@@ -45,18 +68,7 @@ export async function planDiscard(options: GitOptions, paths: readonly string[])
         try {return await options.fs.promises.stat('/' + path);}
         catch (error) {if (missing(error)) return null; throw error;}
     };
-    const branch = await git.currentBranch(options) || null;
-    const head = await git.resolveRef({...options, ref: 'HEAD'}).catch(error => {
-        if (errorCode(error) === 'NotFoundError') return null;
-        throw error;
-    });
-    const committed = new Map<string, Version>(), staged = new Map<string, Version>();
-    await git.walk({...options, trees: [git.TREE({ref: head ?? emptyTree}), git.STAGE()], map: async (path, entries) => {
-        if (path === '.') return;
-        for (const [index, entry] of entries.entries()) {
-            if (entry && await entry.type() !== 'tree') (index ? staged : committed).set(path, {oid: await entry.oid(), mode: await entry.mode()});
-        }
-    }});
+    const {branch, head, committed, staged} = await readRecorded(options);
 
     const text = async (path: string, current: boolean) => {
         const bytes = current ? await read(path) : null;

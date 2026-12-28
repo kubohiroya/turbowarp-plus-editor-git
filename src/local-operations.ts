@@ -1,7 +1,8 @@
 import * as git from 'isomorphic-git';
 import {createReadOnlyFs, errorCode, GitPanelError, pathParts} from './filesystem.js';
 import {createMutationFs} from './mutation-fs.js';
-import {planDiscard, type DiscardPlan} from './discard-changes.js';
+import {planDiscard, readRecorded, type DiscardPlan} from './discard-changes.js';
+import {keepDiscarded, readDiscardUndo, type ProjectDiscardPlan} from './discard-project.js';
 import {readCommitAmendment} from './commit-amendment.js';
 import {inspectBranchDeletion, stageBranchDeletion} from './branch-deletion.js';
 import {actorStateDirectory, isActorStatePath} from './version-files.js';
@@ -27,6 +28,13 @@ export type LocalOperation =
      * not in it. Refuses when `planDiscard` no longer reads the same, or refuses one of them.
      */
     | {kind: 'discard'; plan: DiscardPlan}
+    /**
+     * Writes the files of `plan` in the work tree and takes back what is staged for them. The versions it replaces are
+     * kept first, for `undoDiscard`. Refuses when HEAD, the index or the work tree is no longer as planned.
+     */
+    | {kind: 'discardProject'; plan: ProjectDiscardPlan}
+    /** Brings back what the last `discardProject` replaced, while `readDiscardUndo` still offers the commit `oid`. */
+    | {kind: 'undoDiscard'; oid: string}
     | {kind: 'restoreProject'; plan: ProjectRestorePlan; author?: GitAuthor; explicitAuthor?: boolean; message?: string}
     | {kind: 'finalizeMergePlan'; plan: MergePlan; files: MergePlanFiles; message: string; author?: GitAuthor; explicitAuthor?: boolean;
         validate: ValidateMergeProject}
@@ -104,7 +112,8 @@ async function applyLocalOperation(root: FileSystemDirectoryHandle, operation: L
         let verify: Parameters<ReturnType<typeof createMutationFs>['commit']>[2];
         const switching = operation.kind === 'switchBranch' || (operation.kind === 'createBranch' && operation.checkout);
         const transaction = createMutationFs(root, switching || operation.kind === 'restoreProject' ||
-            operation.kind === 'finalizeMergePlan' || operation.kind === 'discard');
+            operation.kind === 'finalizeMergePlan' || operation.kind === 'discard' ||
+            operation.kind === 'discardProject' || operation.kind === 'undoDiscard');
         const options = {fs: transaction.fs, dir: '/', gitdir: '/.git', cache: {}};
         const read = createReadOnlyFs(root).promises;
         const exists = async (path: string) => {
@@ -363,6 +372,44 @@ async function applyLocalOperation(root: FileSystemDirectoryHandle, operation: L
                     await options.fs.promises.writeFile('/' + path, (await git.readBlob({...options, oid: head})).blob);
                 }
                 if (index !== head) await git.updateIndex({...options, filepath: path, oid: head, mode: 0o100644, add: true});
+            }
+        } else if (operation.kind === 'discardProject') {
+            const {plan} = operation;
+            const {branch, head, committed, staged} = await readRecorded(options);
+            if (branch !== plan.branch || head !== plan.head) throw new GitPanelError('changed');
+            for (const {path, head: before, index} of plan.files) {
+                pathParts(path);
+                const versions = [committed.get(path), staged.get(path)];
+                if (versions.some(version => version && version.mode !== 0o100644)) throw new GitPanelError('unsupported');
+                if ((versions[0]?.oid ?? null) !== before || (versions[1]?.oid ?? null) !== index) throw new GitPanelError('changed');
+            }
+            await assertWorktree(options.fs, plan.files.map(({path, worktree: oid}) => ({path, oid})));
+            for (const {path, after, worktree} of plan.files) {
+                if (!after && worktree) await options.fs.promises.unlink('/' + path);
+            }
+            for (const {path, head: before, index, worktree, after, content} of plan.files) {
+                if (after && after !== worktree) {
+                    await mkdirParents(options.fs, path);
+                    await options.fs.promises.writeFile('/' + path, content ?? (await git.readBlob({...options, oid: after})).blob);
+                }
+                if (before && index !== before) await git.updateIndex({...options, filepath: path, oid: before, mode: 0o100644, add: true});
+                else if (!before && index) await git.remove({...options, filepath: path});
+            }
+            // Its own step, finished before the first file is replaced: stopping part way must not lose a version.
+            const keeping = createMutationFs(root, false);
+            await keepDiscarded({...options, fs: keeping.fs, cache: {}}, plan);
+            guard();
+            await keeping.commit(guard);
+        } else if (operation.kind === 'undoDiscard') {
+            const undo = await readDiscardUndo(options);
+            if (undo?.oid !== operation.oid) throw new GitPanelError('changed');
+            for (const {path, before, after} of undo.files) {
+                if (!before && after) await options.fs.promises.unlink('/' + path);
+            }
+            for (const {path, before, after} of undo.files) {
+                if (!before || before === after) continue;
+                await mkdirParents(options.fs, path);
+                await options.fs.promises.writeFile('/' + path, (await git.readBlob({...options, oid: before})).blob);
             }
         } else if (operation.kind === 'amendCommit') {
             const message = operation.message.trim(), {selection} = operation;

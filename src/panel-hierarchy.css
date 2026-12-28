@@ -100,6 +100,7 @@ button.twgit-disclosure, :is(.twgit-panel, .twgit-merge-plan-dialog .tw-plus-dia
 .twgit-commit textarea { padding: 6px 8px; border: 1px solid color-mix(in srgb, CanvasText 28%, Canvas); border-radius: 5px; background: Canvas; color: inherit; font-size: 13px; }
 .twgit-panel .twgit-commit > button[type="submit"] { min-height: 36px; font-weight: 700; }
 :is(.twgit-panel, .twgit-merge-plan-dialog) details.twgit-discard-selected { display: block; margin-block: 12px 0; }
+.twgit-discard-selected > button { display: block; margin-block: 4px; }
 .twgit-more > small { display: block; margin-block: 4px; color: var(--twgit-muted); }
 .twgit-diff-actions { border-color: var(--twgit-border); }
 .twgit-diff-actions .twgit-more { flex-basis: 100%; }

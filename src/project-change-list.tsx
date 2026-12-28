@@ -111,6 +111,12 @@ function elementTitle(element: ProjectElementChange, target: ProjectTargetChange
     }
 }
 
+/** The name of a row with the stage or sprite it belongs to, as the list reads it out. */
+export function elementLabel({element, target}: {element: ProjectElementChange; target: ProjectTargetChanges | null}, locale: string) {
+    const labels = projectChangeLabels(locale);
+    return `${target ? target.isStage ? labels.stage : target.name : labels.project}: ${elementTitle(element, target, labels, locale)}`;
+}
+
 function ElementRow({element, target, labels, locale, loadAsset, selected, busy, onSelect, commitSelection}: {
     element: ProjectElementChange; target: ProjectTargetChanges | null; labels: Labels; locale: string;
     loadAsset: ProjectAssetLoader; selected: boolean; busy: boolean; onSelect(): void;

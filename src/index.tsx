@@ -10,7 +10,7 @@ import {FileDiffView} from './file-diff-view.js';
 import {SaveFilesView} from './save-files-view.js';
 import {FileIdentity, GitStatusBadge} from './file-presentation.js';
 import {composeSelection, followingFiles, isPartial, omittedStates, toggleElement, type ElementSelectionContext} from './commit-element-selection.js';
-import {CommitFileSections, findElement, ProjectChangeListView, ProjectElementView, projectChangeLabels, useProjectChanges} from './project-change-list.js';
+import {CommitFileSections, elementLabel, findElement, ProjectChangeListView, ProjectElementView, projectChangeLabels, useProjectChanges} from './project-change-list.js';
 import {confirmProjectRestore} from './project-restore-dialog.js';
 import type {ChangedFile} from './project-change-model.js';
 import {openRepository, resolveFromRoot} from './repository.js';
@@ -20,7 +20,9 @@ import {BranchButton, BranchIcon, Snackbar, useBranchSnackbar} from './branch-bu
 import type {BranchDeletionResult} from './branch-button.js';
 import type {BranchDeletion} from './branch-deletion.js';
 import type {DiscardRefusal} from './discard-changes.js';
-import {confirmDiscard, discardReason} from './discard-dialog.js';
+import {confirmDiscard, confirmDiscardUndo, confirmProjectDiscard, discardReason} from './discard-dialog.js';
+import type {DiscardUndo} from './discard-project.js';
+import {linkedElements} from './partial-project.js';
 import {createIndexedDbSaveCommitJournal, hasUnfinishedCommit} from './task-queue.js';
 import {changeMarks, fileStatuses} from './change-marks.js';
 import type {ChangeMark, FileStatus, MergedFileVersions} from './change-marks.js';
@@ -824,6 +826,17 @@ function GitPanel({vm, document, host: panelHost, controller, views}: {
             publish(new Map(refused.map(({path, reason}) => [path, reason]))), () => publish(new Map()));
         return () => {live = false;};
     }, [state.repository, readRefusals, savedFiles]);
+    // The state before project changes were discarded last, while it can still come back.
+    const [discardUndo, setDiscardUndo] = useState<{snapshot: Snapshot; undo: DiscardUndo | null} | null>(null);
+    const readUndo = shown && activeView === 'changes' && !!host.localWrite;
+    useEffect(() => {
+        const {repository, snapshot} = state;
+        if (!repository || !snapshot || !readUndo) return;
+        let live = true;
+        const publish = (undo: DiscardUndo | null) => {if (live) setDiscardUndo({snapshot, undo});};
+        repository.readDiscardUndo().then(publish, () => publish(null));
+        return () => {live = false;};
+    }, [state.repository, state.snapshot, readUndo]);
     const worktreeChanges = useProjectChanges(state.repository, state.snapshot, state.project, null, savedFiles);
     const historyChanges = useProjectChanges(state.repository, state.snapshot, state.project,
         state.commit?.oid ?? null, state.commit?.changes ?? noChanges);
@@ -1069,23 +1082,56 @@ function GitPanel({vm, document, host: panelHost, controller, views}: {
         if (operation.kind === 'createBranch' && !operation.fromRemote && !at) setNewBranch('');
         return result;
     };
-    const discardChanges = (paths: readonly string[]) => run(async () => {
-        const repository = current.current.repository!;
+    const discarding = (repository: Repository) => {
         const ticket = epoch.current;
         const guard = () => {
             if (!alive.current || epoch.current !== ticket || current.current.repository !== repository) throw new GitPanelError('changed');
             if (projectReloadBlocked()) throw new GitPanelError('discardUnsafe');
         };
         guard();
+        return guard;
+    };
+    const afterDiscard = async (repository: Repository, notice: string) => {
+        const snapshot = await repository.read(current.current.project ?? '');
+        return {snapshot, changes: snapshot.changes, selected: null, diff: null, commit: null, notice};
+    };
+    /** Goes back to the last commit with the project, or with the row `key` and those that belong to it. */
+    const discardProject = (key?: string) => run(async () => {
+        const {repository, snapshot, project} = current.current;
+        if (!repository || !snapshot || project === null) throw new GitPanelError('changed');
+        const guard = discarding(repository);
+        const list = typeof worktreeChanges === 'object' ? worktreeChanges.list : null;
+        if (key !== undefined && !list) throw new GitPanelError('changed');
+        const keys = key === undefined ? [] : linkedElements(list!, key);
+        const plan = await repository.planProjectDiscard(snapshot, project, key === undefined ? undefined : {list: list!, keys: new Set(keys)},
+            host.validateProjectVersion);
+        guard();
+        if (!plan.files.length) throw new GitPanelError('discardNothing');
+        const rows = key === undefined ? undefined : keys.map(item => findElement(list!, item)!).map(row =>
+            ({label: elementLabel(row, locale), status: row.element.status}));
+        if (!await confirmProjectDiscard(document, plan, labels, rows)) return {};
+        guard();
+        await repository.localOperation({kind: 'discardProject', plan}, guard);
+        return afterDiscard(repository, labels.discardedProject);
+    });
+    const undoDiscard = (undo: DiscardUndo) => run(async () => {
+        const repository = current.current.repository!;
+        const guard = discarding(repository);
+        if (!await confirmDiscardUndo(document, undo, labels)) return {};
+        guard();
+        await repository.localOperation({kind: 'undoDiscard', oid: undo.oid}, guard);
+        return afterDiscard(repository, labels.discardUndone);
+    });
+    const discardChanges = (paths: readonly string[]) => run(async () => {
+        const repository = current.current.repository!;
+        const guard = discarding(repository);
         const plan = await repository.planDiscard(paths);
         guard();
         if (!plan.files.length) throw new GitPanelError(plan.refused.length ? 'discardRefused' : 'changed');
         if (!await confirmDiscard(document, plan, labels)) return {};
         guard();
         await repository.localOperation({kind: 'discard', plan: {...plan, refused: []}}, guard);
-        const snapshot = await repository.read(current.current.project ?? '');
-        return {snapshot, changes: snapshot.changes, selected: null, diff: null, commit: null,
-            notice: plan.files.some(file => file.project) ? labels.discardedProject : labels.discarded};
+        return afterDiscard(repository, plan.files.some(file => file.project) ? labels.discardedProject : labels.discarded);
     });
     const deleteBranch = async (name: string): Promise<BranchDeletionResult> => {
         const repository = current.current.repository;
@@ -1396,6 +1442,11 @@ function GitPanel({vm, document, host: panelHost, controller, views}: {
         return change && !unsaved.has(path) ? [{path, oid: change.after}] : [];
     });
     const refusals = discardRefusals?.files === savedFiles ? discardRefusals.reasons : null;
+    const undo = discardUndo && discardUndo.snapshot === snapshot ? discardUndo.undo : null;
+    /** Whether the last commit has the project, so that its parts can go back to it one by one. */
+    const projectBase = !!elementList && state.project !== null && elementList.sources.before !== null && elementList.sources.after !== null;
+    const projectChanged = state.project !== null && !!snapshot?.head && elementList?.sources.before !== null &&
+        [...refusals?.values() ?? []].some(reason => reason !== 'mode' && reason !== 'folder');
     const selectedRefusals = new Set(filesToCommit.map(file => refusals?.get(file.path)));
     const discardSelectedReason = refusals && filesToCommit.length && !selectedRefusals.has(undefined) ? [...selectedRefusals][0] : undefined;
     const commitReady = !panelBusy && !partial?.problems.length && !!message.trim() && !(needsAuthor && !isValidAuthor(authorDraft)) &&
@@ -1616,7 +1667,7 @@ function GitPanel({vm, document, host: panelHost, controller, views}: {
             {state.notice && <Snackbar key={state.notice} withinPanel closeLabel={labels.dismissNotice}
                 snack={{id: 0, text: state.notice, alert: false,
                     action: state.project !== null && (state.notice === labels.pulledProject || state.notice === labels.switched ||
-                        state.notice === labels.versionRestored || state.notice === labels.discardedProject || state.notice === labels.mergeCommitDone) ?
+                        state.notice === labels.versionRestored || state.notice === labels.discardedProject || state.notice === labels.discardUndone || state.notice === labels.mergeCommitDone) ?
                         {label: labels.reload, run: () => controller.reload()} : undefined}}
                 onClose={focus => {
                     setState(previous => previous.notice === state.notice ? {...previous, notice: undefined} : previous);
@@ -1704,12 +1755,14 @@ function GitPanel({vm, document, host: panelHost, controller, views}: {
                             other={savedFileList(visibleSavedFiles)}/>}
                     </> : <p>{labels.noFilesToCommit}</p>)}
                     </div>
-                    {writable && savedFiles.length > 0 && <details className="twgit-more twgit-discard-selected">
+                    {writable && (savedFiles.length > 0 || undo) && <details className="twgit-more twgit-discard-selected">
                         <summary>{labels.undoChanges}</summary>
-                        <button type="button" disabled={panelBusy || !refusals || !filesToCommit.length || !!discardSelectedReason}
+                        {projectChanged && <button type="button" disabled={panelBusy} onClick={() => void discardProject()}>{labels.discardProject}</button>}
+                        {undo && <button type="button" disabled={panelBusy} onClick={() => void undoDiscard(undo)}>{labels.discardUndo}</button>}
+                        {savedFiles.length > 0 && <button type="button" disabled={panelBusy || !refusals || !filesToCommit.length || !!discardSelectedReason}
                             aria-describedby={discardSelectedReason && `${panelId}-discard-reason`}
                             onClick={() => void discardChanges(filesToCommit.map(file => file.path))}>
-                            {labels.discardSelected.replace('{count}', String(filesToCommit.length))}</button>
+                            {labels.discardSelected.replace('{count}', String(filesToCommit.length))}</button>}
                         {discardSelectedReason && <small id={`${panelId}-discard-reason`}>{discardReason(labels, discardSelectedReason)}</small>}
                     </details>}
                 </> : activeView === 'changes' && timelinePreview ?
@@ -1781,10 +1834,12 @@ function GitPanel({vm, document, host: panelHost, controller, views}: {
                                 <span aria-hidden="true">{elementIncluded(selection.element.key) === true ? '■' : '☑️'}</span>
                                 {labels[elementIncluded(selection.element.key) === true ? 'unstage' : 'stage']}</button>
                             <details className="twgit-more"><summary>{labels.undoChanges}</summary>
+                                {projectBase ? <button type="button" disabled={panelBusy || elementFiles.some(path => unsaved.has(path))}
+                                    onClick={() => void discardProject(selection.element.key)}>{labels.discard}</button> : <>
                                 <button type="button" disabled={panelBusy || !refusals || !!elementRefusal || elementFiles.some(path => unsaved.has(path))}
                                     aria-describedby={elementRefusal && `${panelId}-element-discard`}
                                     onClick={() => void discardChanges(elementFiles)}>{labels.discard}</button>
-                                {elementRefusal && <small id={`${panelId}-element-discard`}>{discardReason(labels, elementRefusal)}</small>}
+                                {elementRefusal && <small id={`${panelId}-element-discard`}>{discardReason(labels, elementRefusal)}</small>}</>}
                             </details>
                         </div></div> : stageActions.length > 0 && <div className="twgit-diff-actions" role="group" aria-label={labels.recordFileActions}>
                         {stageActions.map(file => {
