@@ -90,7 +90,7 @@ test('added and removed sprites; the stage first, then sprites in project order,
         list.targets.flatMap(entry => entry.elements).length);
 });
 
-test('elements follow code, costumes, sounds, data, settings; costumes keep their order with removed ones last', () => {
+test('elements follow code, costumes, sounds, data, values, settings, state; costumes keep their order with removed ones last', () => {
     const after = base();
     const cat = after.targets[1];
     cat.blocks = {say: {opcode: 'looks_say', topLevel: true}};
@@ -106,7 +106,7 @@ test('elements follow code, costumes, sounds, data, settings; costumes keep thei
     const rows = target(list, 'Cat').elements;
     assert.deepEqual(rows.map(row => [row.kind, row.status, row.name ?? '']), [
         ['code', 'updated', ''], ['costumes', 'added', 'cat-new'], ['costumes', 'updated', 'cat-b'], ['costumes', 'removed', 'cat-a'],
-        ['sounds', 'updated', 'Meow'], ['data', 'updated', ''], ['settings', 'updated', '']
+        ['sounds', 'updated', 'Meow'], ['data', 'updated', ''], ['state', 'updated', '']
     ]);
     assert.deepEqual(rows[5].properties, ['variables', 'broadcasts']);
     assert.deepEqual(rows[6].properties, ['x', 'visible', 'layerOrder']);
@@ -166,4 +166,22 @@ test('property labels in Japanese and English', () => {
     assert.equal(projectPropertyLabel('rotationStyle', 'en'), 'Rotation style');
     assert.equal(projectPropertyLabel('monitors', 'ja-JP'), 'モニター');
     assert.equal(projectPropertyLabel('custom', 'ja'), 'custom');
+});
+
+test('contents and state that a run changes stay apart from definitions and settings', () => {
+    const before = base(), after = base();
+    before.targets[1].variables = {v: ['score', 0]};
+    after.targets[1].variables = {v: ['score', 9], n: ['new', 0]};
+    after.targets[1].lists = {l: ['log', ['a']]};
+    after.targets[1].draggable = true;
+    after.targets[1].x = 3;
+    after.targets[1].costumes.reverse();
+    after.targets.push(after.targets.splice(1, 1)[0]);
+    const list = organize(before, after, [{path: 'game/project.source.json', group: 'unstaged'}]);
+    const rows = target(list, 'Cat').elements;
+    assert.deepEqual(rows.map(row => [row.kind, row.properties ?? row.values.map(({name, before, after}) => [name, before, after])]), [
+        ['data', ['variables', 'lists']], ['values', [['score', 0, 9], ['log', undefined, ['a']]]],
+        ['settings', ['draggable', 'costumeOrder']], ['state', ['x']]
+    ]);
+    assert.deepEqual(list.project.map(row => row.properties), [['targetOrder']]);
 });

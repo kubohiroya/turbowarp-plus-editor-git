@@ -15,7 +15,15 @@ English | [日本語](README.ja.md)
 
 In **Commit**, use the checkbox at the left of each changed item. Selected items show **Include in commit** and update the selected file count. Enter a message and press **Run commit** to record only the selected files.
 
-Selection is by file: code and settings stored in the same `project.source.json` stay synchronized. An item spanning several files shows a mixed state when only some are selected. Selecting checkboxes does not itself change the Git index.
+Each changed item of the project is selected on its own, although the code, costumes, sounds and variables of every sprite are stored in one `project.source.json`. As with `git add -p`, the commit then records a project file built from the last commit and the selected items, together with the assets they use and the matching asset list in `sb3-source.json`. The files in the project folder and the open project are not changed, and the other changes stay uncommitted. Selecting every item, or `project.source.json` in the list by file, records the files as they are. Selecting checkboxes does not itself change the Git index.
+
+- Definitions of variables, lists and messages that the selected code uses are recorded with it, also the ones for all sprites. An existing variable keeps the value of the last commit, and a new one is recorded as 0 or an empty list.
+- **Contents of variables** and **State** (position, direction, size, visibility, the costume shown and so on) are items of their own, because running the project changes them too. Select them only when they are part of the work.
+- A sprite is added or removed as a whole. Code that needs a new extension brings the extension's settings and files.
+- A selection that leaves out something it needs, or that would not open as a project (when the host offers `validateProjectVersion`), is refused with the reason. A first commit records the whole project.
+- `repository.selectProjectElements(snapshot, folder, list, keys, others, validate)` returns the files of such a commit for `localOperation`. A file with `content` is recorded with those bytes in place of the working tree's version.
+
+For a changed sound, **Play** under **Before** and **After** plays each version, one at a time. Nothing is read before that. WAV files with IMA ADPCM, which browsers do not play, are converted for playback.
 
 Local Git adds a panel to the TurboWarp Plus Editor. Select the repository root once; its root is the sb3-toolchain v1 project folder. Project editing and saving are supplied by the Editor's project-folder integration.
 

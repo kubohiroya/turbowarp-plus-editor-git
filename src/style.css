@@ -843,3 +843,5 @@
     .twgit-publish-field > span { padding-block-start: 0; }
     .twgit-publish .twgit-publish-fields label.twgit-publish-choice:not([hidden]) { padding-inline-start: 0; }
 }
+.twgit-partial { display: grid; gap: 4px; padding: 6px 8px; border: 1px solid color-mix(in srgb, CanvasText 18%, Canvas); border-radius: 6px; }
+.twgit-partial p { margin: 0; font-size: 12px; overflow-wrap: anywhere; }
