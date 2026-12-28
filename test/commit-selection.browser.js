@@ -1155,3 +1155,22 @@ test('the history starts folded to one line, and unfolding it is remembered', as
     await expect(timeline.locator('[data-timeline-oid]')).toHaveCount(1);
     assert.equal(await page.evaluate(() => localStorage.getItem('turbowarp-plus-git:timeline-open')), '1');
 });
+
+test('a project that finishes loading while the repository is read does not unbind it', async t => {
+    const {page, panel} = await open(t, {locale: 'ja', merged: true});
+    const unbound = panel.getByText('既存の Git リポジトリを選び', {exact: false});
+    await page.evaluate(() => clearGitTestRepository());
+    await expect(unbound).toBeVisible();
+    // Opening the project of a second tab loads it again, after the folder was already handed to the panel.
+    await page.evaluate(() => startHeldGitBinding());
+    await page.evaluate(() => {notifyAnotherProjectLoad(); releaseHeldGitRefresh();});
+    assert.equal(await page.evaluate(() => heldGitBinding), true);
+    await expect(unbound).toHaveCount(0);
+
+    // A repository that the host left meanwhile stays unbound.
+    await page.evaluate(() => clearGitTestRepository());
+    await page.evaluate(() => startHeldGitBinding());
+    await page.evaluate(() => {notifyAnotherProjectLoad(); clearGitTestRepository(); releaseHeldGitRefresh();});
+    assert.equal(await page.evaluate(() => heldGitBinding), false);
+    await expect(unbound).toBeVisible();
+});
