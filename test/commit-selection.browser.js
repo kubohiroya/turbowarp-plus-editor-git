@@ -79,6 +79,62 @@ test('the last commit is corrected in place, by its message or with a chosen fil
     await expect(panel.locator('[data-git-group]').filter({hasText: 'notes.txt'})).toHaveCount(1);
 });
 
+test('discards ordinary files after asking, deletes new ones after asking again, and keeps project files', async t => {
+    const {page, panel} = await open(t, {locale: 'ja'});
+    await page.evaluate(() => writeFixtureFile('memo.txt', 'memo\n'));
+    await panel.getByRole('list', {name: 'ローカル Git の表示'}).getByRole('button', {name: 'コミット', exact: true}).click();
+    const bulk = panel.getByRole('button', {name: /^選んだ変更を破棄/u});
+    await expect(bulk).toBeDisabled();
+    // Project data shows the button, why it cannot be used, and what to do instead.
+    const code = panel.locator('[data-git-element="code"]');
+    await code.click();
+    const single = panel.getByRole('group', {name: '次のコミットに入れる変更', exact: true});
+    await expect(single.getByRole('button', {name: '変更を破棄…'})).toBeDisabled();
+    await expect(single).toContainText('エディターで編集を取り消し、保存してください');
+    await code.locator('..').getByRole('checkbox').check();
+    await expect(bulk).toBeDisabled();
+    await expect(bulk).toHaveAccessibleDescription(/ファイル単位では破棄できません/u);
+    await panel.getByRole('checkbox', {name: /notes\.txt/u}).check();
+    await panel.getByRole('checkbox', {name: /memo\.txt/u}).check();
+    await expect(bulk).toBeEnabled();
+    if (process.env.TWGIT_SCREENSHOTS) await page.screenshot({path: process.env.TWGIT_SCREENSHOTS + '/discard-panel-ja.png'});
+    await bulk.click();
+    const first = page.getByRole('dialog', {name: '変更を破棄', exact: true});
+    await expect(first).toContainText('notes.txt');
+    await expect(first).not.toContainText('memo.txt');
+    await expect(first).toContainText('次のファイルは変えません');
+    await expect(first).toContainText('project.source.json');
+    if (process.env.TWGIT_SCREENSHOTS) await page.screenshot({path: process.env.TWGIT_SCREENSHOTS + '/discard-dialog-ja.png'});
+    await first.getByRole('button', {name: '破棄する'}).click();
+    const second = page.getByRole('dialog', {name: '新しいファイルを削除', exact: true});
+    await expect(second).toContainText('memo.txt');
+    // Cancelling the second question writes nothing, not even what the first one confirmed.
+    await second.getByRole('button', {name: 'キャンセル'}).click();
+    await expect(second).toHaveCount(0);
+    const read = name => page.evaluate(name => readFixtureFile(name), name);
+    assert.equal(await read('notes.txt'), 'leave this edit out of the commit\n');
+    assert.equal(await read('memo.txt'), 'memo\n');
+    const data = await read('project.source.json');
+    await bulk.click();
+    await first.getByRole('button', {name: '破棄する'}).click();
+    await second.getByRole('button', {name: '削除する'}).click();
+    await expect(panel.locator('[data-git-snackbar]').getByRole('status')).toHaveText('変更を破棄しました。');
+    assert.equal(await read('notes.txt'), 'first\n');
+    assert.equal(await read('memo.txt'), null);
+    assert.equal(await read('project.source.json'), data);
+    await expect(panel.getByRole('checkbox', {name: /notes\.txt/u})).toHaveCount(0);
+    await expect(code).toHaveCount(1);
+});
+
+test('does not discard while the open project has unsaved edits, and says why', async t => {
+    const {page, panel} = await open(t, {locale: 'ja', dirty: true});
+    await panel.getByRole('list', {name: 'ローカル Git の表示'}).getByRole('button', {name: 'コミット', exact: true}).click();
+    await panel.getByRole('checkbox', {name: /notes\.txt/u}).check();
+    await panel.getByRole('button', {name: /^選んだ変更を破棄/u}).click();
+    await expect(panel.getByRole('alert')).toContainText('未保存の編集を保存するか取り消してください');
+    assert.equal(await page.evaluate(() => readFixtureFile('notes.txt')), 'leave this edit out of the commit\n');
+});
+
 test('a commit without an author explains why, and a host refresh right after keeps that explanation', async t => {
     // The host offers an author, but an empty one: the form does not ask, and the commit fails on the missing author.
     const {page, panel} = await open(t, {locale: 'ja', anonymous: true, hostAuthor: {name: '', email: ''}});

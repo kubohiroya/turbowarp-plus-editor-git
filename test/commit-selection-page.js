@@ -27,7 +27,7 @@ const before = {targets: [{...target, isStage: true, name: 'Stage'}, {...target,
     }}]};
 
 globalThis.mountCommitSelection = async ({locale = 'ja', writable = true, sync = false, displayName,
-    sideHistory = false, openPanel = !sideHistory, pr = false, merged = false, tabs = false, anonymous = false, hostAuthor} = {}) => {
+    dirty = false, sideHistory = false, openPanel = !sideHistory, pr = false, merged = false, tabs = false, anonymous = false, hostAuthor} = {}) => {
     document.head.append(Object.assign(document.createElement('style'), {textContent: style}));
     const storage = await navigator.storage.getDirectory();
     const root = await storage.getDirectoryHandle(crypto.randomUUID(), {create: true});
@@ -168,7 +168,7 @@ globalThis.mountCommitSelection = async ({locale = 'ja', writable = true, sync =
             listener = callback;
             return () => {listener = undefined;};
         }} : {},
-        isProjectDirty: () => false, isProjectRunning: () => false,
+        isProjectDirty: () => dirty, isProjectRunning: () => false,
         repositoryName: async () => {
             const held = heldNameRead; heldNameRead = undefined;
             if (held) {held.entered(); await held.resumed;}
@@ -234,6 +234,8 @@ globalThis.mountCommitSelection = async ({locale = 'ja', writable = true, sync =
         renderSideHistory();
     }
     if (openPanel) panel.open(locale);
+    globalThis.writeFixtureFile = async (path, text) => {await write(path, encode(text)); await panel.refresh();};
+    globalThis.readFixtureFile = path => read(path).then(bytes => new TextDecoder().decode(bytes), () => null);
     globalThis.forgetOrigin = async () => {
         const config = new TextDecoder().decode(await read('.git/config'));
         await write('.git/config', encode(config.replace(/^\[remote "origin"\][^[]*/mu, '')));
