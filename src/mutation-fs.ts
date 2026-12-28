@@ -1,4 +1,5 @@
 import {createReadOnlyFs, errorCode, fileError, fileStat, GitPanelError, pathParts, sameBytes} from './filesystem.js';
+import {markRacyEntries} from './racy-index.js';
 import {remoteCheckPath} from './remote-check.js';
 
 type Entry = {kind: 'directory'} | {kind: 'file'; bytes: Uint8Array<ArrayBuffer>; time: number} | null;
@@ -173,6 +174,24 @@ export function createMutationFs(root: FileSystemDirectoryHandle, worktree: bool
     }
 
     return {fs, async commit(guard: () => void, objectsOnly = false, verify?: (phase: 'beforeWrites' | 'beforeRefs') => Promise<void>) {
+        const index = changes.get('/.git/index');
+        if (!objectsOnly && index?.before?.kind === 'file' && index.after?.kind === 'file' && !equal(index.before, index.after)) {
+            const current = createReadOnlyFs(root).promises;
+            index.after.bytes = await markRacyEntries(index.after.bytes, index.before.time, {
+                async stat(path) {
+                    // A file this transaction writes gets the contents and time of its own entry.
+                    if (changes.has('/' + path)) return null;
+                    try {
+                        const stat = await current.stat('/' + path);
+                        return stat.isDirectory() ? null : stat;
+                    } catch (error) {
+                        if (missing(error)) return null;
+                        throw error;
+                    }
+                },
+                read: async path => await current.readFile('/' + path) as Uint8Array
+            });
+        }
         const pending = [...changes.values()].filter(change => !equal(change.before, change.after) &&
             (!objectsOnly || change.path === '/.git/objects' || change.path.startsWith('/.git/objects/')))
             .sort((left, right) => order(left) - order(right));
