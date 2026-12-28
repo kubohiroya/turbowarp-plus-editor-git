@@ -1,6 +1,7 @@
 import * as git from 'isomorphic-git';
 import {createReadOnlyFs, errorCode, GitPanelError, pathParts} from './filesystem.js';
 import {createMutationFs} from './mutation-fs.js';
+import {planDiscard, type DiscardPlan} from './discard-changes.js';
 import {readCommitAmendment} from './commit-amendment.js';
 import {inspectBranchDeletion, stageBranchDeletion} from './branch-deletion.js';
 import {planProjectRestore, projectVersionFile} from './project-version.js';
@@ -20,6 +21,11 @@ export type LocalOperation =
      * staged for other files stay staged. Refuses commits that `readCommitAmendment` refuses.
      */
     | {kind: 'amendCommit'; head: string; message: string; author?: GitAuthor; explicitAuthor?: boolean; selection?: CommitSelection}
+    /**
+     * Puts the files of `plan` back as in the last commit, in the work tree and in the index, and deletes those that are
+     * not in it. Refuses when `planDiscard` no longer reads the same, or refuses one of them.
+     */
+    | {kind: 'discard'; plan: DiscardPlan}
     | {kind: 'restoreProject'; plan: ProjectRestorePlan; author?: GitAuthor; explicitAuthor?: boolean; message?: string}
     | {kind: 'finalizeMergePlan'; plan: MergePlan; files: MergePlanFiles; message: string; author?: GitAuthor; explicitAuthor?: boolean;
         validate: ValidateMergeProject}
@@ -68,7 +74,8 @@ export function withGitMutationLock<T>(execute: () => Promise<T>) {
 /**
  * Stages, unstages or commits in the granted repository. Like pull, Git's writes are collected first and applied
  * after the files they replace are checked again; a failure part way puts back what was applied. Only `.git/index`,
- * objects and the current branch ref are written. The work tree and `.git/config` are never written.
+ * objects and the current branch ref are written, and the work tree only by the operations that replace its files.
+ * `.git/config` is never written.
  */
 export async function runLocalOperation(root: FileSystemDirectoryHandle, operation: LocalOperation, guard: () => void) {
     return withGitMutationLock(() => applyLocalOperation(root, operation, guard));
@@ -87,7 +94,8 @@ async function applyLocalOperation(root: FileSystemDirectoryHandle, operation: L
         let commitOid: string | undefined;
         let verify: Parameters<ReturnType<typeof createMutationFs>['commit']>[2];
         const switching = operation.kind === 'switchBranch' || (operation.kind === 'createBranch' && operation.checkout);
-        const transaction = createMutationFs(root, switching || operation.kind === 'restoreProject' || operation.kind === 'finalizeMergePlan');
+        const transaction = createMutationFs(root, switching || operation.kind === 'restoreProject' ||
+            operation.kind === 'finalizeMergePlan' || operation.kind === 'discard');
         const options = {fs: transaction.fs, dir: '/', gitdir: '/.git', cache: {}};
         const read = createReadOnlyFs(root).promises;
         const exists = async (path: string) => {
@@ -297,6 +305,25 @@ async function applyLocalOperation(root: FileSystemDirectoryHandle, operation: L
             const deletion = await inspectBranchDeletion(options, operation.name);
             if (deletion.oid !== operation.oid || deletion.unmerged && !operation.unmerged) throw new GitPanelError('changed');
             await stageBranchDeletion(options, operation.name);
+        } else if (operation.kind === 'discard') {
+            const {plan} = operation;
+            const fresh = await planDiscard(options, plan.files.map(file => file.path));
+            if (fresh.refused.length) throw new GitPanelError('discardRefused');
+            if (fresh.branch !== plan.branch || fresh.head !== plan.head ||
+                JSON.stringify(fresh.files) !== JSON.stringify(plan.files)) throw new GitPanelError('changed');
+            for (const {path, head, index, worktree} of fresh.files) {
+                if (head) continue;
+                if (worktree) await options.fs.promises.unlink('/' + path);
+                if (index) await git.remove({...options, filepath: path});
+            }
+            for (const {path, head, index, worktree} of fresh.files) {
+                if (!head) continue;
+                if (worktree !== head) {
+                    await mkdirParents(options.fs, path);
+                    await options.fs.promises.writeFile('/' + path, (await git.readBlob({...options, oid: head})).blob);
+                }
+                if (index !== head) await git.updateIndex({...options, filepath: path, oid: head, mode: 0o100644, add: true});
+            }
         } else if (operation.kind === 'amendCommit') {
             const message = operation.message.trim(), {selection} = operation;
             if (!message) throw new GitPanelError('commitMessage');

@@ -146,6 +146,9 @@
 .twgit-selection-heading > h3 { min-width: 0; }
 .twgit-panel .twgit-selection-filter { display: inline-flex; align-items: center; justify-content: center;
     flex: none; width: 30px; height: 30px; padding: 5px; }
+.twgit-discard-selected { display: grid; justify-items: start; gap: 4px; margin-block: 6px; }
+.twgit-discard-selected small, .twgit-diff-actions small { font-size: 11px; color: color-mix(in srgb, CanvasText 70%, Canvas); }
+.twgit-diff-actions small { flex-basis: 100%; text-align: end; }
 .twgit-selection-section > summary { padding: 6px; background: var(--twgit-tint); font-weight: 600; cursor: pointer; }
 .twgit-selection-section > section { margin-block: 6px 10px; }
 .twgit-file-identity, .twgit-file-heading,

@@ -10,6 +10,7 @@ import {createProjectSourceDiff} from './project-source-patch.js';
 import type {ProjectSourceReviewFile} from './project-source-review.js';
 import {runLocalOperation} from './local-operations.js';
 import type {LocalOperation} from './local-operations.js';
+import {planDiscard, type DiscardPlan} from './discard-changes.js';
 import {readCommitAmendment, type CommitAmendment} from './commit-amendment.js';
 import {inspectBranchDeletion} from './branch-deletion.js';
 import type {GetRemoteSession, RemoteOperation} from './remote-operations.js';
@@ -1136,6 +1137,13 @@ export async function openRepository(root: FileSystemDirectoryHandle) {
             // After an unclear push, only a fetch tells whether the commit is on GitHub.
             if (operation.kind === 'amendCommit' && pushNeedsFetch) throw new GitPanelError('amendUnknown');
             return runLocalOperation(root, operation, guard);
+        }),
+        /** What discarding the changes of `paths` would do, and which of them it refuses, for `localOperation`'s `discard`. */
+        planDiscard: (paths: readonly string[]) => serial(async (): Promise<DiscardPlan> => {
+            fs.clearReads();
+            const plan = await planDiscard({...options, cache: {}}, paths);
+            await fs.checkReads();
+            return plan;
         }),
         /** The last commit, for correcting it with `amendCommit`. Rejects with the reason when it cannot be corrected. */
         commitAmendment: () => serial(async (): Promise<CommitAmendment> => {
