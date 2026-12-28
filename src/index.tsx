@@ -469,6 +469,9 @@ function GitPanel({vm, document, host: panelHost, controller, views}: {
     const [mergeStart, setMergeStart] = useState<{repository: Repository; ref: string}>();
     const alive = useRef(true);
     const opening = useRef(false);
+    // Which repository the host last asked for, and how many projects finished loading.
+    const requested = useRef(0);
+    const loads = useRef(0);
     const dialog = useRef<HTMLDivElement>(null);
     // A closed panel reads nothing; a refresh asked while it is closed waits until it opens again.
     const shownRef = useRef(false);
@@ -610,6 +613,8 @@ function GitPanel({vm, document, host: panelHost, controller, views}: {
             if (event === 'loaded' && readOnly) return controller.clearRepository();
             if ((event === 'loaded' || event === 'folder') && !opening.current) {
                 epoch.current++;
+                if (event === 'loaded') loads.current++;
+                else requested.current++;
                 // An operation still running stays busy; its end, or the refresh queued after it, clears the flag.
                 setState(previous => ({...previous, project: null, snapshot: null, changes: [],
                     openedVersion: undefined, selected: null, diff: null, commit: null, busy: running.current}));
@@ -685,7 +690,8 @@ function GitPanel({vm, document, host: panelHost, controller, views}: {
         return {...initial, repository, repositoryName: name, snapshot, project, defaultProject, changes: snapshot.changes};
     };
     controller.selectRepository = async (root, directory) => {
-        const result = await run(async () => {
+        const wanted = ++requested.current;
+        const read = () => run(async () => {
             const relative = await resolveFromRoot(root, directory);
             if (!relative) throw new GitPanelError('invalid');
             const previous = current.current.repository;
@@ -695,8 +701,17 @@ function GitPanel({vm, document, host: panelHost, controller, views}: {
             if (!disconnect && current.current.project === project && current.current.openedVersion) return {};
             return loadRepository(root, project, disconnect);
         }, false, false, true);
-        if (result.done && host.openPanel) controller.open(locale, true);
-        return result.done;
+        let loaded = loads.current;
+        let result = await read();
+        // A project that finishes loading meanwhile, as when a second tab joins the first, drops what was read. The
+        // repository is still the one the host asked for, so read it again.
+        while (result.done && alive.current && requested.current === wanted && loads.current !== loaded) {
+            loaded = loads.current;
+            result = await read();
+        }
+        const bound = result.done && requested.current === wanted;
+        if (bound && host.openPanel) controller.open(locale, true);
+        return bound;
     };
     const chooseRoot = async () => {
         const view = document.defaultView as PickerWindow;
@@ -1367,6 +1382,7 @@ function GitPanel({vm, document, host: panelHost, controller, views}: {
         if (opening.current) return;
         // Whatever is still running for the previous repository is dropped, as when another repository is loaded.
         epoch.current++;
+        requested.current++;
         remoteRequest.current?.abort();
         setConnectionOpen(false);
         setElements({});

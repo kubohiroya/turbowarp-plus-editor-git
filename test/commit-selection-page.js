@@ -135,15 +135,17 @@ globalThis.mountCommitSelection = async ({locale = 'ja', writable = true, sync =
         tabViews.delete(id);tab.session.dispose();tab.element.remove();return true;
     };
     let heldNameRead;
-    globalThis.startHeldGitRefresh = () => {
+    const hold = start => {
         let entered, release;
         const started = new Promise(resolve => {entered = resolve;});
         const resumed = new Promise(resolve => {release = resolve;});
         heldNameRead = {entered, resumed};
         globalThis.releaseHeldGitRefresh = release;
-        void panel.refresh();
+        start();
         return started;
     };
+    globalThis.startHeldGitRefresh = () => hold(() => {void panel.refresh();});
+    globalThis.startHeldGitBinding = () => hold(() => {globalThis.heldGitBinding = panel.selectRepository(root, root);});
     let listener;
     globalThis.mergeCheckout = {mergeOid, loadedSteps: '10', cancel: false};
     let connection = {status: 'connected', write: true};
