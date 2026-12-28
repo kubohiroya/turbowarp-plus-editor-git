@@ -88,3 +88,20 @@ export function layoutHistory(commits: readonly GraphCommit[]): GraphLayout {
     }
     return {rows, width: Math.max(0, ...rows.map(row => row.width))};
 }
+
+/**
+ * The loaded commits that `head` leads back to, in the same order: the history of one branch out of a graph of all.
+ * `complete` is false while a commit of that history is not loaded, including `head` itself.
+ */
+export function branchHistory<T extends GraphCommit>(commits: readonly T[], head: string | null): {commits: T[]; complete: boolean} {
+    if (!head) return {commits: [], complete: true};
+    const byOid = new Map(commits.map(commit => [commit.oid, commit]));
+    const reached = new Set([head]);
+    let complete = true;
+    for (const oid of reached) {
+        const commit = byOid.get(oid);
+        if (!commit) {complete = false; continue;}
+        for (const parent of commit.parents) reached.add(parent);
+    }
+    return {commits: commits.filter(({oid}) => reached.has(oid)), complete};
+}

@@ -13,7 +13,8 @@ import {CommitFileSections, findElement, ProjectChangeListView, ProjectElementVi
 import {confirmProjectRestore} from './project-restore-dialog.js';
 import type {ChangedFile} from './project-change-model.js';
 import {openRepository, resolveFromRoot} from './repository.js';
-import type {BranchRefs, Repository, Snapshot, FileChange, FileDiff, HistoryCommit, HistoryCursor} from './repository.js';
+import type {BranchRefs, Repository, Snapshot, FileChange, FileDiff, HistoryCommit, HistoryCursor, HistoryPage} from './repository.js';
+import {branchHistory} from './history-graph.js';
 import {BranchButton, BranchIcon, Snackbar, useBranchSnackbar} from './branch-button.js';
 import type {BranchDeletionResult} from './branch-button.js';
 import type {BranchDeletion} from './branch-deletion.js';
@@ -93,7 +94,7 @@ export {BranchButton} from './branch-button.js';
 export type {BranchButtonActions, BranchButtonProps, BranchButtonState, BranchDeletionResult} from './branch-button.js';
 export {HistoryGraph, HistoryScope, laneColors} from './history-graph-view.js';
 export type {HistoryActionResult, HistoryGraphProps} from './history-graph-view.js';
-export {layoutHistory} from './history-graph.js';
+export {branchHistory, layoutHistory} from './history-graph.js';
 export type {GraphCommit, GraphLayout, GraphRow, GraphSegment} from './history-graph.js';
 export {changeMarks} from './change-marks.js';
 export type {ChangeMark, FileStatus} from './change-marks.js';
@@ -1075,12 +1076,13 @@ function GitPanel({vm, document, host: panelHost, controller, views}: {
         const inspected = await run(async () => {deletion = await repository.branchDeletion(name); return {};});
         if (!inspected.done) return inspected;
         if (!deletion) return {done: false};
-        const {oid, message, checked, unmerged} = deletion;
-        const words: Record<string, string> = {name, oid: oid.slice(0, 8), message, checked: checked.join(', '), count: String(unmerged)};
+        const {oid, message, checked, containing, unmerged} = deletion;
+        const words: Record<string, string> = {name, oid: oid.slice(0, 8), message, checked: checked.join(', '), containing: containing.join(', '),
+            others: checked.filter(branch => !containing.includes(branch)).join(', '), count: String(unmerged)};
         const fill = (text: string) => text.replace(/\{(\w+)\}/g, (match, key) => words[key] ?? match);
         if (!await confirmGit(document, locale, unmerged ? {title: labels.deleteBranchUnmergedTitle, message: fill(labels.deleteBranchUnmerged),
             confirmLabel: labels.deleteBranchUnmergedConfirm, destructive: true} :
-            {title: labels.deleteBranchTitle, message: fill(labels.deleteBranchMerged), confirmLabel: labels.deleteBranchConfirm,
+            {title: labels.deleteBranchTitle, message: fill(words.others ? labels.deleteBranchMergedElsewhere : labels.deleteBranchMerged), confirmLabel: labels.deleteBranchConfirm,
                 destructive: true})) return {done: false};
         // The commit confirmed above is the one deleted: a branch that moved meanwhile stays.
         const result = await localOperation({kind: 'deleteBranch', name, oid, unmerged: unmerged > 0}, undefined, isCurrent);
@@ -1149,18 +1151,31 @@ function GitPanel({vm, document, host: panelHost, controller, views}: {
             if (historyTicket.current === ticket) setHistory({commits: [], cursor: null, loading: false, failed: true});
         });
     }, [state.repository, state.snapshot]);
-    const showMoreHistory = () => {
-        const repository = state.repository;
+    /** Reads one more page, or with `ofBranch` pages until the current branch has an earlier commit to show. */
+    const showMoreHistory = async (ofBranch = false) => {
+        const repository = state.repository, head = state.snapshot?.head ?? null;
         if (!repository || !history.cursor || history.loading) return;
         const ticket = historyTicket.current;
         setHistory(previous => ({...previous, loading: true}));
-        repository.history({after: history.cursor}).then(page => {
-            if (historyTicket.current === ticket) setHistory(previous => ({commits: [...previous.commits, ...page.commits],
-                cursor: page.cursor, loading: false, failed: false}));
-        }, () => {
-            if (historyTicket.current === ticket) setHistory(previous => ({...previous, cursor: null, loading: false, failed: true}));
-        });
+        let {commits} = history, cursor: HistoryCursor | null = history.cursor;
+        const shown = branchHistory(commits, head).commits.length;
+        try {
+            do {
+                const page: HistoryPage = await repository.history({after: cursor});
+                if (historyTicket.current !== ticket) return;
+                commits = [...commits, ...page.commits];
+                cursor = page.cursor;
+            } while (ofBranch && cursor && branchHistory(commits, head).commits.length === shown);
+            setHistory({commits, cursor, loading: false, failed: false});
+        } catch {
+            if (historyTicket.current === ticket) setHistory({commits, cursor: null, loading: false, failed: true});
+        }
     };
+    // The timeline has the current branch only; the history graph shows the others beside it.
+    const timeline = useMemo(() => branchHistory(history.commits, state.snapshot?.head ?? null), [history.commits, state.snapshot]);
+    // Newer commits of other branches can fill the first page.
+    const timelineWaits = !timeline.commits.length && !timeline.complete && !!history.cursor && !history.loading;
+    useEffect(() => {if (timelineWaits) void showMoreHistory(true);}, [timelineWaits]);
     // One loader per selected change, so thumbnails read each asset once.
     const loadAsset = useMemo(() => state.repository && state.snapshot && selected ?
         state.repository.assetLoader(state.snapshot, selected) : undefined, [state.repository, state.snapshot, selected]);
@@ -1563,13 +1578,13 @@ function GitPanel({vm, document, host: panelHost, controller, views}: {
                 {section !== 'save' && activeView === section && state.repository && !readOnly && <CommitTimeline
                     id={`${panelId}-timeline`}
                     publication={pushStates}
-                    commits={graphCommits} head={snapshot?.head ?? null} selected={section === 'sync' ? sendSelection : section === 'history' ? prSelection : section === 'github' ? null : timelinePreview ? commit?.oid ?? null : null}
+                    commits={timeline.commits} head={snapshot?.head ?? null} selected={section === 'sync' ? sendSelection : section === 'history' ? prSelection : section === 'github' ? null : timelinePreview ? commit?.oid ?? null : null}
                     zoom={timelineZoom} onZoomChange={setTimelineZoom}
                     showWorkingButton={section === 'changes'}
                     remoteControls={host.connectionSettings && <ReceiveControls {...transferControls}/>}
                     recent={recentCommit?.repository === state.repository ? recentCommit.oid : undefined}
-                    locale={locale} busy={panelBusy} loading={history.loading} failed={history.failed} hasMore={!!history.cursor}
-                    onWorkingChanges={() => setTimelinePreview(false)} onShowMore={showMoreHistory}
+                    locale={locale} busy={panelBusy} loading={history.loading || timelineWaits} failed={history.failed} hasMore={!!history.cursor && !timeline.complete}
+                    onWorkingChanges={() => setTimelinePreview(false)} onShowMore={() => void showMoreHistory(true)}
                     onSelect={oid => {
                         if (section === 'sync') {setSendSelection(oid); return;}
                         if (section === 'history') {setPrSelection(oid); return;}
@@ -1645,7 +1660,7 @@ function GitPanel({vm, document, host: panelHost, controller, views}: {
                         renderCommit={entry => commit?.oid === entry.oid ? commitChanges : null} locale={locale} busy={panelBusy}
                         onSelect={oid => void selectCommit(oid)} hasMore={!!history.cursor} loadingMore={history.loading}
                         onShowWork={host.collaboration?.showCommitWork} workLabel={host.collaboration?.workLabel}
-                        onShowMore={showMoreHistory} localBranches={state.snapshot.branches} onOpenVersion={controller.openVersion} onRestoreVersion={controller.restoreVersion}
+                        onShowMore={() => void showMoreHistory()} localBranches={state.snapshot.branches} onOpenVersion={controller.openVersion} onRestoreVersion={controller.restoreVersion}
                         {...branching ? {
                             onCreateBranch: (oid: string, name: string, checkout: boolean) =>
                                 changeBranch({kind: 'createBranch', name, at: oid, checkout}),

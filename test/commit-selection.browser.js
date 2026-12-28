@@ -1030,3 +1030,23 @@ test('merge step shares the timeline and splitter, and history selection opens a
     const after = await page.evaluate(() => inspectCommitSelection());
     assert.equal(after.head, before.head);assert.deepEqual(after.index, before.index);assert.deepEqual(after.changes, before.changes);
 });
+
+for (const otherCommits of [2, 60]) test(`the timeline has the current branch only (${otherCommits} newer commits on another branch)`, async t => {
+    const {page, panel} = await open(t, {locale: 'ja', otherCommits});
+    await panel.getByRole('list', {name: 'ローカル Git の表示'}).getByRole('button', {name: 'コミット', exact: true}).click();
+    const timeline = panel.getByRole('region', {name: 'コミット履歴のタイムライン', exact: true});
+    // With 60, the first page of the history has no commit of the current branch.
+    await expect(timeline.locator('[data-timeline-oid]')).toHaveCount(1);
+    await expect(timeline.locator('[data-current-head]')).toHaveCount(1);
+    await expect(timeline.getByRole('button', {name: '以前のコミットを表示', exact: true})).toHaveCount(0);
+    assert.equal(await page.evaluate(() => document.querySelectorAll('[data-timeline-oid][aria-label^="other"]').length), 0);
+});
+
+test('deleting a branch names only the branches that have its commits', async t => {
+    const {page} = await open(t, {locale: 'ja', tabs: true, otherCommits: 1});
+    await page.locator('#test-branch-menu').getByRole('button').click();
+    await page.getByRole('menuitem', {name: 'ブランチを削除…', exact: true}).click();
+    await page.getByRole('menuitem', {name: 'other を削除…', exact: true}).click();
+    await expect(page.getByRole('dialog', {name: 'ブランチを削除'}))
+        .toContainText('コミットはすべて origin/other に入っていますが、main には取り込まれていません。');
+});
