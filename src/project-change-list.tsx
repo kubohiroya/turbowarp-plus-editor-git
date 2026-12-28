@@ -4,6 +4,8 @@ import type {ChangedFile, ProjectChangeList, ProjectElementChange, ProjectTarget
 import {parseProjectSource} from './project-source-patch.js';
 import {useAssetImage, useCostumeImage} from './project-assets.js';
 import type {ProjectAssetLoader, ProjectVersion} from './project-assets.js';
+import {SoundComparison, type SoundVersion} from './sound-comparison.js';
+import {assetFileName} from './project-change-model.js';
 import {ProjectSourceComparison} from './project-source-review.js';
 import {FileIdentity, FileKindIcon, GitStatusBadge} from './file-presentation.js';
 import {labelsFor} from './messages.js';
@@ -14,6 +16,7 @@ import type {ProjectBlockLocator} from './block-diff-location.js';
 const en = {
     title: 'Changes by project element', stageSprites: 'Stage and sprites', noElements: 'No stage or sprite changes.', stage: 'Stage', code: (count: number) => `Code: ${count} ${count === 1 ? 'change' : 'changes'}`,
     costumes: 'Costume', backdrops: 'Backdrop', sounds: 'Sound', data: 'Variables and messages', settings: 'Other settings',
+    values: 'Contents of variables', state: 'State', runtime: 'Running the project changes this too. Select it only when the new state is part of the work.',
     project: 'Whole project', other: 'Other files', added: 'Added', removed: 'Removed', updated: 'Changed',
     files: 'Files and Git groups', before: 'Before', after: 'After', absent: 'Not in this version',
     loading: 'Reading the project changes…', unreadable: 'The project data could not be read, so the changes are listed by file.',
@@ -23,6 +26,7 @@ const en = {
 const ja: typeof en = {
     title: '作品の要素ごとの変更', stageSprites: 'ステージとスプライト', noElements: 'ステージとスプライトの変更はありません。', stage: 'ステージ', code: count => `コード: ${count} か所`,
     costumes: 'コスチューム', backdrops: '背景', sounds: '音', data: '変数・リスト・メッセージ', settings: 'そのほかの設定',
+    values: '変数・リストの中身', state: '状態', runtime: '作品を実行しただけでも変わります。作品の一部として残したいときだけ選んでください。',
     project: '作品全体', other: 'その他のファイル', added: '追加', removed: '削除', updated: '変更',
     files: 'ファイルと Git の区分', before: '変更前', after: '変更後', absent: 'この版にはありません',
     loading: '作品の変更を読み込み中…', unreadable: '作品データを読み込めないため、ファイル単位で一覧にします。',
@@ -39,9 +43,10 @@ export interface ProjectChanges {
 }
 
 export interface CommitSelection {
-    paths: ReadonlySet<string>;
+    /** Whether a row is recorded; `mixed` when only some of its files are. */
+    included(key: string): boolean | 'mixed';
     availablePaths: ReadonlySet<string>;
-    onChange(paths: readonly string[], included: boolean): void;
+    onChange(key: string, included: boolean): void;
 }
 
 /**
@@ -98,9 +103,10 @@ function elementTitle(element: ProjectElementChange, target: ProjectTargetChange
     case 'code': return labels.code(element.scripts ?? 0);
     case 'costumes': return `${target?.isStage ? labels.backdrops : labels.costumes}: ${element.name ?? ''}`;
     case 'sounds': return `${labels.sounds}: ${element.name ?? ''}`;
+    case 'values': return `${labels.values}: ${(element.values ?? []).map(value => value.name).join('・')}`;
     default: {
         const names = (element.properties ?? []).map(key => projectPropertyLabel(key, locale)).join('・');
-        return target ? `${element.kind === 'data' ? labels.data : labels.settings}: ${names}` : names;
+        return target ? `${element.kind === 'data' ? labels.data : element.kind === 'state' ? labels.state : labels.settings}: ${names}` : names;
     }
     }
 }
@@ -112,20 +118,20 @@ function ElementRow({element, target, labels, locale, loadAsset, selected, busy,
 }) {
     const version: ProjectVersion = element.md5ext?.after ? 'after' : 'before';
     const image = useAssetImage(element.kind === 'costumes' ? element.md5ext?.[version] : undefined, version, loadAsset);
-    const kind = {code: 'code', costumes: 'image', sounds: 'audio', data: 'data', settings: 'data'} as const;
+    const kind = {code: 'code', costumes: 'image', sounds: 'audio', data: 'data', values: 'data', settings: 'data', state: 'data'} as const;
     const groups = [...new Set(element.files.map(file => file.group))];
     const gitLabels = labelsFor(locale);
     const paths = [...new Set(element.files.map(file => file.path))].filter(path => commitSelection?.availablePaths.has(path));
-    const includedCount = paths.filter(path => commitSelection?.paths.has(path)).length;
-    const included = paths.length > 0 && includedCount === paths.length;
-    const mixed = includedCount > 0 && !included;
+    const inclusion = commitSelection && paths.length > 0 && commitSelection.included(element.key);
+    const included = inclusion === true, mixed = inclusion === 'mixed';
+    const runtime = element.status === 'updated' && (element.kind === 'values' || element.kind === 'state');
     const title = elementTitle(element, target, labels, locale);
     const owner = target ? target.isStage ? labels.stage : target.name : labels.project;
     return <li className={commitSelection ? 'twgit-commit-element-row' : undefined}>
         {commitSelection && <input type="checkbox" checked={included} aria-checked={mixed ? 'mixed' : included}
             ref={input => {if (input) input.indeterminate = mixed;}}
-            aria-label={gitLabels.includeFile.replace('{path}', `${owner}: ${title}`)} title={paths.join(', ')}
-            disabled={busy || !paths.length} onChange={event => commitSelection.onChange(paths, event.currentTarget.checked)}/>}
+            aria-label={gitLabels.includeFile.replace('{path}', `${owner}: ${title}`)} title={runtime ? labels.runtime : paths.join(', ')}
+            disabled={busy || !paths.length} onChange={event => commitSelection.onChange(element.key, event.currentTarget.checked)}/>}
         <button className="twgit-file twgit-element" data-git-element={element.kind} disabled={busy} aria-pressed={selected}
         onClick={onSelect}>
         {image ? <img src={image} alt=""/> : <FileKindIcon kind={kind[element.kind]}/>}
@@ -153,22 +159,25 @@ export function CommitFileSections({locale, project, other}: {
 
 /** The change list arranged by the project's stage, sprites and elements, followed by the remaining files. */
 export function ProjectChangeListView({changes, selected, selectedFile, locale, busy, onSelect, onSelectFile,
-    renderOtherFile, fileList, fileListOpen, setFileListOpen, commitSelection, accordion = false, filterPaths}: {
+    renderOtherFile, fileList, fileListOpen, setFileListOpen, commitSelection, accordion = false, filterPaths, filterElement}: {
     changes: ProjectChanges; selected: string | null; selectedFile?: ChangedFile | null; locale: string; busy: boolean;
     onSelect(key: string): void; onSelectFile(file: ChangedFile): void; fileList: React.ReactNode;
     fileListOpen: boolean; setFileListOpen(open: boolean): void;
     renderOtherFile?(file: ChangedFile): React.ReactNode;
     commitSelection?: CommitSelection; accordion?: boolean;
     filterPaths?: ReadonlySet<string>;
+    /** Narrows the rows by key instead of by their files. */
+    filterElement?(key: string): boolean;
 }) {
     const labels = projectChangeLabels(locale);
     const gitLabels = labelsFor(locale);
     const {list, loadAsset} = changes;
     const matches = (file: ChangedFile) => !filterPaths || filterPaths.has(file.path);
     // Keep the original rows and their complete file sets for selection and diff actions.
+    const shows = (element: ProjectElementChange) => filterElement ? filterElement(element.key) : element.files.some(matches);
     const targets = filterPaths ? list.targets.map(target => ({...target,
-        elements: target.elements.filter(element => element.files.some(matches))})).filter(target => target.elements.length) : list.targets;
-    const projectElements = filterPaths ? list.project.filter(element => element.files.some(matches)) : list.project;
+        elements: target.elements.filter(shows)})).filter(target => target.elements.length) : list.targets;
+    const projectElements = filterPaths ? list.project.filter(shows) : list.project;
     const otherFiles = filterPaths ? list.other.filter(matches) : list.other;
     const project = <>
         {targets.map(target => <section key={target.key}>
@@ -230,6 +239,12 @@ const show = (value: unknown) => {
     return text.length > 400 ? text.slice(0, 400) + '…' : text;
 };
 
+function soundVersion(entry: Record<string, unknown> | undefined): SoundVersion | undefined {
+    const number = (value: unknown) => typeof value === 'number' ? value : undefined;
+    return entry && {name: String(entry.name ?? ''), md5ext: assetFileName(entry) || undefined, rate: number(entry.rate),
+        sampleCount: number(entry.sampleCount)};
+}
+
 /** The details of one selected row: its code, pictures or values in both versions, and the files behind it. */
 export function ProjectElementView({changes, selection, locale, renderBlock, onSelectFile, locateBlock}: {
     changes: ProjectChanges; selection: {element: ProjectElementChange; target: ProjectTargetChanges | null}; locale: string;
@@ -262,9 +277,14 @@ export function ProjectElementView({changes, selection, locale, renderBlock, onS
             {(['before', 'after'] as const).map(version => <Picture key={version} md5ext={element.md5ext?.[version]} version={version}
                 loadAsset={changes.loadAsset} labels={labels} title={element[version]?.name === undefined ? labels[version] : `${labels[version]}: ${String(element[version]!.name)}`}/>)}
         </div>}
+        {element.kind === 'sounds' && <SoundComparison locale={locale} loadAsset={changes.loadAsset} sounds={{
+            before: soundVersion(element.before), after: soundVersion(element.after)}}/>}
+        {(element.kind === 'values' || element.kind === 'state') && element.status === 'updated' && <p>{labels.runtime}</p>}
         {element.kind !== 'code' && element.kind !== 'costumes' && <table className="twgit-element-values">
             <thead><tr><th>{labels.property}</th><th>{labels.before}</th><th>{labels.after}</th></tr></thead>
-            <tbody>{rows.map(([key, name]) => <tr key={key}>
+            <tbody>{element.values?.map(value => <tr key={value.id}>
+                <th scope="row">{value.name}</th><td>{show(value.before)}</td><td>{show(value.after)}</td>
+            </tr>)}{rows.map(([key, name]) => <tr key={key}>
                 <th scope="row">{name}</th>
                 <td>{record('before') ? show(record('before')![key]) : labels.absent}</td>
                 <td>{record('after') ? show(record('after')![key]) : labels.absent}</td>

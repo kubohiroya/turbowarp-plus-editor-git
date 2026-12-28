@@ -1,8 +1,8 @@
 export class GitPanelError extends Error {
     constructor(public code: 'invalid' | 'changed' | 'large' | 'unsupported' | 'pullUnsafe' | 'diverged' |
         'session' | 'pushUnknown' | 'pushRefresh' | 'rollbackFailed' | 'remoteFailed' | 'unpublished' |
-        'saveFirst' | 'saveFilesFailed' | 'author' | 'nothingStaged' | 'commitMessage' | 'ignoredProjectFile' |
-        'switchUnsafe' | 'branchExists' | 'branchConflict' | 'pullRequestBranch' | 'branchName' | 'branchCurrent' | 'amendMerge' | 'amendPair' | 'amendSent' | 'amendUnknown' | 'amendQueued' | 'branchInUse' | 'locked' |
+        'saveFirst' | 'saveFilesFailed' | 'author' | 'nothingStaged' | 'partialInvalid' | 'commitMessage' | 'ignoredProjectFile' |
+        'switchUnsafe' | 'branchExists' | 'branchConflict' | 'pullRequestBranch' | 'branchName' | 'branchCurrent' | 'amendMerge' | 'amendPair' | 'amendSent' | 'amendUnknown' | 'amendQueued' | 'discardUnsafe' | 'discardRefused' | 'branchInUse' | 'locked' |
         'pullRequestNotFound' | 'forbidden' | 'network' | 'baseMissing' | 'publicationConflict' | 'versionMissing' | 'versionOpenFailed' | 'versionIdentical' | 'restoreUnsafe' | 'notEmpty' | 'exists' |
         'mergePlanNoBase' | 'mergePlanMultipleBases' | 'mergePlanEditUnsupported' | 'mergePlanEditUnchanged' |
         'mergePlanEditConflict' | 'mergePlanImportFormat' | 'mergePlanImportBase' | 'mergePlanImportInvalid' |

@@ -1,6 +1,6 @@
 {
   "name": "@kubohiroya/turbowarp-plus-editor-git",
-  "version": "0.44.0",
+  "version": "0.46.0",
   "description": "Read-only local Git panel for TurboWarp Plus Editor",
   "type": "module",
   "license": "MPL-2.0",
@@ -83,6 +83,10 @@
     "./remote-repository": {
       "types": "./dist/remote-repository-dialog.d.ts",
       "default": "./dist/remote-repository.js"
+    },
+    "./project-files": {
+      "types": "./dist/project-files.d.ts",
+      "default": "./dist/project-files.js"
     },
     "./project-merge": {
       "types": "./dist/project-merge.d.ts",
