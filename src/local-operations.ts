@@ -4,6 +4,7 @@ import {createMutationFs} from './mutation-fs.js';
 import {planDiscard, type DiscardPlan} from './discard-changes.js';
 import {readCommitAmendment} from './commit-amendment.js';
 import {inspectBranchDeletion, stageBranchDeletion} from './branch-deletion.js';
+import {actorStateDirectory, isActorStatePath} from './version-files.js';
 import {planProjectRestore, projectVersionFile} from './project-version.js';
 import type {ProjectRestorePlan} from './project-version.js';
 import {commitAuthor, type GitAuthor} from './commit-author.js';
@@ -189,6 +190,18 @@ async function applyLocalOperation(root: FileSystemDirectoryHandle, operation: L
                 filepaths: plan.folder ? [plan.folder] : undefined,
                 filter: path => path.startsWith(prefix) && projectVersionFile(path.slice(prefix.length))});
             if (statuses.some(([, head, worktree]) => head && head !== worktree)) throw new GitPanelError('restoreUnsafe');
+            // Every file in actor-states/ is part of the project, so one that Git does not record would join the
+            // restored version, or keep a version without documents from opening.
+            const known = new Set([...statuses.filter(([, head]) => head).map(([path]) => path), ...fresh.changes.map(({path}) => path)]);
+            const unrecordedStates = async (files: Pick<typeof read, 'readdir'>) => {
+                const names = await files.readdir('/' + prefix + actorStateDirectory).catch(error => {
+                    if (missing(error)) return [];
+                    throw error;
+                }) as string[];
+                return names.map(name => actorStateDirectory + '/' + name)
+                    .some(path => isActorStatePath(path) && !known.has(prefix + path));
+            };
+            if (await unrecordedStates(read)) throw new GitPanelError('restoreUnsafe');
 
             for (const {path, before, after} of fresh.changes) {
                 if (!after || before) continue;
@@ -233,6 +246,7 @@ async function applyLocalOperation(root: FileSystemDirectoryHandle, operation: L
                     await git.resolveRef({...live, ref: 'HEAD'}) !== fresh.head) throw new GitPanelError('changed');
                 const prepared = phase === 'beforeRefs';
                 await assertIndex(live, fresh.head, selected, prepared);
+                if (await unrecordedStates(live.fs.promises)) throw new GitPanelError('changed');
                 await assertWorktree(live.fs, prepared ? fresh.changes.map(({path, after: oid}) => ({path, oid})) : oldFiles);
                 const statuses = await git.statusMatrix({...live, refresh: false,
                     filepaths: plan.folder ? [plan.folder] : undefined,

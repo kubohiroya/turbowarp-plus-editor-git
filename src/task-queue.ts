@@ -1,5 +1,6 @@
 import git from 'isomorphic-git';
 import {createReadOnlyFs, GitPanelError, pathParts} from './filesystem.js';
+import {isActorStatePath, projectDirectories, projectSourceFiles} from './version-files.js';
 import {applyQueuedCommit, readLocalRef, withGitMutationLock} from './local-operations.js';
 import type {CommitSelection, GitAuthor} from './local-operations.js';
 import type {CollaborationRecord} from './collaboration.js';
@@ -44,14 +45,13 @@ const isOid = (oid: string | null) => oid === null || /^[0-9a-f]{40}$/u.test(oid
 const withoutState = ({id, createdAt, message, selection, publicationRef, author, explicitAuthor, collaboration}: SaveCommitJob) =>
     ({id, createdAt, message, selection, publicationRef, author, explicitAuthor, collaboration});
 
-const sourceFiles = new Set(['project.source.json', 'sb3-source.json', 'embedded-extensions.json']);
 const sourceChild = /^(?:assets\/[a-f0-9]{32}\.[A-Za-z0-9]+|extensions\/[A-Za-z0-9._-]+\.(?:js|manifest\.json))$/u;
 
 function isProjectFile(folder: string, path: string) {
     const prefix = folder ? folder + '/' : '';
     if (!path.startsWith(prefix)) return false;
     const localPath = path.slice(prefix.length);
-    return sourceFiles.has(localPath) || sourceChild.test(localPath);
+    return (projectSourceFiles as readonly string[]).includes(localPath) || sourceChild.test(localPath) || isActorStatePath(localPath);
 }
 
 /**
@@ -132,7 +132,7 @@ export function createSaveCommitQueue({root, journal, projectFolder, guard = () 
                 throw new GitPanelError('invalid');
             const repository = await openRepository(root);
             const sourcePaths = projectFolder === undefined ? undefined :
-                [...sourceFiles, 'assets', 'extensions'].map(path => scope ? scope + '/' + path : path);
+                [...projectSourceFiles, ...projectDirectories].map(path => scope ? scope + '/' + path : path);
             const snapshot = await repository.read(scope, sourcePaths);
             guard();
             if (!snapshot.branch) throw new GitPanelError('unsupported');

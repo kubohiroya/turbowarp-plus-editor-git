@@ -1,6 +1,7 @@
 import {createPlusDialog, dialogAction} from '@kubohiroya/turbowarp-plus-editor-windows';
 import {PLAYTEST_COMPARE, PLAYTEST_EDIT_ADOPTED, type MergePlaytestRequest, type PlaytestConflict, type PlaytestEdit,
     type SavePlaytestGeneration} from './merge-playtest.js';
+import {embedActorStates} from './version-files.js';
 import {isRecord} from './project-source-patch.js';
 import type {PlaytestObserver, PlaytestReadRequest} from './merge-playtest-observation.js';
 import {isProjectVersionEditor} from './project-version-editor.js';
@@ -359,6 +360,7 @@ export async function packProjectVersion(files: ReadonlyMap<string, Uint8Array>,
         (project.extensionURLs ??= {})[id] =
             `data:${[mediaType, ...parameters].join(';')}${encoding === 'base64' ? ';base64' : ''},${payload}`;
     }
+    embedActorStates(project, files);
     const archive = new Zip();
     for (const name of manifest.archiveEntries) {
         if (name === 'project.json') archive.file(name, JSON.stringify(project));
