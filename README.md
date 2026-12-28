@@ -11,6 +11,23 @@ English | [日本語](README.ja.md)
 `GitHost.collaboration` connects to the separate pair-programming package for checking, recording and sending. Existing behavior is kept when there is no connection. An explicitly chosen representative is used as the author and committer of that commit through `explicitAuthor`; the repository-wide or user-wide Git configuration is not rewritten. The queue of saved commits keeps the confirmed identity and the collaboration interval, and does not re-read them from the current representative when it runs again. The ancestry of what is being sent is read from the local Git, and the history menu opens the related work interval. [Editor #883](https://github.com/kubohiroya/turbowarp-plus-editor/issues/883)
 
 
+
+## How the panel is arranged
+
+The panel first shows only what a step needs, with one filled button for its main action. Further actions and details are behind ▶, which turns into ▼ when unfolded; nothing was removed, and everything works as before once unfolded.
+
+| Place | Behind ▶ |
+|---|---|
+| **History** | The commit timeline, fetch and pull. Folded, one line shows the latest commit and how many commits are unsent or available to pull. This browser remembers whether it is unfolded |
+| Commit | **Undo changes** (discarding), **More options** (correcting the last commit), **List by file** |
+| Comparison | **Changed values and view options**, **Colors and totals**, **Files and Git groups** |
+| Commit log | **ID and parents** |
+| Creating and merging a pull request | **About the source branch**, **Branches and commits** |
+| Merge plan | **Generations, tests and other options** (choosing a generation, duplicating, editing blocks, tests, importing a fix), **Share with other tools** |
+| Releases | npm and GitHub Pages |
+
+Unconfirmed conflicts, active sharing and an ongoing correction are shown unfolded. In the list on the left an unstaged change has only the mark “○”; **List by file** and the mark's tooltip have the words.
+
 ## Select changes for a commit
 
 In **Commit**, use the checkbox at the left of each changed item. Selected items show **Include in commit** and update the selected file count. Enter a message and press **Run commit** to record only the selected files.

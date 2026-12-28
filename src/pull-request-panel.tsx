@@ -30,7 +30,7 @@ const detailTabs = ['overview', 'commits', 'checks', 'changes'] as const;
 type DetailTab = typeof detailTabs[number];
 
 const en = {
-    conditions: 'Merge conditions and action', source: 'Source branch', target: 'Target branch',
+    targets: 'Branches and commits', conditions: 'Merge conditions and action', source: 'Source branch', target: 'Target branch',
     connectMerge: 'Connect to GitHub to check merge conditions.', writeMerge: 'Write permission is required to merge.',
     textDiffUnavailable: 'A text diff is unavailable for this file.', changesOnly: 'PR changes', noConflicts: 'No merge conflicts', writeReview: 'Write a review',
     details: 'Pull request details', overview: 'Overview', commits: 'Commits', checks: 'Checks',
@@ -64,7 +64,7 @@ const en = {
     openLocallyHint: 'Creates the local branch {branch} at this version, switches to it and opens the project, so it can be run. Unsaved edits and unrecorded changes stop it. Switch back from the branch menu.'
 };
 const ja: typeof en = {
-    conditions: 'マージ条件と実行', source: '送信元ブランチ', target: '取り込み先ブランチ',
+    targets: 'ブランチとコミット', conditions: 'マージ条件と実行', source: '送信元ブランチ', target: '取り込み先ブランチ',
     connectMerge: 'マージ条件を確認するにはGitHubに接続してください。', writeMerge: 'マージするには書き込みの許可が必要です。',
     textDiffUnavailable: 'このファイルのテキスト差分は表示できません。', changesOnly: 'PRの変更内容', noConflicts: '競合なし', writeReview: 'レビューを書く',
     details: 'PRの詳細', overview: '概要', commits: 'コミット', checks: 'チェック',
@@ -523,12 +523,14 @@ function PullRequests({name, remote, labels, locale, renderBlock, locateFor, ope
             {!selection ? <p>{labels.select}</p> : !pr ? <p role="status">{detail?.error ?? labels.loading}</p> : <>
                 <p><a href={pr.url} target="_blank" rel="noreferrer">#{pr.number} {pr.title}</a></p>
                 {pr.state && <p>{labels[pr.state]}</p>}
+                {mergeHandoff || mergeActions}
+                <details className="twgit-more"><summary>{labels.targets}</summary>
                 <dl className="twgit-merge-targets">
                     <div><dt>{labels.source}</dt><dd><code>{pr.head.ref}</code><small title={pr.head.sha}>{pr.head.sha.slice(0, 12)}</small></dd></div>
                     {!mergeHandoff && <div><dt>{labels.target}</dt><dd><code>{pr.base.ref ?? '—'}</code>
                         <small title={pr.base.sha}>{pr.base.sha.slice(0, 12)}</small></dd></div>}
                 </dl>
-                {mergeHandoff || mergeActions}
+                </details>
                 {refreshButton}
             </>}
         </aside>}

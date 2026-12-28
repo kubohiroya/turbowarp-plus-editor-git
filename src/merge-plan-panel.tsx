@@ -18,11 +18,12 @@ import {MergePlanTestView} from './merge-plan-test-view.js';
 import {mergePlanTestResult, type MergePlanTestResult, type RunMergePlanTests} from './merge-plan-tests.js';
 import type {MergeSide} from './project-source-merge.js';
 import {labelsFor} from './messages.js';
+import {More} from './more.js';
 
 const words = {
     en: {
         title: 'Merge plans', target: 'Merge into', from: 'Bring in from', choose: 'Choose a branch',
-        create: 'Create candidate', duplicate: 'Duplicate', play: 'Playtest', candidate: 'Candidate',
+        create: 'Create candidate', candidateOptions: 'Generations, tests and other options', sharingOptions: 'Share with other tools', duplicate: 'Duplicate', play: 'Playtest', candidate: 'Candidate',
         copiedFrom: 'Copied from', unconfirmed: 'Unconfirmed changes', problems: 'Project issues',
         loading: 'Reading branches…', empty: 'No other local or fetched branches.',
         help: 'Choose a side to save a new generation, or playtest a saved generation in a separate player.',
@@ -49,7 +50,7 @@ const words = {
     },
     ja: {
         title: 'マージプラン', target: '取り込み先', from: '取り込み元', choose: 'ブランチを選ぶ',
-        create: '候補を作成', duplicate: '複製', play: '試遊', candidate: '候補',
+        create: '候補を作成', candidateOptions: '世代・テスト・そのほかの操作', sharingOptions: 'ほかのツールとの共有', duplicate: '複製', play: '試遊', candidate: '候補',
         copiedFrom: '複製元', unconfirmed: '未確認の変更', problems: '作品データの問題',
         loading: 'ブランチを読み込み中…', empty: 'ほかのローカルブランチや取得済みブランチがありません。',
         help: '競合箇所の採用元を選んで新しい世代を保存し、保存した世代を別のプレーヤーで試せます。',
@@ -246,22 +247,6 @@ export function MergePlanPanel({document, locale, context, journal, persistent, 
             className="twgit-merge-plan-dialog" dismissible={!busy} onRequestClose={close}>
             <p>{text.help}</p>
             {!persistent && <p>{text.temporary}</p>}
-            {share && (sharing ? <div className="twgit-merge-plan-sharing">
-                <p>{text.sharing}</p>
-                <label>MCP URL <input readOnly value={sharing.url} onFocus={event => event.currentTarget.select()}/></label>
-                <label>{text.token} <input readOnly value={sharing.token} onFocus={event => event.currentTarget.select()}/></label>
-                <button type="button" disabled={busy} onClick={() => void act(async () => {
-                    await share.stop(sharing.token);
-                    setConnection(undefined);
-                })}>{text.stopShare}</button>
-            </div> : <button type="button" disabled={busy || !plans} onClick={() => void act(async () => {
-                const current = await scope();
-                const read = createMergePlanReader(journal, current, playtest);
-                const result = await share.start({repository: current.root.name, folder: current.folder}, read);
-                if (!result) return;
-                if (activeContext.current === context) setConnection({...result, context});
-                else await share.stop(result.token);
-            })}>{text.share}</button>)}
             {storageError && <p role="alert">{text.storageFailed}</p>}
             {branch && head && <form className="twgit-merge-plan-create" onSubmit={event => {
                 event.preventDefault();
@@ -339,6 +324,24 @@ export function MergePlanPanel({document, locale, context, journal, persistent, 
                         return add(revision.plan, revision.files);
                     })}/>;
             })}
+            {share && <More label={text.sharingOptions} open={!!sharing}>
+                {(sharing ? <div className="twgit-merge-plan-sharing">
+                <p>{text.sharing}</p>
+                <label>MCP URL <input readOnly value={sharing.url} onFocus={event => event.currentTarget.select()}/></label>
+                <label>{text.token} <input readOnly value={sharing.token} onFocus={event => event.currentTarget.select()}/></label>
+                <button type="button" disabled={busy} onClick={() => void act(async () => {
+                    await share.stop(sharing.token);
+                    setConnection(undefined);
+                })}>{text.stopShare}</button>
+            </div> : <button type="button" disabled={busy || !plans} onClick={() => void act(async () => {
+                const current = await scope();
+                const read = createMergePlanReader(journal, current, playtest);
+                const result = await share.start({repository: current.root.name, folder: current.folder}, read);
+                if (!result) return;
+                if (activeContext.current === context) setConnection({...result, context});
+                else await share.stop(result.token);
+            })}>{text.share}</button>)}
+            </More>}
         </PlusDialogFrame>, document.body)}
         {open && playtestImport?.context === context && createPortal(<PlaytestImportDialog text={text} plan={playtestImport.plan}
             prepare={file => prepareImport(playtestImport.plan, file)} save={saveImport} label={labels.close}
@@ -370,17 +373,12 @@ function Candidate({text, name, generations, busy, copiedFrom, duplicate, play, 
     const unconfirmed = plan.conflicts.filter(conflict => !mergePlanConflictResolved(plan, conflict.id)).length;
     const title = `${name} · ${generation(generations.indexOf(plan))}`;
     return <section aria-label={name} className="twgit-merge-candidate">
-        <h3>{name}</h3>
+        <h3>{name}{generations.length > 1 && <small> · {generation(generations.indexOf(plan))}</small>}</h3>
         <p><code>{plan.inputs.incoming.name} @{plan.inputs.incoming.oid.slice(0, 8)}</code> →{' '}
             <code>{plan.inputs.current.name} @{plan.inputs.current.oid.slice(0, 8)}</code>
             {copiedFrom && <small> · {text.copiedFrom} {copiedFrom}</small>}</p>
-        <label>{text.generation}{' '}
-            <select value={plan.id} disabled={busy} onChange={event => setSelected(event.currentTarget.value)}>
-                {generations.map((item, index) => <option key={item.id} value={item.id}>{generation(index)}</option>)}
-            </select>
-        </label>
         {plan.edited && <p>{plan.imported ? text.imported : text.edited}</p>}
-        {plan.conflicts.length > 0 && <details>
+        {plan.conflicts.length > 0 && <details open={unconfirmed > 0}>
             <summary>{text.edit} · {text.unconfirmed} {unconfirmed}</summary>
             <ConflictChoices key={plan.id} text={text} plan={plan} busy={busy}
                 compareLabel={compareLabel} compare={compare && (id => compare(plan, id))}
@@ -390,22 +388,31 @@ function Candidate({text, name, generations, busy, copiedFrom, duplicate, play, 
                 }}/>
         </details>}
         {plan.problems > 0 && <p>{text.problems} · {plan.problems}</p>}
-        {renderTests?.(plan)}
+        <div className="twgit-merge-plan-actions">
+            <button type="button" disabled={busy} onClick={() => play(plan, `${text.play} · ${title}`)}>{text.play}</button>
+            {finalize && <button type="button" className="twgit-primary" disabled={busy} onClick={() => void finalize(plan, title)}>{text.finalize}</button>}
+        </div>
+        <details className="twgit-more"><summary>{text.candidateOptions}</summary>
+        <label>{text.generation}{' '}
+            <select value={plan.id} disabled={busy} onChange={event => setSelected(event.currentTarget.value)}>
+                {generations.map((item, index) => <option key={item.id} value={item.id}>{generation(index)}</option>)}
+            </select>
+        </label>
         <div className="twgit-merge-plan-actions">
             <button type="button" disabled={busy} onClick={() => duplicate(plan)}>{text.duplicate}</button>
             {edit && <button type="button" disabled={busy} onClick={async () => {
                 const id = await edit(plan, `${text.editCode} · ${title}`);
                 if (id) setSelected(id);
             }}>{text.editCode}</button>}
-            <button type="button" disabled={busy} onClick={() => play(plan, `${text.play} · ${title}`)}>{text.play}</button>
-            {finalize && <button type="button" disabled={busy} onClick={() => void finalize(plan, title)}>{text.finalize}</button>}
         </div>
+        {renderTests?.(plan)}
         {prepareImport && <CandidateImport key={plan.id} text={text} plan={plan} busy={busy}
             prepare={file => prepareImport(plan, file)}
             save={async draft => {
                 const id = await saveImport(draft);
                 if (id) setSelected(id);
             }}/>}
+        </details>
     </section>;
 }
 

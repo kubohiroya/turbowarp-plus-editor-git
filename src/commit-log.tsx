@@ -4,8 +4,8 @@ interface CommitRecord {
     oid: string; message: string; fullMessage?: string; author: string; timestamp: number; parents?: readonly string[];
 }
 const labelsFor = (locale: string) => locale.startsWith('ja') ?
-    {log: 'コミットログ', id: 'コミットID', author: '作成者', date: '日時', parents: '親コミット', message: 'コミットメッセージ'} :
-    {log: 'Commit log', id: 'Commit ID', author: 'Author', date: 'Date', parents: 'Parents', message: 'Commit message'};
+    {log: 'コミットログ', id: 'コミットID', author: '作成者', date: '日時', parents: '親コミット', message: 'コミットメッセージ', more: 'IDと親コミット'} :
+    {log: 'Commit log', id: 'Commit ID', author: 'Author', date: 'Date', parents: 'Parents', message: 'Commit message', more: 'ID and parents'};
 
 /** Render messages as plain text, preserving the complete subject and body. */
 export function CommitLog({commit, locale}: {commit: CommitRecord; locale: string}) {
@@ -13,15 +13,19 @@ export function CommitLog({commit, locale}: {commit: CommitRecord; locale: strin
     const date = new Date(commit.timestamp * 1000);
     return <section className="twgit-commit-log" aria-label={labels.log}>
         <h4>{labels.log}</h4>
+        <pre className="twgit-commit-message" aria-label={labels.message}>{(commit.fullMessage ?? commit.message).trimEnd()}</pre>
         <dl>
-            <div><dt>{labels.id}</dt><dd><code>{commit.oid}</code></dd></div>
             <div><dt>{labels.author}</dt><dd>{commit.author}</dd></div>
             <div><dt>{labels.date}</dt><dd>{Number.isFinite(date.getTime()) ?
                 <time dateTime={date.toISOString()}>{date.toLocaleString(locale)}</time> : '—'}</dd></div>
-            {!!commit.parents?.length && <div><dt>{labels.parents}</dt><dd>{commit.parents.map(parent =>
-                <code key={parent}>{parent}</code>)}</dd></div>}
         </dl>
-        <pre className="twgit-commit-message" aria-label={labels.message}>{(commit.fullMessage ?? commit.message).trimEnd()}</pre>
+        <details className="twgit-more"><summary>{labels.more}</summary>
+            <dl>
+                <div><dt>{labels.id}</dt><dd><code>{commit.oid}</code></dd></div>
+                {!!commit.parents?.length && <div><dt>{labels.parents}</dt><dd>{commit.parents.map(parent =>
+                    <code key={parent}>{parent}</code>)}</dd></div>}
+            </dl>
+        </details>
     </section>;
 }
 

@@ -51,8 +51,11 @@ const statusMarks: Record<ChangeGroup, string> = {staged: '✓', unstaged: '○'
 
 export function GitStatusBadge({group, labels, included}: {group: ChangeGroup; labels: Labels; included?: boolean | 'mixed'}) {
     const selection = included === 'mixed' ? 'partial' : included ? 'included' : undefined;
-    return <span className="twgit-status-badge" data-git-status={selection ? undefined : group} data-commit-selection={selection}>
+    // Most changes are not staged: the mark alone says so, and its words stay for the tooltip and for screen readers.
+    const plain = !selection && group === 'unstaged';
+    return <span className="twgit-status-badge" data-plain={plain || undefined} title={plain ? labels.gitStatus[group] : undefined} data-git-status={selection ? undefined : group} data-commit-selection={selection}>
         <span aria-hidden="true" className="twgit-status-mark">{selection ? included === 'mixed' ? '−' : '✓' : statusMarks[group]}</span>
-        {included === 'mixed' ? labels.partiallyIncluded : included ? labels.stage : labels.gitStatus[group]}
+        <span className={plain ? 'twgit-visually-hidden' : undefined}>
+            {included === 'mixed' ? labels.partiallyIncluded : included ? labels.stage : labels.gitStatus[group]}</span>
     </span>;
 }

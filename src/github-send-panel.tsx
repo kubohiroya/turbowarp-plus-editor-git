@@ -55,6 +55,17 @@ export function SendCounts({status, locale}: {status?: SendStatus; locale: strin
     </div>;
 }
 
+/** The same comparison in one line, for the folded history. Counts that ask for something to be done stand out. */
+export function SendSummary({status, locale}: {status?: SendStatus; locale: string}) {
+    const labels = words(locale);
+    if (!status || status.upstream.state === 'unknown') return null;
+    const {ahead, behind} = status.upstream;
+    return <span className="twgit-send-summary" aria-label={labels.comparison} role="group">
+        {([[labels.ahead, ahead], [labels.behind, behind]] as const).map(([name, value]) =>
+            <span key={name} data-pending={value > 0 || undefined}>{name} <strong>{value}{value >= upstreamWalkLimit ? '+' : ''}{labels.unit}</strong></span>)}
+    </span>;
+}
+
 export interface TransferControls {
     settings?: GitConnectionSettings; status?: SendStatus; locale: string; busy: boolean;
     canPull: boolean; dirty: boolean; needsFetch: boolean;

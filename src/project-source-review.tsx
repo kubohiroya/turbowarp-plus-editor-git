@@ -16,6 +16,7 @@ import {FileIdentity} from './file-presentation.js';
 import type {ProjectAssetLoader, ProjectVersion} from './project-assets.js';
 import {changeReviewDraft, useReviewDraft} from './review-composer.js';
 import {reviewLabelsFor} from './messages.js';
+import {More} from './more.js';
 
 type Comparison = ReturnType<typeof compareProjectForReview>;
 
@@ -63,7 +64,7 @@ const ja = {
     related: '関連ファイル', properties: 'コード以外の変更', invalid: 'この作品の差分を読み込めません。',
     flag: '緑の旗が押されたとき', broadcast: 'を受け取ったとき', key: 'キーが押されたとき',
     click: 'このスプライトが押されたとき', script: 'コード', noChanges: '作品に内容の変更はありません。',
-    values: '変わった内容', empty: '（空）', comparison: '作品の変更', unreadable: '作品データとして読み込めないため、テキストの差分を表示します。',
+    guide: '色の見方と集計', more: '値の変化と表示の設定', values: '変わった内容', empty: '（空）', comparison: '作品の変更', unreadable: '作品データとして読み込めないため、テキストの差分を表示します。',
     locate: '編集画面で強調', locating: '編集画面でブロックを検索中…', located: '編集画面で強調しました。',
     missingLocation: '編集画面に該当する版またはブロックがありません。'
 };
@@ -81,7 +82,7 @@ const en: typeof ja = {
     related: 'Related file', properties: 'Changes outside the code', invalid: 'This project diff could not be read.',
     flag: 'When green flag clicked', broadcast: 'received', key: 'When key pressed',
     click: 'When this sprite clicked', script: 'Code', noChanges: 'No changes to the project contents.',
-    values: 'What changed', empty: '(empty)', comparison: 'Project changes', unreadable: 'This file could not be read as project data, so its text diff is shown.',
+    guide: 'Colors and totals', more: 'Changed values and view options', values: 'What changed', empty: '(empty)', comparison: 'Project changes', unreadable: 'This file could not be read as project data, so its text diff is shown.',
     locate: 'Highlight in Plus Editor', locating: 'Finding the block in Plus Editor…', located: 'Highlighted in Plus Editor.',
     missingLocation: 'This version or block is unavailable in the Editor.'
 };
@@ -180,6 +181,8 @@ function ScriptComparison({script, labels, reviewed = false, setReviewed, render
                         <BlockPreview title={labels[version]} renderBlock={renderBlock} withContext labels={labels}/>}
                 </div>)}
             </div>
+            {/* The line above already tells the change; without one the values are the only words for it. */}
+            <More label={labels.more} open={!summary && script.values.length > 0}>
             {toggle}
             {script.values.length > 0 && <section className="twgit-review-values" aria-label={labels.values}>
                 <h4>{labels.values}</h4>
@@ -190,6 +193,7 @@ function ScriptComparison({script, labels, reviewed = false, setReviewed, render
                         <ins aria-label={`${labels.after}: ${value.after || labels.empty}`}>{value.after || labels.empty}</ins></dd>
                 </div>)}</dl>
             </section>}
+            </More>
             {comment && <label className="twgit-review-field twgit-review-comment">{reviewLabelsFor(locale).scriptComment}
                 <textarea rows={3} value={comment.value} onChange={event => comment.set(event.currentTarget.value,
                     `${target?.isStage ? labels.stage : target?.name ?? ''} · ${title} · ${script.id}`)}/></label>}
@@ -347,13 +351,15 @@ export function ProjectSourceComparison({before, after, renderBlock, locale = 'e
     if (!comparison) return fallback === undefined ? <p role="alert">{labels.invalid}</p> :
         <><p role="alert" className="twgit-review-unreadable">{labels.unreadable}</p>{fallback}</>;
     return <section className="twgit-block-diff twgit-review twgit-review-comparison" aria-label={labels.comparison}>
-        {!only && <Legend labels={labels}/>}
-        {!only && <header className="twgit-review-overview">
-            <dl>
-                <div><dt>{labels.targets}</dt><dd>{comparison.targets.length}</dd></div>
-                <div><dt>{labels.scripts}</dt><dd>{countScripts(comparison)}</dd></div>
-            </dl>
-        </header>}
+        {!only && <details className="twgit-more"><summary>{labels.guide}</summary>
+            <Legend labels={labels}/>
+            <header className="twgit-review-overview">
+                <dl>
+                    <div><dt>{labels.targets}</dt><dd>{comparison.targets.length}</dd></div>
+                    <div><dt>{labels.scripts}</dt><dd>{countScripts(comparison)}</dd></div>
+                </dl>
+            </header>
+        </details>}
         <ComparisonTargets comparison={comparison} labels={labels} renderBlock={renderBlock}
             locateBlock={locateBlock} expandSingle={!!only} expandFirst={expandFirst}/>
     </section>;

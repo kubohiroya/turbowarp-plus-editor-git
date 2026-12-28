@@ -24,7 +24,7 @@ import {createIndexedDbSaveCommitJournal, hasUnfinishedCommit} from './task-queu
 import {changeMarks, fileStatuses} from './change-marks.js';
 import type {ChangeMark, FileStatus, MergedFileVersions} from './change-marks.js';
 import type {BranchButtonState} from './branch-button.js';
-import {CommitTimeline} from './commit-timeline.js';
+import {CommitTimeline, useTimelineOpen} from './commit-timeline.js';
 import type {CommitPublication} from './commit-publication.js';
 import {CommitSplitter} from './commit-splitter.js';
 import {CommitAccordion} from './commit-log.js';
@@ -36,7 +36,7 @@ import {GitWorkflow, PanelIcon, RepositoryIdentity, panelViews, repositoryTabIco
 import type {PanelView} from './panel-navigation.js';
 import {GitPanelError, pathParts} from './filesystem.js';
 import {ConnectionSettings, GitConnectionPreferences, GitHubConnectionIcon, connectionStateLabel, publicReadOrigin} from './connection-settings.js';
-import {GitHubSendPanel, ReceiveControls} from './github-send-panel.js';
+import {GitHubSendPanel, ReceiveControls, SendSummary} from './github-send-panel.js';
 import type {SendStatus} from './github-send-panel.js';
 import type {GitConnectionMode as ConnectionMode} from '@kubohiroya/turbowarp-plus-editor-auth';
 export {GitConnectionPreferences} from './connection-settings.js';
@@ -69,6 +69,7 @@ import type {MergePlanSharePort} from './merge-plan-sharing.js';
 import type {PlaytestObserver} from './merge-playtest-observation.js';
 import {mergePlanPreviewFiles, type MergePlanCodeEdit} from './merge-plan.js';
 import {canPersistMergePlans, createIndexedDbMergePlanJournal, createMemoryMergePlanJournal} from './merge-plan-journal.js';
+import {More} from './more.js';
 
 export {createScratchBlocksDiffRenderer} from './scratch-block-diff-renderer.js';
 export type {ScratchBlockDiffRendererOptions, ScratchBlocksPort} from './scratch-block-diff-renderer.js';
@@ -400,6 +401,7 @@ function GitPanel({vm, document, host: panelHost, controller, views}: {
     const [timelinePreview, setTimelinePreview] = useState(false);
     const [onlySelectedFiles, setOnlySelectedFiles] = useState(false);
     const [timelineShare, setTimelineShare] = useState(100 / 3);
+    const [timelineOpen, setTimelineOpen] = useTimelineOpen();
     const [timelineZoom, setTimelineZoom] = useState(1);
     const [sendSelection, setSendSelection] = useState<string | null>(null);
     const [prSelection, setPrSelection] = useState<string | null>(null);
@@ -1472,10 +1474,15 @@ function GitPanel({vm, document, host: panelHost, controller, views}: {
     const content = <>
             <header>
                 <div className="twgit-repository-heading">
-                    <RepositoryIdentity repositoryName={state.repositoryName ?? state.repository?.root.name} labels={labels}
-                        repositoryAction={<button type="button" className="twgit-panel-action"
-                            onClick={() => void controller.refresh()} disabled={!state.repository || panelBusy}>
-                            <PanelIcon name="refresh"/>{labels.refresh}</button>}/>
+                    <RepositoryIdentity repositoryName={state.repositoryName ?? state.repository?.root.name} labels={labels}/>
+                    {snapshot && <div className="twgit-current-branch" role="group" aria-label={labels.branch}>
+                        <BranchIcon/><span className={snapshot.branch ? 'twgit-visually-hidden' : undefined}>{snapshot.branch ? labels.branch : labels.detached}:</span>
+                        <code title={snapshot.head ?? undefined}>{snapshot.branch ?? snapshot.head?.slice(0, 7) ?? labels.unborn}</code>
+                    </div>}
+                    <div className="twgit-heading-actions">
+                    <button type="button" className="twgit-panel-action"
+                        onClick={() => void controller.refresh()} disabled={!state.repository || panelBusy}>
+                        <PanelIcon name="refresh"/>{labels.refresh}</button>
                     {state.project === null && state.defaultProject !== null &&
                         <button type="button" className="twgit-panel-action" disabled={panelBusy}
                             onClick={() => void openProject(state.defaultProject!)}><PanelIcon name="choose"/>{labels.openDefault}</button>}
@@ -1542,6 +1549,7 @@ function GitPanel({vm, document, host: panelHost, controller, views}: {
                                 }
                                 return oid;
                             })}/>}
+                    </div>
                 </div>
             </header>
             {!readOnly && <GitWorkflow id={panelId} snapshot={state.snapshot}
@@ -1549,10 +1557,6 @@ function GitPanel({vm, document, host: panelHost, controller, views}: {
                     setActiveView(view);if (view === 'history') setPrOpened(true);if (view === 'changes') setTimelinePreview(false);
                 }}/>}
             {state.error && <p className="twgit-error" role="alert">{state.error}</p>}
-            {snapshot && <div className="twgit-context twgit-current-branch" role="group" aria-label={labels.branch}>
-                <BranchIcon/><span>{snapshot.branch ? labels.branch : labels.detached}:</span>
-                <code title={snapshot.head ?? undefined}>{snapshot.branch ?? snapshot.head?.slice(0, 7) ?? labels.unborn}</code>
-            </div>}
             {state.notice && <Snackbar key={state.notice} withinPanel closeLabel={labels.dismissNotice}
                 snack={{id: 0, text: state.notice, alert: false,
                     action: state.project !== null && (state.notice === labels.pulledProject || state.notice === labels.switched ||
@@ -1581,6 +1585,8 @@ function GitPanel({vm, document, host: panelHost, controller, views}: {
                     commits={timeline.commits} head={snapshot?.head ?? null} selected={section === 'sync' ? sendSelection : section === 'history' ? prSelection : section === 'github' ? null : timelinePreview ? commit?.oid ?? null : null}
                     zoom={timelineZoom} onZoomChange={setTimelineZoom}
                     showWorkingButton={section === 'changes'}
+                    open={timelineOpen} onOpenChange={setTimelineOpen}
+                    remoteSummary={host.connectionSettings && <SendSummary status={sendStatus} locale={locale}/>}
                     remoteControls={host.connectionSettings && <ReceiveControls {...transferControls}/>}
                     recent={recentCommit?.repository === state.repository ? recentCommit.oid : undefined}
                     locale={locale} busy={panelBusy} loading={history.loading || timelineWaits} failed={history.failed} hasMore={!!history.cursor && !timeline.complete}
@@ -1592,7 +1598,7 @@ function GitPanel({vm, document, host: panelHost, controller, views}: {
                         setTimelinePreview(true);
                         void selectCommit(oid, {repository: state.repository!, refresh: false, preview: true});
                     }}/>}
-                {section !== 'save' && activeView === section && state.repository && !readOnly &&
+                {section !== 'save' && activeView === section && state.repository && !readOnly && timelineOpen &&
                     <CommitSplitter value={timelineShare} onChange={setTimelineShare} locale={locale} controls={`${panelId}-timeline`}/>}
                 {section === 'github' && activeView === section && state.repository &&
                     <PullRequestReviewPanel repository={state.repository} locale={locale} renderBlock={host.renderReviewBlock} layout="merge"
@@ -1632,13 +1638,6 @@ function GitPanel({vm, document, host: panelHost, controller, views}: {
                             <PanelIcon name={onlySelectedFiles ? 'filter' : 'filterOff'}/>
                         </button>
                     </div>
-                    {writable && savedFiles.length > 0 && <div className="twgit-discard-selected">
-                        <button type="button" disabled={panelBusy || !refusals || !filesToCommit.length || !!discardSelectedReason}
-                            aria-describedby={discardSelectedReason && `${panelId}-discard-reason`}
-                            onClick={() => void discardChanges(filesToCommit.map(file => file.path))}>
-                            {labels.discardSelected.replace('{count}', String(filesToCommit.length))}</button>
-                        {discardSelectedReason && <small id={`${panelId}-discard-reason`}>{discardReason(labels, discardSelectedReason)}</small>}
-                    </div>}
                     <div id={`${panelId}-commit-files`}>
                     {host.projectDirectory && state.project === null && state.defaultProject === null &&
                         <p>{labels.openProjectFromMenu}</p>}
@@ -1649,6 +1648,14 @@ function GitPanel({vm, document, host: panelHost, controller, views}: {
                             other={savedFileList(visibleSavedFiles)}/>}
                     </> : <p>{labels.noFilesToCommit}</p>)}
                     </div>
+                    {writable && savedFiles.length > 0 && <details className="twgit-more twgit-discard-selected">
+                        <summary>{labels.undoChanges}</summary>
+                        <button type="button" disabled={panelBusy || !refusals || !filesToCommit.length || !!discardSelectedReason}
+                            aria-describedby={discardSelectedReason && `${panelId}-discard-reason`}
+                            onClick={() => void discardChanges(filesToCommit.map(file => file.path))}>
+                            {labels.discardSelected.replace('{count}', String(filesToCommit.length))}</button>
+                        {discardSelectedReason && <small id={`${panelId}-discard-reason`}>{discardReason(labels, discardSelectedReason)}</small>}
+                    </details>}
                 </> : activeView === 'changes' && timelinePreview ?
                     commit ? <CommitAccordion key={commit.oid} commit={commit.info} locale={locale} open>
                         <div className="twgit-timeline-preview-changes">{commitChanges}</div>
@@ -1718,14 +1725,16 @@ function GitPanel({vm, document, host: panelHost, controller, views}: {
                             const refusal = refusals?.get(file.path), reasonId = descriptionId + '-discard';
                             return <div key={file.group + ':' + file.path}>
                                 <FileIdentity path={file.path} id={descriptionId}/>
-                                <button type="button" aria-describedby={refusal ? `${descriptionId} ${reasonId}` : descriptionId}
-                                    disabled={panelBusy || !refusals || !!refusal || unsaved.has(file.path)}
-                                    onClick={() => void discardChanges([file.path])}>{labels.discard}</button>
-                                <button className="twgit-primary" type="button"
+                                <button type="button"
                                     aria-describedby={descriptionId} disabled={panelBusy || kind === 'stage' && (unsaved.has(file.path) || !pending.has(file.path))}
                                     onClick={() => toggleCommitFile(file.path, kind === 'stage')}>
                                     <span aria-hidden="true">{kind === 'stage' ? '☑️' : '■'}</span>{labels[kind]}</button>
-                                {refusal && <small id={reasonId}>{discardReason(labels, refusal)}</small>}
+                                <details className="twgit-more"><summary>{labels.undoChanges}</summary>
+                                    <button type="button" aria-describedby={refusal ? `${descriptionId} ${reasonId}` : descriptionId}
+                                        disabled={panelBusy || !refusals || !!refusal || unsaved.has(file.path)}
+                                        onClick={() => void discardChanges([file.path])}>{labels.discard}</button>
+                                    {refusal && <small id={reasonId}>{discardReason(labels, refusal)}</small>}
+                                </details>
                             </div>;
                         })}
                     </div>}
@@ -1747,9 +1756,6 @@ function GitPanel({vm, document, host: panelHost, controller, views}: {
                         });
                         else void localOperation({kind: 'commit', message, author, selection}, labels.committed);
                     }}>
-                        {snapshot.head && <label className="twgit-amend"><input type="checkbox" checked={!!amending} disabled={panelBusy}
-                            onChange={event => toggleAmend(event.currentTarget.checked)}/> {labels.amendCommit}</label>}
-                        {amending && <p>{labels.amendHelp}</p>}
                         {(savedFiles.length > 0 || amending) && <><p role="status">{labels.selectedFiles.replace('{count}', String(filesToCommit.length))}</p>
                         <label>{labels.commitLabel}<textarea value={message} rows={3} disabled={panelBusy}
                             onChange={event => setMessage(event.currentTarget.value)}/></label>
@@ -1768,6 +1774,11 @@ function GitPanel({vm, document, host: panelHost, controller, views}: {
                         <button className="twgit-primary" type="submit"
                             disabled={!commitReady}>
                             {amending ? labels.amendButton : labels.commitButton}</button></>}
+                        {snapshot.head && <More label={labels.commitOptions} open={!!amending}>
+                            <label className="twgit-amend"><input type="checkbox" checked={!!amending} disabled={panelBusy}
+                                onChange={event => toggleAmend(event.currentTarget.checked)}/> {labels.amendCommit}</label>
+                            {amending && <p>{labels.amendHelp}</p>}
+                        </More>}
                     </form>
                 </footer>}
                 </div>}
