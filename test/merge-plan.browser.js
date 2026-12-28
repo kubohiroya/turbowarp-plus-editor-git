@@ -52,6 +52,11 @@ async function start(t, fixture, testDigest, {allowWrites = false} = {}) {
         id: 'kubohiroyatest', url: testExtensionURL, sha256: testDigest, name: 'Test', version: '0.1.0',
         unsandboxed: 'required', dependencies: [], description: 'Scratch tests', license: 'MPL-2.0'
     }]}, headers: {'access-control-allow-origin': '*'}}));
+    // These tests use the generations, tests and imports of a candidate, which start folded.
+    await context.addInitScript(() => new MutationObserver(() => {
+        for (const details of document.querySelectorAll('.twgit-merge-plan-dialog details.twgit-more:not([open])')) details.open = true;
+        for (const button of document.querySelectorAll('.twgit-merge-plan-dialog .twgit-more > button[aria-expanded="false"]')) button.click();
+    }).observe(document, {childList: true, subtree: true}));
     await context.addInitScript(() => {
         if (parent !== window) return;
         let directory;

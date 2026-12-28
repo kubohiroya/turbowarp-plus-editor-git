@@ -11,6 +11,7 @@ async function open(t, options = {}) {
     t.after(async () => {await browser.close();await server.close();});
     const page = await browser.newPage({viewport: {width: 1280, height: 900}});
     await page.goto(server.url);
+    await page.evaluate(() => localStorage.setItem('turbowarp-plus-git:timeline-open', '1'));
     await page.evaluate(options => mountCommitSelection({locale: 'ja', sync: true, ...options}), options);
     const timeline = page.locator('.twgit-timeline:visible');
     const controls = timeline.getByRole('group', {name: 'タイムラインの拡大率', exact: true});

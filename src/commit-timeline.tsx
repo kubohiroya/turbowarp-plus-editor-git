@@ -6,18 +6,30 @@ import {layoutHistory} from './history-graph.js';
 import {laneColors} from './history-graph-view.js';
 
 const labelsFor = (locale: string) => locale.startsWith('ja') ? {
-    timeline: 'コミット履歴のタイムライン', current: '現在のコミット',
+    timeline: 'コミット履歴のタイムライン', title: '履歴', latest: '最新', current: '現在のコミット',
     zoom: 'タイムラインの拡大率', in: '拡大', out: '縮小', changes: '作業中の変更へ戻る',
     more: '以前のコミットを表示', loading: '履歴を読み込み中…', empty: 'コミットはまだありません。',
     failed: '履歴を読み込めませんでした。', fresh: '新規',
     publication: 'GitHubへの反映状況', comparison: '取得済み origin/* との比較', checked: '最終確認', fetch: 'fetchで確認'
 } : {
-    timeline: 'Commit timeline', current: 'Current commit',
+    timeline: 'Commit timeline', title: 'History', latest: 'Latest', current: 'Current commit',
     zoom: 'Timeline zoom', in: 'Zoom in', out: 'Zoom out', changes: 'Back to working changes',
     more: 'Show earlier commits', loading: 'Reading history…', empty: 'No commits yet.',
     failed: 'Could not read history.', fresh: 'New',
     publication: 'GitHub publication status', comparison: 'Compared with fetched origin/* refs', checked: 'Last checked', fetch: 'Fetch to check'
 };
+
+const openKey = 'turbowarp-plus-git:timeline-open';
+/** Whether the timeline is unfolded, kept in this browser. It starts folded: the task below it comes first. */
+export function useTimelineOpen(): [boolean, (open: boolean) => void] {
+    const [open, setOpen] = useState(() => {
+        try {return globalThis.localStorage?.getItem(openKey) === '1';} catch {return false;}
+    });
+    return [open, value => {
+        setOpen(value);
+        try {globalThis.localStorage?.setItem(openKey, value ? '1' : '0');} catch {}
+    }];
+}
 
 /** A vertical "〜" across the end of the axis: the history goes on beyond this side of the view. */
 const AxisBreak = ({side}: {side: 'left' | 'right'}) => <svg className="twgit-timeline-axis-break" data-side={side}
@@ -27,12 +39,14 @@ const AxisBreak = ({side}: {side: 'left' | 'right'}) => <svg className="twgit-ti
 
 /** An event timeline of one branch: commits remain legible at equal intervals, with their exact dates below each point. */
 export function CommitTimeline({id, commits, head, selected, recent, locale, busy, loading, failed, hasMore, publication,
-    onSelect, onWorkingChanges, onShowMore, remoteControls, zoom: zoomValue, onZoomChange, showWorkingButton = true}: {
+    onSelect, onWorkingChanges, onShowMore, remoteControls, remoteSummary, open, onOpenChange, zoom: zoomValue, onZoomChange, showWorkingButton = true}: {
     id?: string; commits: readonly HistoryCommit[]; head: string | null; selected: string | null; recent?: string;
     publication?: CommitPublication;
     locale: string; busy: boolean; loading: boolean; failed: boolean; hasMore: boolean;
     onSelect(oid: string): void; onWorkingChanges(): void; onShowMore(): void;
-    remoteControls?: React.ReactNode; zoom?: number; onZoomChange?(zoom: number): void;
+    /** Folded, one line is left: the latest commit and `remoteSummary`. */
+    open: boolean; onOpenChange(open: boolean): void;
+    remoteControls?: React.ReactNode; remoteSummary?: React.ReactNode; zoom?: number; onZoomChange?(zoom: number): void;
     showWorkingButton?: boolean;
 }) {
     const labels = {...labelsFor(locale), ...pushStateLabels(locale)};
@@ -165,13 +179,20 @@ export function CommitTimeline({id, commits, head, selected, recent, locale, bus
         element?.focus();
         element?.scrollIntoView({block: 'nearest', inline: 'center'});
     };
-    return <section id={id} className="twgit-timeline" aria-label={labels.timeline}>
-        <div className="twgit-timeline-body">
+    const latest = ordered.find(commit => commit.oid === head);
+    return <section id={id} className="twgit-timeline" aria-label={labels.timeline} data-folded={!open || undefined}>
+        <header className="twgit-timeline-bar">
+            <button type="button" className="twgit-disclosure" aria-expanded={open} aria-controls={id && `${id}-body`}
+                onClick={() => onOpenChange(!open)}>{labels.title}</button>
+            {!open && <span className="twgit-timeline-latest">{latest ? <><small>{labels.latest}</small> <strong>{latest.message}</strong></> :
+                <small>{failed ? labels.failed : loading ? labels.loading : labels.empty}</small>}</span>}
+            {!open && remoteSummary}
+            {open && loading && <small data-loading>{labels.loading}</small>}
+            {selected && showWorkingButton && <button type="button" className="twgit-timeline-back" disabled={busy}
+                onClick={onWorkingChanges}>{labels.changes}</button>}
+        </header>
+        {open && <div className="twgit-timeline-body" id={id && `${id}-body`}>
         <div className="twgit-timeline-chart">
-        {(selected && showWorkingButton || loading) && <header data-floating={!(selected && showWorkingButton) || undefined}>
-            {selected && showWorkingButton && <button type="button" disabled={busy} onClick={onWorkingChanges}>{labels.changes}</button>}
-            {loading && <span>{labels.loading}</span>}
-        </header>}
         <div className="twgit-timeline-viewport" ref={setViewport} onScroll={readBeyond}>
             {!ordered.length && <p>{failed ? labels.failed : loading ? labels.loading : labels.empty}</p>}
             <div className="twgit-timeline-track" style={{width: position(Math.max(0, ordered.length - 1)) + 220 * zoom,
@@ -230,6 +251,6 @@ export function CommitTimeline({id, commits, head, selected, recent, locale, bus
         </footer>
         </div>
         {remoteControls && <aside className="twgit-timeline-remote">{remoteControls}</aside>}
-        </div>
+        </div>}
     </section>;
 }

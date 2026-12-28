@@ -14,6 +14,8 @@ async function open(t, options) {
     page.on('pageerror', error => errors.push(error.message));
     t.after(() => assert.deepEqual(errors, []));
     await page.goto(server.url);
+    // Most tests here read the timeline; it starts folded, as one of them checks.
+    if (options.timeline !== false) await page.evaluate(() => localStorage.setItem('turbowarp-plus-git:timeline-open', '1'));
     await page.evaluate(options => mountCommitSelection(options), options);
     return {page, panel: page.getByRole('dialog', {name: options.locale === 'ja' ? 'ローカル Git' : 'Local Git'})};
 }
@@ -38,6 +40,8 @@ test('the last commit is corrected in place, by its message or with a chosen fil
     await panel.getByRole('list', {name: 'ローカル Git の表示'}).getByRole('button', {name: 'コミット', exact: true}).click();
     const message = panel.getByLabel('コミットメッセージ');
     const amend = panel.getByRole('checkbox', {name: '直前のコミットを修正（Amend）'});
+    await expect(amend).toBeHidden();
+    await panel.getByRole('button', {name: 'そのほかの操作', exact: true}).click();
     const status = panel.locator('[data-git-snackbar]').getByRole('status');
     // It is not known whether the commit is on GitHub, so it is not corrected.
     await message.fill('書きかけ');
@@ -84,11 +88,14 @@ test('discards ordinary files after asking, deletes new ones after asking again,
     await page.evaluate(() => writeFixtureFile('memo.txt', 'memo\n'));
     await panel.getByRole('list', {name: 'ローカル Git の表示'}).getByRole('button', {name: 'コミット', exact: true}).click();
     const bulk = panel.getByRole('button', {name: /^選んだ変更を破棄/u});
+    await expect(bulk).toBeHidden();
+    await panel.locator('.twgit-discard-selected > summary').click();
     await expect(bulk).toBeDisabled();
     // Project data shows the button, why it cannot be used, and what to do instead.
     const code = panel.locator('[data-git-element="code"]');
     await code.click();
     const single = panel.getByRole('group', {name: '次のコミットに入れる変更', exact: true});
+    await single.locator('summary', {hasText: '変更の取り消し'}).click();
     await expect(single.getByRole('button', {name: '変更を破棄…'})).toBeDisabled();
     await expect(single).toContainText('エディターで編集を取り消し、保存してください');
     await code.locator('..').getByRole('checkbox').check();
@@ -130,6 +137,7 @@ test('does not discard while the open project has unsaved edits, and says why', 
     const {page, panel} = await open(t, {locale: 'ja', dirty: true});
     await panel.getByRole('list', {name: 'ローカル Git の表示'}).getByRole('button', {name: 'コミット', exact: true}).click();
     await panel.getByRole('checkbox', {name: /notes\.txt/u}).check();
+    await panel.locator('.twgit-discard-selected > summary').click();
     await panel.getByRole('button', {name: /^選んだ変更を破棄/u}).click();
     await expect(panel.getByRole('alert')).toContainText('未保存の編集を保存するか取り消してください');
     assert.equal(await page.evaluate(() => readFixtureFile('notes.txt')), 'leave this edit out of the commit\n');
@@ -254,7 +262,8 @@ test('selects project elements from the left, keeps them apart from the project 
     await code.locator('button').click();
     const actions = panel.getByRole('group', {name: '次のコミットに入れる変更', exact: true});
     const include = actions.getByRole('button', {name: 'コミットに含める', exact: true});
-    await expect(include).toHaveClass('twgit-primary');
+    // The commit is the only filled button of this step.
+    await expect(panel.locator('.twgit-primary:visible')).toHaveCount(1);
     await expect(include.locator('[aria-hidden="true"]')).toHaveText('☑️');
     const diffBounds = await panel.locator('.twgit-diff-content').boundingBox();
     const actionBounds = await actions.boundingBox();
@@ -264,7 +273,6 @@ test('selects project elements from the left, keeps them apart from the project 
     assert.ok(Math.abs(buttonBounds.x + buttonBounds.width - actionBounds.x - actionBounds.width) < 2);
     await include.click();
     const exclude = actions.getByRole('button', {name: 'コミットから外す', exact: true});
-    await expect(exclude).toHaveClass('twgit-primary');
     await expect(exclude.locator('[aria-hidden="true"]')).toHaveText('■');
     await expect(code.getByRole('checkbox')).toBeChecked();
     await exclude.click();
@@ -1129,4 +1137,21 @@ test('deleting a branch names only the branches that have its commits', async t 
     await page.getByRole('menuitem', {name: 'other を削除…', exact: true}).click();
     await expect(page.getByRole('dialog', {name: 'ブランチを削除'}))
         .toContainText('コミットはすべて origin/other に入っていますが、main には取り込まれていません。');
+});
+
+test('the history starts folded to one line, and unfolding it is remembered', async t => {
+    const {page, panel} = await open(t, {locale: 'ja', timeline: false});
+    await panel.getByRole('list', {name: 'ローカル Git の表示'}).getByRole('button', {name: 'コミット', exact: true}).click();
+    const timeline = panel.getByRole('region', {name: 'コミット履歴のタイムライン', exact: true});
+    const toggle = timeline.getByRole('button', {name: '履歴', exact: true});
+    await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    await expect(timeline.locator('[data-timeline-oid]')).toHaveCount(0);
+    await expect(timeline.locator('.twgit-timeline-latest strong')).not.toBeEmpty();
+    assert.ok((await timeline.boundingBox()).height < 50);
+    await expect(panel.getByRole('separator')).toHaveCount(0);
+    if (process.env.TWGIT_SCREENSHOTS) await page.screenshot({path: process.env.TWGIT_SCREENSHOTS + '/panel-folded.png'});
+    await toggle.click();
+    await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    await expect(timeline.locator('[data-timeline-oid]')).toHaveCount(1);
+    assert.equal(await page.evaluate(() => localStorage.getItem('turbowarp-plus-git:timeline-open')), '1');
 });

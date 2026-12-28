@@ -10,7 +10,7 @@ import type {ProjectBlockRenderer} from './scratch-block-diff-renderer.js';
 import {remoteUrl} from './smart-http.js';
 
 const en = {
-    source: 'Working branch', actualSource: 'PR source branch', base: 'Base branch', commits: 'Commits in this PR',
+    source: 'Working branch', sourceDetails: 'About the source branch', actualSource: 'PR source branch', base: 'Base branch', commits: 'Commits in this PR',
     inspect: 'Commit log and diff', form: 'PR destination and details', title: 'PR title', description: 'PR description', submit: 'Create PR',
     scope: 'Every commit on the working branch that the selected base does not contain. Selecting a row only changes the preview.',
     loading: 'Reading branches and commits…', prepare: 'Review PR details', pending: 'Creating the PR…', refresh: 'Refresh branches',
@@ -25,7 +25,7 @@ const en = {
     outside: 'This commit is outside the current PR scope. You are only inspecting its history.'
 };
 const ja: typeof en = {
-    source: '作業ブランチ', actualSource: 'PRの送信元ブランチ', base: '取り込み先ブランチ', commits: 'PRの対象コミット',
+    source: '作業ブランチ', sourceDetails: '送信元の詳細', actualSource: 'PRの送信元ブランチ', base: '取り込み先ブランチ', commits: 'PRの対象コミット',
     inspect: 'コミットのログ・差分', form: 'PRの送信先と内容', title: 'PRのタイトル', description: 'PRの説明', submit: 'PRを作成',
     scope: '作業ブランチの履歴のうち、選んだ取り込み先に含まれないコミット全体です。一覧の選択は確認対象だけを切り替えます。',
     loading: 'ブランチとコミットを読み込み中…', prepare: 'PRの内容を確認', pending: 'PRを作成中…', refresh: 'ブランチを再取得',
@@ -163,8 +163,6 @@ export function PullRequestCreation({repository, snapshot, branch: working, loca
             {!publication || !getSession ? <p>{labels.unsupported}</p> : !connected || !canWrite ? <p>{labels.unavailable}</p> : null}
             {error && <p className="twgit-error" role="alert">{error}</p>}
             <form onSubmit={event => {event.preventDefault(); void (prepared ? submit() : prepare());}}>
-                <p>{labels.source}: <code>{working ?? 'HEAD'}</code></p>
-                {prepared && <p>{labels.actualSource}: <code>{prepared.head}</code></p>}
                 <label>{labels.base}<select aria-label={labels.base} value={value.base} disabled={busy || !!prepared || !target}
                     onChange={event => updateDraft({base: event.currentTarget.value})}>
                     {target?.branches.map(branch => <option key={branch.name}>{branch.name}</option>)}
@@ -175,7 +173,11 @@ export function PullRequestCreation({repository, snapshot, branch: working, loca
                 <label>{labels.description}<textarea aria-label={labels.description} rows={5} maxLength={16000} value={value.body} disabled={busy || !!prepared}
                     onChange={event => updateDraft({body: event.currentTarget.value})}/></label>
                 {target && !published && !prepared && <p>{labels.unsent}{onSend && <button type="button" onClick={onSend}>{labels.send}</button>}</p>}
-                <small>{labels.dedicated}</small>
+                <details className="twgit-more"><summary>{labels.sourceDetails}</summary>
+                    <p>{labels.source}: <code>{working ?? 'HEAD'}</code></p>
+                    {prepared && <p>{labels.actualSource}: <code>{prepared.head}</code></p>}
+                    <small>{labels.dedicated}</small>
+                </details>
                 {busy && <p role="status">{prepared ? labels.pending : labels.loading}</p>}
                 {prepared && !job && !busy && <p>{labels.ready}</p>}
                 {(status?.error || job?.pause) && <p className="twgit-error" role="alert">{labels.failed}</p>}

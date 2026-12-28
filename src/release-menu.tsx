@@ -161,8 +161,8 @@ export function ReleaseDialog({locale, repository, onClose, exportProject, githu
     // While a push is on its way the dialog stays, so the result is not lost.
     return <PlusDialogFrame title={labels.title} closeLabel={labels.close} dismissible={!busy} onRequestClose={onClose}>
         <div className="twgit-panel twgit-panel-embedded twgit-release-dialog" ref={body}>
-            <section>
-                <h3>{labels.npm}</h3>
+            <section><details>
+                <summary><h3>{labels.npm}</h3></summary>
                 <p>{labels.npmHelp}</p>
                 <pre>npm publish --dry-run{'\n'}npm publish</pre>
                 <div className="twgit-release-links">
@@ -170,9 +170,9 @@ export function ReleaseDialog({locale, repository, onClose, exportProject, githu
                     <button type="button" onClick={() => void copyCommand('npm publish')}>{labels.copyPublish}</button>
                 </div>
                 {copyStatus && <p role="status">{labels[copyStatus]}</p>}
-            </section>
-            <section>
-                <h3>{labels.tag}</h3>
+            </details></section>
+            <section><details open>
+                <summary><h3>{labels.tag}</h3></summary>
                 <p>{github ? labels.tagHelp : labels.noRemote}</p>
                 {github && <>
                     {head === undefined ? <p role="status">{labels.loading}</p> : head ? <>
@@ -187,9 +187,9 @@ export function ReleaseDialog({locale, repository, onClose, exportProject, githu
                     </> : <p>{labels.noHead}</p>}
                     <a href={github + '/releases'} target="_blank" rel="noreferrer">{labels.release}</a>
                 </>}
-            </section>
-            <section>
-                <h3>{labels.pages}</h3>
+            </details></section>
+            <section><details>
+                <summary><h3>{labels.pages}</h3></summary>
                 <p>{labels.pagesHelp}</p>
                 {exportProject && <button type="button" disabled={busy} onClick={() => {onClose(); exportProject();}}>{labels.export}</button>}
                 {github && <div className="twgit-release-links">
@@ -224,7 +224,7 @@ export function ReleaseDialog({locale, repository, onClose, exportProject, githu
                     </>}
                     {pagesStatus && <p role="status">{labels[pagesStatus]}</p>}
                 </div>}
-            </section>
+            </details></section>
         </div>
     </PlusDialogFrame>;
 }

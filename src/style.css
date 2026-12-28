@@ -27,11 +27,6 @@
 .twgit-current-branch code { min-width: 0; overflow-wrap: anywhere; font-weight: 600; }
 .twgit-current-branch > svg { flex: none; }
 .twgit-repository-heading .twgit-context-item { flex-wrap: wrap; gap: 6px; }
-.twgit-panel:has(> .twgit-workflow), .twgit-panel.twgit-release-dialog {
-    --twgit-accent: #5746bd;
-    --twgit-border: color-mix(in srgb, CanvasText 20%, Canvas);
-    --twgit-tint: color-mix(in srgb, var(--twgit-accent) 16%, Canvas);
-}
 .twgit-panel:has(> .twgit-workflow) { container-type: inline-size; }
 .twgit-workflow {
     display: grid;

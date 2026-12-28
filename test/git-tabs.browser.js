@@ -41,6 +41,7 @@ test('Git folders open a protected tab automatically, duplicate independent view
     const page = await browser.newPage({viewport: {width: 1600, height: 1000}});
     const errors = [];page.on('pageerror', error => errors.push(error.message));
     await page.goto(server.url);
+    await page.evaluate(() => localStorage.setItem('turbowarp-plus-git:timeline-open', '1'));
     await page.evaluate(() => mountCommitSelection({locale: 'ja', tabs: true, sync: true, displayName: 'Tab lifecycle'}));
     await page.evaluate(() => observeRemoteCommit());
     const views = page.locator('[data-git-view]');

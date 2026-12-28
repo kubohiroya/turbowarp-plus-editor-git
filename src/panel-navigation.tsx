@@ -34,12 +34,9 @@ export function PanelIcon({name}: {name: keyof typeof iconPaths}) {
     </svg>;
 }
 
-export function RepositoryIdentity({repositoryName, labels, repositoryAction}: {
-    repositoryName?: string; labels: Labels; repositoryAction: React.ReactNode;
-}) {
+export function RepositoryIdentity({repositoryName, labels}: {repositoryName?: string; labels: Labels}) {
     return <div className="twgit-context-item">
-        <PanelIcon name="repository"/><span>{labels.repository}: <strong>{repositoryName ?? '—'}</strong></span>
-        {repositoryAction}
+        <PanelIcon name="repository"/><span><span className="twgit-visually-hidden">{labels.repository}: </span><strong>{repositoryName ?? '—'}</strong></span>
     </div>;
 }
 

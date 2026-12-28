@@ -11,6 +11,7 @@ test('reading the history again does not move the commits or the files below the
     t.after(async () => {await browser.close(); await server.close();});
     const page = await browser.newPage({viewport: {width: 900, height: 700}});
     await page.goto(server.url);
+    await page.evaluate(() => localStorage.setItem('turbowarp-plus-git:timeline-open', '1'));
     assert.equal(await page.evaluate(() => mountBrowserStorage()), true);
     const panel = page.getByRole('dialog', {name: 'Local Git'});
     await page.locator('#side').getByRole('button', {name: 'Choose Repository…'}).click();
@@ -20,7 +21,7 @@ test('reading the history again does not move the commits or the files below the
     await panel.getByRole('button', {name: 'Refresh local status', exact: true}).click();
     const box = panel.getByRole('checkbox', {name: 'Include in commit: notes.txt'});
     await box.waitFor();
-    await page.waitForFunction(() => !document.querySelector('.twgit-status, .twgit-timeline-chart > header'));
+    await page.waitForFunction(() => !document.querySelector('.twgit-status, .twgit-timeline-bar [data-loading]'));
     await page.evaluate(() => {
         const file = document.querySelector('[aria-label="Include in commit: notes.txt"]');
         window.places = [];
@@ -28,7 +29,7 @@ test('reading the history again does not move the commits or the files below the
             const chart = document.querySelector('.twgit-timeline-chart');
             const commits = chart.querySelector('.twgit-timeline-viewport');
             // The panel's own "Loading…" line moves everything while the controls are off.
-            if (!file.disabled) places.push({loading: !!chart.querySelector(':scope > header'), height: commits.offsetHeight,
+            if (!file.disabled) places.push({loading: !!document.querySelector('.twgit-timeline-bar [data-loading]'), height: commits.offsetHeight,
                 top: commits.getBoundingClientRect().top, file: file.getBoundingClientRect().top});
         };
         look();
