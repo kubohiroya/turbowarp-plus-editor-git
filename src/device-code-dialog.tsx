@@ -55,6 +55,7 @@ export function DeviceCodeDialog({view, locale, authorization, onClose}: {
             setCopyResult({code, status: 'copied'});
         } catch {setCopyResult({code, status: 'copyFailed'});}
     };
+    const copied = !!userCode && copyResult?.code === userCode && copyResult.status === 'copied';
     // The button is disabled until the code arrives, so the frame cannot focus it when it opens.
     useEffect(() => {if (userCode) openButton.current?.focus();}, [userCode]);
     return <PlusDialogFrame title={words.title} closeLabel={dialogWords(locale).close} onRequestClose={onClose}
@@ -73,7 +74,16 @@ export function DeviceCodeDialog({view, locale, authorization, onClose}: {
                     {[...(userCode ?? '\u00a0\u00a0\u00a0\u00a0-\u00a0\u00a0\u00a0\u00a0')].map((character, index) =>
                         <span key={index} className={character === '-' ? undefined : 'twgit-device-code-box'}>{character}</span>)}
                 </p>
-                <button type="button" disabled={!userCode} onClick={() => {if (userCode) void copyCode(userCode);}}>{words.copy}</button>
+                {/* The label keeps its space under the check mark, so the row does not move. The button still copies again. */}
+                <button type="button" className="twgit-device-code-copy" data-copied={copied || undefined} aria-label={words.copy}
+                    title={copied ? words.copied : undefined} disabled={!userCode}
+                    onClick={() => {if (userCode) void copyCode(userCode);}}>
+                    <span>{words.copy}</span>
+                    {copied && <svg viewBox="0 0 16 16" width="18" height="18" aria-hidden="true" focusable="false">
+                        <path d="m3 8.5 3.5 3.5L13 4.5" fill="none" stroke="currentColor" strokeWidth="2"
+                            strokeLinecap="round" strokeLinejoin="round"/>
+                    </svg>}
+                </button>
             </div>
             <p className="twgit-device-code-copy-status" role="status">
                 {copyResult && copyResult.code === userCode ? words[copyResult.status] : null}</p>
