@@ -105,3 +105,33 @@ export function branchHistory<T extends GraphCommit>(commits: readonly T[], head
     }
     return {commits: commits.filter(({oid}) => reached.has(oid)), complete};
 }
+
+/** A branch other than the current one: its name (`origin/<name>` for a remote one) and its last commit. */
+export interface CommitBranch {name: string; tip: string}
+interface ReferencedCommit extends GraphCommit {refs: readonly {kind: 'branch' | 'remote' | 'head'; name: string}[]}
+
+/**
+ * The branch to show a commit on: `current` when the current branch has it, otherwise the branch that has it with the
+ * shortest history, a local one before a remote one. `preferred`, the branch already shown, stays while it has the
+ * commit. Null while no loaded branch has it.
+ */
+export function commitBranch<T extends ReferencedCommit>(commits: readonly T[], head: string | null, oid: string,
+    preferred?: string): CommitBranch | 'current' | null {
+    const lengthWith = (tip: string) => {
+        const {commits: own} = branchHistory(commits, tip);
+        return own.some(commit => commit.oid === oid) ? own.length : null;
+    };
+    const branches = commits.flatMap(commit => commit.refs.filter(ref => ref.kind !== 'head')
+        .map(ref => ({name: ref.name, tip: commit.oid, remote: ref.kind === 'remote'})));
+    const kept = preferred === undefined ? undefined : branches.find(branch => branch.name === preferred);
+    if (kept && kept.tip !== head && lengthWith(kept.tip) !== null) return {name: kept.name, tip: kept.tip};
+    if (head && lengthWith(head) !== null) return 'current';
+    let best: {name: string; tip: string; remote: boolean; length: number} | null = null;
+    for (const branch of branches) {
+        const length = lengthWith(branch.tip);
+        if (length === null) continue;
+        if (!best || Number(branch.remote) - Number(best.remote) < 0 || branch.remote === best.remote && length < best.length)
+            best = {...branch, length};
+    }
+    return best && {name: best.name, tip: best.tip};
+}

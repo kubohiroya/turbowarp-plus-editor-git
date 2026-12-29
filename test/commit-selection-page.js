@@ -109,6 +109,7 @@ globalThis.mountCommitSelection = async ({locale = 'ja', writable = true, sync =
         await transaction.commit(() => {});
         return oid;
     };
+    globalThis.sharedCommit = initialHead;
     if (otherCommits) {
         // A branch off the first commit, with commits newer than the current branch's; it is on GitHub too.
         const transaction = createMutationFs(root, false);

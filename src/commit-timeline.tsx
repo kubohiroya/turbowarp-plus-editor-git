@@ -48,8 +48,12 @@ const AxisBreak = ({side}: {side: 'left' | 'right'}) => <svg className="twgit-ti
 
 /** An event timeline of one branch: commits remain legible at equal intervals, with their exact dates below each point. */
 export function CommitTimeline({id, commits, head, selected, recent, locale, busy, loading, failed, hasMore, publication,
-    onSelect, onWorkingChanges, onShowMore, remoteControls, remoteSummary, open, onOpenChange, zoom: zoomValue, onZoomChange, showWorkingButton = true, branch, working}: {
-    id?: string; commits: readonly HistoryCommit[]; head: string | null; selected: string | null; recent?: string;
+    onSelect, onWorkingChanges, onShowMore, remoteControls, remoteSummary, open, onOpenChange, zoom: zoomValue, onZoomChange, showWorkingButton = true, branch, working, tip = head, color}: {
+    id?: string; commits: readonly HistoryCommit[]; head: string | null;
+    /** The last commit of the shown branch, when that is not the current one. */
+    tip?: string | null;
+    /** The color of the line. Without it, that of the lane of `tip` among `commits`. */
+    color?: string; selected: string | null; recent?: string;
     publication?: CommitPublication;
     locale: string; busy: boolean; loading: boolean; failed: boolean; hasMore: boolean;
     onSelect(oid: string): void; onWorkingChanges(): void; onShowMore(): void;
@@ -70,7 +74,7 @@ export function CommitTimeline({id, commits, head, selected, recent, locale, bus
         `${labels.checked}${publication?.checkedBranch ? ` (${publication.checkedBranch})` : ''}: ${checked}`;
     const ordered = useMemo(() => [...commits].reverse().sort((a, b) => a.timestamp - b.timestamp), [commits]);
     // The line has the color that the history graph gives to the lane of the current commit.
-    const lineColor = useMemo(() => branchColor(commits, head), [commits, head]);
+    const lineColor = useMemo(() => color ?? branchColor(commits, tip), [commits, tip, color]);
     const [viewport, setViewport] = useState<HTMLDivElement | null>(null);
     const points = useRef<(HTMLButtonElement | null)[]>([]);
     const [localZoom, setLocalZoom] = useState(1);
@@ -99,7 +103,7 @@ export function CommitTimeline({id, commits, head, selected, recent, locale, bus
         const right = lastIndex >= 0 && position(lastIndex) > viewport.scrollLeft + viewport.clientWidth;
         setBeyond(value => value.left === left && value.right === right ? value : {left, right});
     };
-    const active = [focused, selected, head].find(oid => ordered.some(commit => commit.oid === oid)) ??
+    const active = [focused, selected, tip].find(oid => ordered.some(commit => commit.oid === oid)) ??
         ordered[ordered.length - 1]?.oid;
     useLayoutEffect(() => {
         const element = viewport;
@@ -123,10 +127,10 @@ export function CommitTimeline({id, commits, head, selected, recent, locale, bus
             oldestRequested.current = false;
             return;
         }
-        const target = selected ?? head ?? ordered[ordered.length - 1].oid;
+        const target = selected ?? tip ?? ordered[ordered.length - 1].oid;
         const index = ordered.findIndex(commit => commit.oid === target);
         if (index >= 0) element.scrollLeft = position(index) - element.clientWidth / 2;
-    }, [ordered, selected, head, viewportWidth, viewport]);
+    }, [ordered, selected, tip, viewportWidth, viewport]);
     useLayoutEffect(() => {
         if (viewport && zoomCenter.current !== null) {
             const anchor = zoomCenter.current;
@@ -194,7 +198,7 @@ export function CommitTimeline({id, commits, head, selected, recent, locale, bus
         element?.focus();
         element?.scrollIntoView({block: 'nearest', inline: 'center'});
     };
-    const latest = ordered.find(commit => commit.oid === head);
+    const latest = ordered.find(commit => commit.oid === tip);
     return <section id={id} className="twgit-timeline" aria-label={labels.timeline} data-folded={!open || undefined}>
         <header className="twgit-timeline-bar">
             {branch}

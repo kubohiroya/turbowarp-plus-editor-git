@@ -236,3 +236,11 @@ button.twgit-disclosure, :is(.twgit-panel, .twgit-merge-plan-dialog .tw-plus-dia
 .twgit-scope-path li[data-scope="branch"] > span::before { content: ''; display: inline-block; width: 8px; height: 8px; margin-inline-end: 5px; border-radius: 2px; background: var(--twgit-branch, var(--twgit-accent)); }
 .twgit-scope-path code { font-size: 11px; font-weight: 400; }
 .twgit-panel main :is(.twgit-review, .twgit-block-diff, .twgit-review-comparison) { background: transparent; }
+/* A branch that is only looked at is outlined; the one being worked on is filled. */
+.twgit-timeline-bar > .twgit-current-branch[data-viewed] { padding-block: 2px; border: 2px solid var(--twgit-branch, var(--twgit-accent)); border-inline-start: 0; color: inherit; background: var(--twgit-ground, Canvas); }
+.twgit-viewed-note { flex: none; color: var(--twgit-muted); }
+.twgit-history-view .twgit-graph-commit { scroll-margin-block: 48px; }
+/* The side view has no accent of its own: the chosen commit is marked with the text color, on any host background. */
+.twgit-history-view .twgit-graph-commit { background: transparent; border-radius: 4px; }
+.twgit-history-view .twgit-graph-commit:hover { background: color-mix(in srgb, currentColor 7%, transparent); }
+.twgit-history-view .twgit-graph-commit[aria-pressed="true"] { background: color-mix(in srgb, #5b4bc4 20%, transparent); box-shadow: inset 3px 0 #6f5fd6; font-weight: 600; }

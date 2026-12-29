@@ -15,7 +15,7 @@ import {confirmProjectRestore} from './project-restore-dialog.js';
 import type {ChangedFile} from './project-change-model.js';
 import {openRepository, resolveFromRoot} from './repository.js';
 import type {BranchRefs, Repository, Snapshot, FileChange, FileDiff, HistoryCommit, HistoryCursor, HistoryPage} from './repository.js';
-import {branchHistory} from './history-graph.js';
+import {branchHistory, commitBranch} from './history-graph.js';
 import {BranchButton, BranchIcon, Snackbar, useBranchSnackbar} from './branch-button.js';
 import type {BranchDeletionResult} from './branch-button.js';
 import type {BranchDeletion} from './branch-deletion.js';
@@ -99,7 +99,7 @@ export {BranchButton} from './branch-button.js';
 export type {BranchButtonActions, BranchButtonProps, BranchButtonState, BranchDeletionResult} from './branch-button.js';
 export {HistoryGraph, HistoryScope, laneColors} from './history-graph-view.js';
 export type {HistoryActionResult, HistoryGraphProps} from './history-graph-view.js';
-export {branchHistory, layoutHistory} from './history-graph.js';
+export {branchHistory, commitBranch, layoutHistory} from './history-graph.js';
 export type {GraphCommit, GraphLayout, GraphRow, GraphSegment} from './history-graph.js';
 export {changeMarks} from './change-marks.js';
 export type {ChangeMark, FileStatus} from './change-marks.js';
@@ -218,6 +218,9 @@ interface Controller {
     receiveBinding?(state: State): void;
     open(locale: string, inactive?: boolean): void;
     openCommit(locale: string, repository: Repository, oid: string): void;
+    /** The commit chosen in the shown view of the panel, for the history graph beside it. */
+    selectedCommit: string | null;
+    publishSelection(oid: string | null): void;
     refresh(automatic?: boolean, whileHidden?: boolean): Promise<void>;
     /** Asks for a repository, then opens the panel on it. Used only when the host has no folder commands. */
     choose(locale: string): Promise<void>;
@@ -279,6 +282,12 @@ function createController(): Controller {
             project: false},
         repository: null,
         snapshot: null,
+        selectedCommit: null,
+        publishSelection(oid) {
+            if (controller.selectedCommit === oid) return;
+            controller.selectedCommit = oid;
+            for (const listener of [...listeners]) listener();
+        },
         publish(state, repository, snapshot, folder) {
             controller.branch = state;
             controller.folder = folder;
@@ -418,6 +427,9 @@ function GitPanel({vm, document, host: panelHost, controller, views}: {
         vm: vm as LocatorVM, openTargetCode: host.openTargetCode, getWorkspace: host.getWorkspace}) : undefined, [slot !== null, host, vm]);
     const [activeView, setActiveView] = useState<PanelView>('changes');
     const [timelinePreview, setTimelinePreview] = useState(false);
+    // The commit shown in place of the uncommitted changes, known before it is read, and the branch it was chosen on.
+    const [viewed, setViewed] = useState<{oid: string; branch?: string} | null>(null);
+    const viewedCommit = timelinePreview ? viewed?.oid ?? null : null;
     const [onlySelectedFiles, setOnlySelectedFiles] = useState(false);
     const [timelineShare, setTimelineShare] = useState(100 / 3);
     const [timelineOpen, setTimelineOpen] = useTimelineOpen();
@@ -899,6 +911,7 @@ function GitPanel({vm, document, host: panelHost, controller, views}: {
         deferred.current = false;
         setActiveView('changes');
         setTimelinePreview(true);
+        setViewed({oid});
         controller.open(language);
         void selectCommit(oid, {repository, refresh, preview: true});
     };
@@ -1232,32 +1245,43 @@ function GitPanel({vm, document, host: panelHost, controller, views}: {
             if (historyTicket.current === ticket) setHistory({commits: [], cursor: null, loading: false, failed: true});
         });
     }, [state.repository, state.snapshot]);
-    /** Reads one more page, or with `ofBranch` pages until the current branch has an earlier commit to show. */
+    // The branch that the shown commit belongs to: the current one, another one, or not known yet.
+    const viewedOn = useMemo(() => viewedCommit === null || activeView !== 'changes' ? 'current' :
+        commitBranch(history.commits, state.snapshot?.head ?? null, viewedCommit, viewed?.branch),
+    [history.commits, state.snapshot, viewedCommit, viewed, activeView]);
+    const viewedBranch = viewedOn === 'current' ? null : viewedOn;
+    const tip = viewedBranch?.tip ?? state.snapshot?.head ?? null;
+    /** Reads one more page, or with `ofBranch` pages until the shown branch has an earlier commit to show. */
     const showMoreHistory = async (ofBranch = false) => {
-        const repository = state.repository, head = state.snapshot?.head ?? null;
+        const repository = state.repository;
         if (!repository || !history.cursor || history.loading) return;
         const ticket = historyTicket.current;
         setHistory(previous => ({...previous, loading: true}));
         let {commits} = history, cursor: HistoryCursor | null = history.cursor;
-        const shown = branchHistory(commits, head).commits.length;
+        const shown = branchHistory(commits, tip).commits.length;
         try {
             do {
                 const page: HistoryPage = await repository.history({after: cursor});
                 if (historyTicket.current !== ticket) return;
                 commits = [...commits, ...page.commits];
                 cursor = page.cursor;
-            } while (ofBranch && cursor && branchHistory(commits, head).commits.length === shown);
+            } while (ofBranch && cursor && branchHistory(commits, tip).commits.length === shown);
             setHistory({commits, cursor, loading: false, failed: false});
         } catch {
             if (historyTicket.current === ticket) setHistory({commits, cursor: null, loading: false, failed: true});
         }
     };
-    // The timeline has the current branch only; the history graph shows the others beside it.
-    const timeline = useMemo(() => branchHistory(history.commits, state.snapshot?.head ?? null), [history.commits, state.snapshot]);
-    const scopeColor = useMemo(() => branchColor(timeline.commits, state.snapshot?.head ?? null), [timeline, state.snapshot]);
+    // The timeline has one branch: the current one, or the one with the commit chosen in the history graph beside it.
+    const timeline = useMemo(() => branchHistory(history.commits, tip), [history.commits, tip]);
+    // Laid out with the other branches, the lane has the color that the history graph gives it.
+    const scopeColor = useMemo(() => branchColor(history.commits, tip), [history.commits, tip]);
     // Newer commits of other branches can fill the first page.
     const timelineWaits = !timeline.commits.length && !timeline.complete && !!history.cursor && !history.loading;
     useEffect(() => {if (timelineWaits) void showMoreHistory(true);}, [timelineWaits]);
+    // The history graph beside the panel can have read further than the panel.
+    const viewedWaits = viewedCommit !== null && !!history.cursor && !history.loading && !timelineWaits &&
+        !history.commits.some(entry => entry.oid === viewedCommit);
+    useEffect(() => {if (viewedWaits) void showMoreHistory();}, [viewedWaits, history.commits]);
     // One loader per selected change, so thumbnails read each asset once.
     const loadAsset = useMemo(() => state.repository && state.snapshot && selected ?
         state.repository.assetLoader(state.snapshot, selected) : undefined, [state.repository, state.snapshot, selected]);
@@ -1414,6 +1438,9 @@ function GitPanel({vm, document, host: panelHost, controller, views}: {
     const published = JSON.stringify(branchState);
     useEffect(() => controller.publish(branchState, state.repository, state.snapshot, folderOpen),
         [published, state.repository, state.snapshot, folderOpen, connectionStatus]);
+    const chosenCommit = activeView === 'changes' ? viewedCommit : activeView === 'sync' ? sendSelection :
+        activeView === 'history' ? host.pullRequestPublication?.() ? prSelection : state.commit?.oid ?? null : null;
+    useEffect(() => controller.publishSelection(chosenCommit), [chosenCommit]);
     const connectionDialog = connectionOpen && host.connectionSettings && <ConnectionSettings
         view={document.defaultView!} settings={host.connectionSettings}
         reviewRequest={typeof connectionOpen === 'object' ? connectionOpen : undefined}
@@ -1607,6 +1634,11 @@ function GitPanel({vm, document, host: panelHost, controller, views}: {
                         <code title={snapshot.head ?? undefined}>{snapshot.branch ?? snapshot.head?.slice(0, 7) ?? labels.unborn}</code>
                     </div>;
     const scopeBranch = snapshot && (snapshot.branch ?? snapshot.head?.slice(0, 7) ?? labels.unborn);
+    // Only looked at: the branch being worked on stays the same, so both are named.
+    const viewedChip = viewedBranch && <>
+        <div className="twgit-current-branch" data-viewed="" role="group" aria-label={labels.viewedBranch}>
+            <BranchIcon/><code title={viewedBranch.tip}>{viewedBranch.name}</code></div>
+        <span className="twgit-viewed-note">{labels.viewedNote.replace('{branch}', () => scopeBranch || '')}</span></>;
     const scopeCommit = (oid: string | null) => {
         const entry = oid === null ? undefined : timeline.commits.find(item => item.oid === oid) ?? (commit?.oid === oid ? commit.info : undefined);
         return entry && <>{entry.message.split('\n')[0]} <code>{entry.oid.slice(0, 8)}</code></>;
@@ -1721,14 +1753,14 @@ function GitPanel({vm, document, host: panelHost, controller, views}: {
                 {section !== 'save' && activeView === section && state.repository && !readOnly && <CommitTimeline
                     id={`${panelId}-timeline`}
                     publication={pushStates}
-                    commits={timeline.commits} head={snapshot?.head ?? null} selected={section === 'sync' ? sendSelection : section === 'history' ? prSelection : section === 'github' ? null : timelinePreview ? commit?.oid ?? null : null}
+                    commits={timeline.commits} head={snapshot?.head ?? null} tip={tip} color={scopeColor} selected={section === 'sync' ? sendSelection : section === 'history' ? prSelection : section === 'github' ? null : viewedCommit}
                     zoom={timelineZoom} onZoomChange={setTimelineZoom}
                     showWorkingButton={section === 'changes'}
                     open={timelineOpen} onOpenChange={setTimelineOpen}
                     remoteSummary={host.connectionSettings && <SendSummary status={sendStatus} locale={locale}/>}
                     remoteControls={host.connectionSettings && <ReceiveControls {...transferControls}/>}
                     recent={recentCommit?.repository === state.repository ? recentCommit.oid : undefined}
-                    branch={branchChip} working={section === 'changes' ? savedFiles.length : undefined}
+                    branch={viewedChip || branchChip} working={section === 'changes' && !viewedBranch ? savedFiles.length : undefined}
                     locale={locale} busy={panelBusy} loading={history.loading || timelineWaits} failed={history.failed} hasMore={!!history.cursor && !timeline.complete}
                     onWorkingChanges={() => setTimelinePreview(false)} onShowMore={() => void showMoreHistory(true)}
                     onSelect={oid => {
@@ -1736,12 +1768,14 @@ function GitPanel({vm, document, host: panelHost, controller, views}: {
                         if (section === 'history') {setPrSelection(oid); return;}
                         if (section === 'github') setActiveView('changes');
                         setTimelinePreview(true);
+                        // A commit that several branches have stays on the timeline it was chosen on.
+                        setViewed({oid, branch: viewedBranch?.name});
                         void selectCommit(oid, {repository: state.repository!, refresh: false, preview: true});
                     }}/>}
                 {section !== 'save' && activeView === section && state.repository && !readOnly && timelineOpen &&
                     <CommitSplitter value={timelineShare} onChange={setTimelineShare} locale={locale} controls={`${panelId}-timeline`}/>}
                 {activeView === section && state.repository && !readOnly && scopeBranch && (section === 'changes' ?
-                    <ScopePath label={labels.scopePath} branch={scopeBranch}
+                    <ScopePath label={labels.scopePath} branch={viewedOn === 'current' ? scopeBranch : viewedOn?.name}
                         commit={timelinePreview ? scopeCommit(commit?.oid ?? null) ?? labels.loading : labels.workingChanges.replace('{count}', String(savedFiles.length))}
                         item={selection ? elementLabel(selection, locale) : selected?.path}/> :
                     (section === 'sync' || section === 'history' && !!publication) && scopeCommit(section === 'sync' ? sendSelection : prSelection) &&
@@ -2115,13 +2149,14 @@ function useController(vm: object) {
     useEffect(() => findController(vm, setController), [vm]);
     const [state, setState] = useState(controller?.branch);
     const [folder, setFolder] = useState(controller?.folder ?? false);
+    const [selected, setSelected] = useState(controller?.selectedCommit ?? null);
     useEffect(() => {
         if (!controller) return;
-        const update = () => {setState(controller.branch); setFolder(controller.folder);};
+        const update = () => {setState(controller.branch); setFolder(controller.folder); setSelected(controller.selectedCommit);};
         update();
         return controller.follow(update);
     }, [controller]);
-    return {controller, state, folder};
+    return {controller, state, folder, selected};
 }
 
 function BranchEntry({vm, locale}: {vm: object; locale: string}) {
@@ -2194,11 +2229,10 @@ type History = {commits: HistoryCommit[]; cursor: HistoryCursor | null; loading:
 
 /** The history of the panel's repository, read again whenever its branches move. */
 function HistoryEntry({vm, locale, query}: {vm: object; locale: string; query: string}) {
-    const {controller, state, folder} = useController(vm);
+    const {controller, state, folder, selected} = useController(vm);
     const labels = labelsFor(locale);
     const repository = state && controller?.repository || null;
     const [history, setHistory] = useState<History>({commits: [], cursor: null, loading: false, failed: false});
-    const [selected, setSelected] = useState<string | null>(null);
     const [preferences, setPreferences] = useState(false);
     const ticket = useRef(0);
     const root = useRef<HTMLDivElement>(null);
@@ -2239,6 +2273,13 @@ function HistoryEntry({vm, locale, query}: {vm: object; locale: string; query: s
             if (ticket.current === current) setHistory(previous => ({...previous, cursor: null, loading: false, failed: true}));
         });
     };
+    // A commit chosen in the panel comes into view here, read first when it is on a later page.
+    const listed = selected !== null && history.commits.some(commit => commit.oid === selected);
+    const reads = selected !== null && !listed && !!history.cursor && !history.loading;
+    useEffect(() => {if (reads) showMore();}, [reads, history.commits]);
+    useEffect(() => {
+        if (listed) root.current?.querySelector(`.twgit-graph-commit[data-oid="${selected}"]`)?.scrollIntoView?.({block: 'nearest'});
+    }, [listed, selected]);
     const {report, reportDeletion, element: snackbar} = useBranchSnackbar(locale, !!state?.project, {
         open: () => controller?.open(locale), reload: () => controller?.reload()
     }, () => root.current?.querySelector<HTMLElement>('[tabindex="0"]')?.focus({preventScroll: true}));
@@ -2290,9 +2331,8 @@ function HistoryEntry({vm, locale, query}: {vm: object; locale: string; query: s
         {!term && <HistoryScope branch={state.branch} head={state.head} locale={locale}/>}
         {term && !history.loading && !matches.length && <p role="status">{history.cursor ? labels.historySearchMore : labels.historyNoMatches}</p>}
         <HistoryZoom locale={locale}>
-        <HistoryGraph commits={matches} publication={publication?.repository === repository ? publication.value : null} flat={Boolean(term)} selected={selected} locale={locale} busy={state.busy}
+        <HistoryGraph commits={matches} publication={publication?.repository === repository ? publication.value : null} flat={Boolean(term)} selected={selected} expandSelected={false} locale={locale} busy={state.busy}
             onShowWork={controller.collaboration?.showCommitWork} workLabel={controller.collaboration?.workLabel} onSelect={oid => {
-            setSelected(oid);
             controller.openCommit(locale, repository, oid);
         }}
             hasMore={!!history.cursor} loadingMore={history.loading} onShowMore={showMore} localBranches={state.branches}

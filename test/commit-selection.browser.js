@@ -1316,3 +1316,49 @@ test('discarding is offered beside the change, away from the list and from the b
     await dialog.getByRole('button', {name: 'キャンセル', exact: true}).click();
     await expect(list.getByText('notes.txt')).toHaveCount(1);
 });
+
+for (const otherCommits of [2, 60]) test(`a commit chosen in the side history or on the timeline is chosen in both (${otherCommits} commits on another branch)`, async t => {
+    const {page} = await open(t, {locale: 'ja', sideHistory: true, tabs: true, otherCommits});
+    const side = page.locator('.twgit-history-view');
+    const timeline = page.getByRole('region', {name: 'コミット履歴のタイムライン', exact: true});
+    const row = text => side.locator('.twgit-graph-commit').filter({hasText: text});
+    const pressed = side.locator('.twgit-graph-commit[aria-pressed="true"]');
+    const path = page.locator('.twgit-scope-path');
+    await expect(row(`other ${otherCommits}`).first()).toBeVisible();
+    await expect(pressed).toHaveCount(0);
+
+    // A commit of another branch brings that branch's timeline, and says that it is only shown.
+    await row(`other ${otherCommits}`).first().click();
+    await expect(timeline.locator('.twgit-current-branch[data-viewed] code')).toHaveText('other');
+    await expect(timeline.locator('.twgit-viewed-note')).toHaveText('表示中（作業中は main）');
+    await expect(timeline.locator('[data-timeline-oid][aria-pressed="true"]')).toHaveAttribute('aria-label', new RegExp(`^other ${otherCommits},`));
+    await expect(timeline.locator('[data-working-changes]')).toHaveCount(0);
+    await expect(path.locator('[data-scope="branch"]')).toHaveText('other');
+    await expect(pressed).toHaveAttribute('aria-label', new RegExp(`^other ${otherCommits},`));
+
+    // The timeline moves the row chosen at the side, without unfolding its log.
+    await timeline.locator('[data-timeline-oid][aria-label^="other 1,"]').click();
+    await expect(pressed).toHaveCount(1);
+    await expect(pressed).toHaveAttribute('aria-label', /^other 1,/);
+    await expect(pressed).toHaveAttribute('aria-expanded', 'false');
+    await expect(pressed).toBeInViewport();
+    const mark = rows => rows.first().evaluate(row => getComputedStyle(row).backgroundColor);
+    assert.notEqual(await mark(pressed), await mark(side.locator('.twgit-graph-commit[aria-pressed="false"]')));
+
+    // The commit that both branches have stays on the branch being looked at.
+    const shared = await page.evaluate(() => sharedCommit);
+    await timeline.locator(`[data-timeline-oid="${shared}"]`).click();
+    await expect(pressed).toHaveAttribute('data-oid', shared);
+    await expect(timeline.locator('.twgit-current-branch[data-viewed] code')).toHaveText('other');
+
+    // Going back to the uncommitted changes brings the current branch and leaves nothing chosen at the side.
+    await timeline.getByRole('button', {name: '作業中の変更へ戻る', exact: true}).click();
+    await expect(timeline.locator('.twgit-current-branch code')).toHaveText('main');
+    await expect(timeline.locator('.twgit-viewed-note')).toHaveCount(0);
+    await expect(timeline.locator('[data-working-changes] button')).toHaveAttribute('aria-pressed', 'true');
+    await expect(pressed).toHaveCount(0);
+    // Chosen at the side, it is on the current branch.
+    await side.locator(`[data-oid="${shared}"]`).click();
+    await expect(path.locator('[data-scope="branch"]')).toHaveText('main');
+    await expect(timeline.locator(`[data-timeline-oid="${shared}"]`)).toHaveAttribute('aria-pressed', 'true');
+});
