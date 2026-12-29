@@ -39,7 +39,7 @@ import {labelsFor} from './messages.js';
 import {GitWorkflow, PanelIcon, RepositoryIdentity, panelViews, repositoryTabIcon} from './panel-navigation.js';
 import type {PanelView} from './panel-navigation.js';
 import {GitPanelError, pathParts} from './filesystem.js';
-import {ConnectionSettings, GitConnectionPreferences, GitHubConnectionIcon, connectionStateLabel, publicReadOrigin} from './connection-settings.js';
+import {canSignIn, ConnectionSettings, GitConnectionPreferences, GitHubConnectionIcon, connectionStateLabel, publicReadOrigin} from './connection-settings.js';
 import {GitHubSendPanel, ReceiveControls, SendSummary} from './github-send-panel.js';
 import type {SendStatus} from './github-send-panel.js';
 import type {GitConnectionMode as ConnectionMode} from '@kubohiroya/turbowarp-plus-editor-auth';
@@ -441,7 +441,7 @@ function GitPanel({vm, document, host: panelHost, controller, views}: {
     const [prDraft, setPrDraft] = useState<PullRequestDraft>({base: '', title: '', body: ''});
     const [, updateConnection] = useState(0);
     const [connectionBusy, setConnectionBusy] = useState(false);
-    const [connectionOpen, setConnectionOpen] = useState<boolean | {remote: string; write: boolean}>(false);
+    const [connectionOpen, setConnectionOpen] = useState<boolean | 'continue' | {remote: string; write: boolean}>(false);
     const [release, setRelease] = useState<{github: string | null; exportProject?: () => void}>();
     const [gitHubLinksOpen, setGitHubLinksOpen] = useState(false);
     const [panelId] = useState(() => `twgit-${++nextPanelId}`);
@@ -548,7 +548,7 @@ function GitPanel({vm, document, host: panelHost, controller, views}: {
             }
             // The collaboration host reports a chosen account that has no confirmed name and email as `identity`.
             const code = error instanceof GitPanelError ? error.code :
-                (error as {code?: string})?.code === 'identity' ? 'author' : 'failed';
+                (error as {code?: string})?.code === 'identity' ? 'identity' : 'failed';
             // A background read that met another tool still writing tries again on the next check, without an alert.
             if (automatic && code === 'changed') {
                 handled.current = null;
@@ -916,10 +916,40 @@ function GitPanel({vm, document, host: panelHost, controller, views}: {
         controller.open(language);
         void selectCommit(oid, {repository, refresh, preview: true});
     };
-    const remoteOperation = async (operation: RemoteOperation) => {
+    const isConnected = () => host.connectionSettings?.getView().state.status === 'connected';
+    // The operation that waits for the connection dialog; it is told whether there is a connection once that closes.
+    const waitingSignIn = useRef<((connected: boolean) => void) | null>(null);
+    /** Asks to sign in while GitHub is not connected. Resolves whether the operation can go on. */
+    const signIn = async () => {
+        const repository = current.current.repository;
+        if (isConnected()) return true;
+        if (!repository || !canSignIn(host.connectionSettings)) return false;
+        // Such a host signs in with its own window and does not tell when that is done.
+        if (host.connectionSettings!.openAccountSettings) {controller.connect(currentLanguage.current); return false;}
+        waitingSignIn.current?.(false);
+        const connected = await new Promise<boolean>(resolve => {
+            waitingSignIn.current = resolve;
+            setConnectionOpen('continue');
+        });
+        return connected && alive.current && current.current.repository === repository;
+    };
+    useEffect(() => {
+        if (connectionOpen) return;
+        const settle = waitingSignIn.current;
+        waitingSignIn.current = null;
+        settle?.(isConnected());
+    }, [connectionOpen]);
+    useEffect(() => () => {waitingSignIn.current?.(false); waitingSignIn.current = null;}, []);
+    const remoteOperation = async (operation: RemoteOperation, signedIn = false): Promise<void> => {
         const repository = current.current.repository;
         const getSession = host.connectionSettings?.getSession;
         if (!repository || !getSession) return;
+        // A public repository can be read without an account.
+        if (!isConnected() && !(operation === 'fetch' && publicReadOrigin(host.connectionSettings))) {
+            if (signedIn || !await signIn()) return;
+            signedIn = true;
+        }
+        let sessionEnded = false;
         if (operation === 'push' && !await confirmGit(document, locale,
             {title: labels.confirmPushTitle, message: labels.confirmPush, confirmLabel: labels.confirmPushButton})) return;
         await run(async () => {
@@ -940,8 +970,7 @@ function GitPanel({vm, document, host: panelHost, controller, views}: {
                 mergeFrom = result?.mergeFrom;
                 unpublished = result?.unpublished;
             } catch (error) {
-                if (ticket === epoch.current && operation === 'fetch' && error instanceof GitPanelError &&
-                    error.code === 'session') controller.connect(locale);
+                sessionEnded = ticket === epoch.current && error instanceof GitPanelError && error.code === 'session';
                 throw error;
             } finally {
                 remoteRequest.current = undefined;
@@ -954,7 +983,10 @@ function GitPanel({vm, document, host: panelHost, controller, views}: {
             return {snapshot, changes: snapshot.changes, selected: null, diff: null, commit: null,
                 notice: unpublished ? labels.fetchedUnpublished :
                     operation === 'pull' && current.current.project !== null ? labels.pulledProject : labels.remoteDone};
-        });
+        // Signing in makes the host refresh the panel. An operation the person confirmed waits for that instead of being dropped.
+        }, false, false, true);
+        // GitHub refused before anything was sent, as for a private repository or an expired sign-in.
+        if (sessionEnded && !signedIn && !isConnected() && await signIn()) await remoteOperation(operation, true);
     };
     const [originEdit, setOriginEdit] = useState<{repository: Repository; origin?: string}>();
     /** The repository is read anew afterwards: everything that was shown about GitHub was about the previous origin. */
@@ -993,6 +1025,7 @@ function GitPanel({vm, document, host: panelHost, controller, views}: {
                 const view = settings.getView();
                 if (view.state.status === 'connected' && !view.review) setConnectionOpen({remote, write: view.write === true});
             },
+            ...settings.modes.length > 0 && {signIn: () => void signIn()},
             writeGranted: () => settings.getView().write === true} : undefined;
     }, [host]);
     const [message, setMessage] = useState('');
@@ -1462,13 +1495,13 @@ function GitPanel({vm, document, host: panelHost, controller, views}: {
     useEffect(() => controller.publishSelection(chosenCommit), [chosenCommit]);
     const connectionDialog = connectionOpen && host.connectionSettings && <ConnectionSettings
         view={document.defaultView!} settings={host.connectionSettings}
-        reviewRequest={typeof connectionOpen === 'object' ? connectionOpen : undefined}
+        reviewRequest={typeof connectionOpen === 'object' ? connectionOpen : undefined} continuing={connectionOpen === 'continue'}
         projectName={state.repositoryName}
         locale={locale} readOrigin={readOrigin} busy={connectionBusy} setBusy={setConnectionBusy}
         onChange={() => {updateConnection(value => value + 1); views?.changed();}} onClose={() => setConnectionOpen(false)}/>;
     const releaseDialog = release && <ReleaseDialog locale={locale} repository={state.repository}
         github={release.github} connection={host.connectionSettings} exportProject={release.exportProject}
-        accountAuthor={() => host.collaboration?.accountAuthor?.()} localAuthor={() => host.localWrite?.author?.()} onClose={() => setRelease(undefined)}/>;
+        accountAuthor={() => host.collaboration?.accountAuthor?.()} localAuthor={() => host.localWrite?.author?.()} signIn={signIn} onClose={() => setRelease(undefined)}/>;
     const originDialog = originEdit && originEdit.repository === state.repository && <OriginDialog origin={originEdit.origin} locale={locale}
         onClose={() => setOriginEdit(undefined)} onChange={to => {setOriginEdit(undefined); void changeOrigin(originEdit.origin, to);}}/>;
     const gitHubLinksDialog = gitHubLinksOpen && <GitHubLinksDialog locale={locale} repository={state.repository}
@@ -1826,7 +1859,8 @@ function GitPanel({vm, document, host: panelHost, controller, views}: {
                     <PullRequestCreation repository={state.repository} snapshot={snapshot} branch={snapshot.branch} locale={locale}
                         publication={publication} getSession={host.connectionSettings?.getSession} connected={pullRequestConnection?.connected() === true}
                         canWrite={host.connectionSettings?.getView().write === true} selected={prSelection} onSelect={setPrSelection}
-                        draft={prDraft} onDraftChange={setPrDraft} onSend={() => setActiveView('sync')} renderBlock={host.renderReviewBlock}
+                        draft={prDraft} onDraftChange={setPrDraft} onSend={() => setActiveView('sync')}
+                        onSignIn={canSignIn(host.connectionSettings) ? () => void signIn() : undefined} renderBlock={host.renderReviewBlock}
                         isCurrent={() => current.current.repository === state.repository && current.current.snapshot?.head === snapshot.head &&
                             current.current.snapshot?.branch === snapshot.branch}/>}
                 {(section === 'changes' || section === 'history' && !publication) && activeView === section && state.repository &&

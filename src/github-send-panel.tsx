@@ -1,5 +1,5 @@
 import React, {useEffect, useRef, useState} from 'react';
-import {publicReadOrigin} from './connection-settings.js';
+import {canSignIn, publicReadOrigin} from './connection-settings.js';
 import type {GitConnectionSettings} from './connection-settings.js';
 import {CommitLog} from './commit-log.js';
 import {FileDiffView} from './file-diff-view.js';
@@ -77,14 +77,16 @@ export function ReceiveControls({settings, status, locale, busy, canPull, dirty,
     const labels = words(locale), connection = settings?.getView();
     const connected = !!settings?.getSession && !!connection?.mode && connection.state.status === 'connected';
     const available = !!gitHubRepositoryFromOrigin(status?.origin) && !busy;
-    const canFetch = connected || !!publicReadOrigin(settings);
+    // Without a connection the operation asks to sign in first and then continues.
+    const usable = connected || canSignIn(settings);
+    const canFetch = usable || !!publicReadOrigin(settings);
     const noIncoming = status?.upstream.state === 'same' || status?.upstream.state === 'ahead';
     return <div className="twgit-receive" role="group" aria-label={labels.receive}>
         <SendCounts status={status} locale={locale}/>
         <div className="twgit-receive-actions">
             <button type="button" disabled={!available || !canFetch} onClick={() => void runOperation('fetch')}>
                 <PanelIcon name="refresh"/>{labels.fetch}</button>
-            <button type="button" disabled={!available || !connected || !status?.branch || !canPull || dirty || noIncoming}
+            <button type="button" disabled={!available || !usable || !status?.branch || !canPull || dirty || noIncoming}
                 title={dirty ? labels.dirty : labels.pullHint} onClick={() => void runOperation('pull')}>
                 <PanelIcon name="download"/>{labels.pull}</button>
         </div>
@@ -142,6 +144,7 @@ export function GitHubSendPanel({repository, snapshot, status, locale, selected,
     const labels = words(locale), gitLabels = labelsFor(locale);
     const connection = controls.settings?.getView();
     const connected = !!controls.settings?.getSession && !!connection?.mode && connection.state.status === 'connected';
+    const signIn = canSignIn(controls.settings);
     const target = gitHubRepositoryFromOrigin(status?.origin);
     const relation = status?.upstream;
     const same = relation?.state === 'same', incoming = !!relation?.behind;
@@ -175,11 +178,11 @@ export function GitHubSendPanel({repository, snapshot, status, locale, selected,
             <p>{controls.needsFetch ? gitLabels.pushUnknown : incoming ? labels.incoming : same ? labels.complete :
                 relation && relation.state !== 'unknown' ? labels.pending.replace('{count}', count) : labels.unknownList}</p>
             <button type="button" className="twgit-primary twgit-send-execute"
-                disabled={controls.busy || !connected || !connection?.write || !target || !snapshot.branch || same || incoming || controls.needsFetch}
+                disabled={controls.busy || !(connected ? connection?.write : signIn) || !target || !snapshot.branch || same || incoming || controls.needsFetch}
                 onClick={() => void controls.runOperation('push')}><PanelIcon name="github"/>{labels.send}</button>
             <small>{labels.wholeBranch}</small>
             {same && <button type="button" onClick={onCreatePR}>{labels.pr}</button>}
-            {!connected && <p>{controls.settings ? gitLabels.session : gitLabels.githubUnavailable}</p>}
+            {!connected && <p>{signIn ? gitLabels.signInFirst : controls.settings ? gitLabels.session : gitLabels.githubUnavailable}</p>}
             <details className="twgit-send-receive"><summary>{labels.receive}</summary>
                 <ReceiveControls {...controls} status={status} locale={locale}/>
             </details>

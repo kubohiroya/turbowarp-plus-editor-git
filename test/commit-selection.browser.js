@@ -931,7 +931,65 @@ test('receive controls distinguish unknown and incoming counts, preserve pull gu
     await expect(panel.getByRole('region', {name: 'PRを作成', exact: true})).toBeVisible();
     await page.evaluate(() => configureSendPreview({kind: 'same', connected: false}));
     await workflow.getByRole('button', {name: 'コミット', exact: true}).click();
-    await expect(receive.getByRole('button', {name: '最新情報を取得（fetch）', exact: true})).toBeDisabled();
+    // Without a connection the button asks to sign in instead of being disabled.
+    await expect(receive.getByRole('button', {name: '最新情報を取得（fetch）', exact: true})).toBeEnabled();
+});
+
+test('an operation asks to sign in and continues once GitHub is connected', async t => {
+    const {page, panel} = await open(t, {locale: 'ja', sync: true, displayName: 'ログインの検証作品'});
+    const workflow = panel.getByRole('list', {name: 'ローカル Git の表示'});
+    await page.evaluate(() => configureSendPreview({kind: 'unknown', clean: true, connected: false}));
+    await workflow.getByRole('button', {name: 'GitHubへ送る', exact: true}).click();
+    const destination = panel.getByRole('complementary', {name: '送信先と実行', exact: true});
+    await expect(destination).toContainText('GitHub にログインしていません。');
+    const push = destination.getByRole('button', {name: 'GitHubへ送る（push）', exact: true});
+    const connection = page.getByRole('dialog', {name: 'リポジトリの GitHub 接続'});
+    const confirm = page.getByRole('dialog', {name: 'GitHub に送る', exact: true});
+
+    // Closing the dialog gives the operation up.
+    await push.click();
+    await expect(connection).toContainText('続けるには GitHub にログインしてください。');
+    await connection.getByRole('button', {name: '閉じる', exact: true}).click();
+    await expect(connection).toHaveCount(0);
+    await expect(confirm).toHaveCount(0);
+    assert.equal(await page.evaluate(() => remoteCalls.length), 0);
+
+    // A refused sign-in keeps the dialog; the push follows the one that succeeds, after its usual confirmation.
+    await page.evaluate(() => failNextSignIn());
+    await push.click();
+    await connection.getByRole('button', {name: 'GitHub に接続', exact: true}).click();
+    await expect(connection.getByRole('alert')).toBeVisible();
+    await expect(confirm).toHaveCount(0);
+    await connection.getByRole('button', {name: 'GitHub に接続', exact: true}).click();
+    await expect(connection).toHaveCount(0);
+    // The host reads the repository again after a sign-in; the confirmed push waits for it.
+    await page.evaluate(() => startHeldGitRefresh());
+    await confirm.getByRole('button', {name: '送る（push）', exact: true}).click();
+    await page.evaluate(() => releaseHeldGitRefresh());
+    await expect.poll(() => page.evaluate(() => remoteCalls.at(-1)?.write)).toBe(true);
+
+    // Fetching goes on without another click.
+    await page.evaluate(() => {remoteCalls.length = 0; configureSendPreview({kind: 'unknown', clean: true, connected: false});});
+    await workflow.getByRole('button', {name: 'コミット', exact: true}).click();
+    await panel.locator('.twgit-timeline-remote').getByRole('button', {name: '最新情報を取得（fetch）', exact: true}).click();
+    await connection.getByRole('button', {name: 'GitHub に接続', exact: true}).click();
+    await expect.poll(() => page.evaluate(() => remoteCalls.at(-1)?.write)).toBe(false);
+    await expect(connection).toHaveCount(0);
+});
+
+test('PR creation asks to sign in and then reads the branches with the draft kept', async t => {
+    const {page, panel} = await open(t, {locale: 'ja', sync: true, pr: true, displayName: 'PRのログイン検証作品'});
+    const workflow = panel.getByRole('list', {name: 'ローカル Git の表示'});
+    await page.evaluate(() => configurePRFixture());
+    await page.evaluate(() => disconnectTestAccount());
+    await workflow.getByRole('button', {name: 'PRを作成', exact: true}).click();
+    const form = panel.getByRole('complementary', {name: 'PRの送信先と内容', exact: true});
+    await form.getByLabel('PRのタイトル', {exact: true}).fill('下書き');
+    await form.getByRole('button', {name: 'GitHub にログインして続ける', exact: true}).click();
+    await page.getByRole('dialog', {name: 'リポジトリの GitHub 接続'}).getByRole('button', {name: 'GitHub に接続', exact: true}).click();
+    await expect(form.getByLabel('取り込み先ブランチ', {exact: true})).toHaveValue('main');
+    await expect(form.getByLabel('PRのタイトル', {exact: true})).toHaveValue('下書き');
+    await expect(form.getByRole('button', {name: 'PRの内容を確認', exact: true})).toBeVisible();
 });
 
 test('receive controls respect a read-only host and push respects the connection write grant', async t => {

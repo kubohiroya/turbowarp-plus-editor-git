@@ -150,6 +150,9 @@ globalThis.mountCommitSelection = async ({locale = 'ja', writable = true, sync =
     let listener;
     globalThis.mergeCheckout = {mergeOid, loadedSteps: '10', cancel: false};
     let connection = {status: 'connected', write: true};
+    let failSignIn = false;
+    globalThis.failNextSignIn = () => {failSignIn = true;};
+    globalThis.disconnectTestAccount = async () => {connection = {status: 'disconnected', write: false}; await panel.refresh();};
     globalThis.remoteCalls = [];
     globalThis.setRepositoryDisplayName = name => {displayName = name;};
     let prMode = pr;
@@ -234,7 +237,8 @@ globalThis.mountCommitSelection = async ({locale = 'ja', writable = true, sync =
         ...sync ? {connectionSettings: {
             modes: ['cloudflare'], getView: () => ({mode: 'cloudflare', write: connection.write,
                 state: {status: connection.status, account: {login: 'fixture'}}}),
-            getSession: async (remote, write) => {remoteCalls.push({remote, write}); return prMode ? publicationSession() : null;}, select: async () => {}, connect: async () => {},
+            getSession: async (remote, write) => {remoteCalls.push({remote, write}); return prMode ? publicationSession() : null;}, select: async () => {},
+            connect: async () => {if (failSignIn) {failSignIn = false; throw new Error('GIT_UNAVAILABLE');} connection = {status: 'connected', write: true};},
             disconnect: async () => {}, refresh: async () => {}
         }} : {},
         ...pr ? {pullRequestPublication: () => publication} : {},
