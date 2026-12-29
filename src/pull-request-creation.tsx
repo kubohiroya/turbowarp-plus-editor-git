@@ -1,5 +1,6 @@
 import React, {useEffect, useRef, useState} from 'react';
 import {GitPanelError} from './filesystem.js';
+import {signInLabel} from './connection-settings.js';
 import {CommitInspection} from './github-send-panel.js';
 import {ensurePublicationBase, inspectPublicationRepository} from './publish-ref.js';
 import type {PublicationRepository} from './publish-ref.js';
@@ -42,10 +43,13 @@ const ja: typeof en = {
 export interface PullRequestDraft {base: string; title: string; body: string}
 
 export function PullRequestCreation({repository, snapshot, branch: working, locale, publication, getSession, connected,
-    isCurrent, selected, onSelect, onSend, renderBlock, draft, onDraftChange, canWrite = true}: {
+    isCurrent, selected, onSelect, onSend, onSignIn, renderBlock, draft, onDraftChange, canWrite = true}: {
     repository: Repository; snapshot: Snapshot; branch?: string; locale: string; publication?: PullRequestPublication;
     getSession?: GetRemoteSession; connected: boolean; isCurrent(): boolean; selected: string | null; onSelect(oid: string): void;
-    onSend?(): void; renderBlock?: ProjectBlockRenderer; draft?: PullRequestDraft; onDraftChange?(value: PullRequestDraft): void;
+    onSend?(): void;
+    /** Asks to sign in while there is no connection. The branches are read as soon as there is one. */
+    onSignIn?(): void;
+    renderBlock?: ProjectBlockRenderer; draft?: PullRequestDraft; onDraftChange?(value: PullRequestDraft): void;
     canWrite?: boolean;
 }) {
     const labels = locale.startsWith('ja') ? ja : en, head = snapshot.head;
@@ -183,7 +187,8 @@ export function PullRequestCreation({repository, snapshot, branch: working, loca
                 {(status?.error || job?.pause) && <p className="twgit-error" role="alert">{labels.failed}</p>}
                 {href && <a href={href} target="_blank" rel="noreferrer">{labels.created.replace('{number}', String(created))}</a>}
                 {job && !href && !busy && <button type="button" onClick={() => prepared?.resume()}>{labels.retry}</button>}
-                {!job && <button type="submit" className="twgit-primary" disabled={busy || (!prepared && !canPrepare)}>
+                {!connected && onSignIn && <button type="button" className="twgit-primary" onClick={onSignIn}>{signInLabel(locale)}</button>}
+                {!job && (connected || !onSignIn) && <button type="submit" className="twgit-primary" disabled={busy || (!prepared && !canPrepare)}>
                     {status?.approvalIntent ? labels.approve : prepared ? labels.submit : labels.prepare}
                 </button>}
                 {!job && <button type="button" disabled={busy || !connected || !publication || !getSession} onClick={() => {

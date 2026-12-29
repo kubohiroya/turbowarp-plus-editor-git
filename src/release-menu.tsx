@@ -9,6 +9,7 @@ import {MAX_PAGES_HTML_BYTES, publishPagesHtml} from './publish-pages.js';
 import type {PagesFolder} from './publish-pages.js';
 import type {GitConnectionSettings} from './connection-settings.js';
 import {GitPanelError} from './filesystem.js';
+import {canSignIn} from './connection-settings.js';
 import {gitHubRepositoryFromOrigin} from './github-pull-requests.js';
 
 const ja = {
@@ -28,6 +29,7 @@ const ja = {
     htmlInvalid: '31 MB 以下の HTML ファイルを選んでください。',
     htmlDone: 'HTML を送信しました。公開状況は GitHub の Pages 設定で確認できます。',
     htmlChanged: '公開先が更新されました。ブランチを取り直してから送信してください。',
+    htmlIdentity: 'コミットに使うアカウントの名前かメールが入っていません。右上のアカウントを開いて「本人が確認したコミット用メール」を入れてください。GitHub の非公開用メールも使えます。',
     htmlAuthor: 'コミットの作者の名前とメールが決まっていません。右上の「コミットに使うアカウント」でアカウントを選んで名前とメールを入れるか、このリポジトリの Git 設定に user.name と user.email を登録してください。',
     htmlUnsupported: '公開先のパスにファイルを書き込めません。既存の index.html と公開先フォルダを確認してください。',
     htmlFailed: 'HTML の送信を確認できませんでした。GitHub で公開先のブランチを確認してください。',
@@ -56,6 +58,7 @@ const en: typeof ja = {
     htmlInvalid: 'Choose an HTML file of up to 31 MB.',
     htmlDone: 'HTML sent. Check Pages settings on GitHub for the deployment status.',
     htmlChanged: 'The destination changed. Reload the branches before sending.',
+    htmlIdentity: 'The account for commits has no name or email. Open the account at the top right and enter its "Confirmed commit email". Your GitHub no-reply address also works.',
     htmlAuthor: 'The commit has no author name and email. Choose the account under “Account for commits” at the top right and enter its name and email, or set user.name and user.email in this repository’s Git configuration.',
     htmlUnsupported: 'Could not write to the destination path. Check the existing index.html and publishing folder.',
     htmlFailed: 'Could not confirm the HTML push. Check the publishing branch on GitHub.',
@@ -67,9 +70,11 @@ const en: typeof ja = {
     writeNeeded: 'Allow push in GitHub connection settings to send a tag from Plus Editor.'
 };
 
-export function ReleaseDialog({locale, repository, onClose, exportProject, github, connection, accountAuthor, localAuthor}: {
+export function ReleaseDialog({locale, repository, onClose, exportProject, github, connection, accountAuthor, localAuthor, signIn}: {
     locale: string; repository: Repository | null; onClose(): void; exportProject?: () => void; github: string | null; connection?: GitConnectionSettings;
     accountAuthor?(): GitAuthor | undefined; localAuthor?(): GitAuthor | undefined;
+    /** Asks to sign in while there is no connection, and tells whether there is one afterwards. */
+    signIn?(): Promise<boolean>;
 }) {
     const labels = locale.startsWith('ja') ? ja : en;
     const body = useRef<HTMLDivElement>(null);
@@ -83,8 +88,12 @@ export function ReleaseDialog({locale, repository, onClose, exportProject, githu
     const [folder, setFolder] = useState<PagesFolder>('/');
     const [html, setHtml] = useState<File>();
     const [pagesStatus, setPagesStatus] = useState<
-        'branchesFailed' | 'htmlInvalid' | 'htmlDone' | 'htmlChanged' | 'htmlAuthor' | 'htmlUnsupported' | 'htmlFailed'>();
-    const canPush = !!connection?.getSession && connection.getView().state.status === 'connected' && connection.getView().write === true;
+        'branchesFailed' | 'htmlInvalid' | 'htmlDone' | 'htmlChanged' | 'htmlAuthor' | 'htmlIdentity' | 'htmlUnsupported' | 'htmlFailed'>();
+    const pushable = () => !!connection?.getSession && connection.getView().state.status === 'connected' && connection.getView().write === true;
+    const canPush = pushable();
+    // Without a connection, sending asks to sign in first and then continues.
+    const canStart = canPush || !!signIn && canSignIn(connection);
+    const ready = async () => pushable() || canStart && await signIn!() && pushable();
     const [head, setHead] = useState<string | null | undefined>(repository ? undefined : null);
     useEffect(() => {
         if (!repository) return;
@@ -103,7 +112,7 @@ export function ReleaseDialog({locale, repository, onClose, exportProject, githu
     };
     const base = pages?.branches.find(ref => ref.name === branch)?.oid;
     const loadBranches = async () => {
-        if (!canPush || busy || !repository || !github || !connection?.getSession) return;
+        if (!canStart || busy || !repository || !github || !connection?.getSession || !await ready()) return;
         setBusy(true);
         setPagesStatus(undefined);
         setPages(undefined);
@@ -118,7 +127,7 @@ export function ReleaseDialog({locale, repository, onClose, exportProject, githu
         } finally {setBusy(false);}
     };
     const sendHtml = async () => {
-        if (!canPush || busy || !repository || !github || !connection?.getSession || !pages || !base || !html) return;
+        if (!canStart || busy || !repository || !github || !connection?.getSession || !pages || !base || !html || !await ready()) return;
         const path = folder === '/' ? 'index.html' : 'docs/index.html';
         const document = body.current?.ownerDocument;
         if (!document || !await confirmGit(document, locale, {title: labels.sendHtml, confirmLabel: labels.send,
@@ -133,17 +142,17 @@ export function ReleaseDialog({locale, repository, onClose, exportProject, githu
             setPagesStatus('htmlDone');
         } catch (error) {
             const code = error instanceof GitPanelError ? error.code :
-                (error as {code?: string})?.code === 'identity' ? 'author' : undefined;
+                (error as {code?: string})?.code === 'identity' ? 'identity' : undefined;
             if (code === 'changed') {
                 setPages(undefined);
                 setBranch('');
             }
-            setPagesStatus(code === 'changed' ? 'htmlChanged' : code === 'author' ? 'htmlAuthor' :
+            setPagesStatus(code === 'changed' ? 'htmlChanged' : code === 'author' ? 'htmlAuthor' : code === 'identity' ? 'htmlIdentity' :
                 code === 'unsupported' ? 'htmlUnsupported' : 'htmlFailed');
         } finally {setBusy(false);}
     };
     const pushTag = async () => {
-        if (!canPush || busy || !repository || !github || !head || !validTag || !connection?.getSession) return;
+        if (!canStart || busy || !repository || !github || !head || !validTag || !connection?.getSession || !await ready()) return;
         const document = body.current?.ownerDocument;
         if (!document || !await confirmGit(document, locale, {title: labels.pushTag, confirmLabel: labels.send,
             message: [labels.confirmTag, github, tag, head].join(' · ')})) return;
@@ -180,7 +189,7 @@ export function ReleaseDialog({locale, repository, onClose, exportProject, githu
                         <label>{labels.tagName} <input value={tag} placeholder="v1.0.0" maxLength={100} disabled={busy}
                             onChange={event => {setTag(event.currentTarget.value); setStatus(undefined);}}/></label>
                         {tag && !validTag && <p role="status">{labels.tagInvalid}</p>}
-                        {canPush ? <p><button type="button" className="twgit-primary" disabled={!validTag || busy || status === 'tagDone'}
+                        {canStart ? <p><button type="button" className="twgit-primary" disabled={!validTag || busy || status === 'tagDone'}
                             onClick={() => void pushTag()}>{labels.pushTag}</button></p> : <p>{labels.writeNeeded}</p>}
                         {status && <p role="status">{labels[status]}</p>}
                         {!canPush && validTag && <pre>{'git push origin ' + head + ':refs/tags/' + tag}</pre>}
@@ -196,7 +205,7 @@ export function ReleaseDialog({locale, repository, onClose, exportProject, githu
                     <a href={github + '/settings/pages'} target="_blank" rel="noreferrer">{labels.settings}</a>
                     {!canPush && <a href={github} target="_blank" rel="noreferrer">{labels.files}</a>}
                 </div>}
-                {github && canPush && <div className="twgit-release-pages">
+                {github && canStart && <div className="twgit-release-pages">
                     <button type="button" disabled={busy} onClick={() => void loadBranches()}>{labels.loadBranches}</button>
                     {pages && <>
                         <label>{labels.sourceBranch} <select value={branch} disabled={busy}

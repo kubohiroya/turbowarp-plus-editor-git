@@ -13,6 +13,7 @@ import type {Repository} from './repository.js';
 import type {ProjectBlockLocator} from './block-diff-location.js';
 import {readProjectSourceDiff} from './project-source-patch.js';
 import type {ProjectSourceTabsFile} from './project-source-tabs.js';
+import {signInLabel} from './connection-settings.js';
 import {GitPanelError} from './filesystem.js';
 import type {GetRemoteSession} from './remote-operations.js';
 import {listPullRequestRefs} from './remote-operations.js';
@@ -125,6 +126,8 @@ export interface PullRequestConnection {
     /** Whether the connection was made with the grant to send reviews; then a review can be sent through it. */
     reviewGranted?(): boolean;
     requestReview?(remote: string): void;
+    /** Asks to sign in while there is no connection. The panel reads again as soon as there is one. */
+    signIn?(): void;
     /** Optional for older hosts; the merge endpoint remains authoritative. */
     writeGranted?(): boolean;
 }
@@ -364,7 +367,8 @@ function PullRequests({name, remote, labels, locale, renderBlock, locateFor, ope
     const refreshButton = <button type="button" className="twgit-panel-action" title={labels.refreshHint} aria-disabled={!detail}
         onClick={() => {if (detail) refreshMerge();}}><PanelIcon name="refresh"/>{labels.refresh}</button>;
     const mergeActions = <>
-        {!connected ? <p role="status">{labels.connectMerge}</p> : !publication?.mergeStatus ? <p role="status">{mergeLabels.unavailable}</p> :
+        {!connected ? <><p role="status">{labels.connectMerge}</p>
+            {connection?.signIn && <button type="button" className="twgit-primary" onClick={() => connection.signIn!()}>{signInLabel(locale)}</button>}</> : !publication?.mergeStatus ? <p role="status">{mergeLabels.unavailable}</p> :
             !actionObservation ? <p role="status">{mergeError?.number === pr?.number && mergeError?.version === mergeVersion ?
                 mergeLabels.unavailable : labels.loading}</p> : remote &&
                 <PullRequestMerge key={pr!.number + ':' + mergeVersion} remote={remote} observation={actionObservation}

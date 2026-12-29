@@ -48,6 +48,12 @@ As `git remote remove` does, changing and detaching drop the branches fetched fr
 
 `Repository.writeOrigin({from, to}, guard)` does the same. `from` is the address that was shown; a different one is refused with `changed`. `to: null` removes it. A failure part way puts back what was written. `originInput(value)` normalizes a pasted address, or returns `null` for one that cannot be used.
 
+## Signing in when it is needed
+
+Sending, fetching, pulling, creating or merging a pull request, and releases can be started without a GitHub connection. The connection dialog then opens, and the operation continues once the connection is made. Closing the dialog gives the operation up. A push still asks for its usual confirmation after the sign-in. Commits stay on this device and need no sign-in, and a public repository can still be fetched without an account where the host offers it.
+
+A host that sets `connectionSettings.openAccountSettings` signs in with its own window. The panel opens that window and does not continue by itself.
+
 ## Select changes for a commit
 
 In **Commit**, use the checkbox at the left of each changed item. The mark before each item tells the kind of change: `M` (yellow) changed, `A` (green) added, `U` (green) a new file Git does not track yet, `D` (red) deleted. The script comparison uses the same colors for **Changed**, **Added** and **Removed**. Selected items show **Include in commit** and update the selected file count. Enter a message and press **Run commit** to record only the selected files.

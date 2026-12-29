@@ -39,6 +39,8 @@ const en = {
     desktop: 'Desktop local', cloudflare: 'Cloudflare', proxy: 'Proxy', account: 'Account',
     'disconnected': 'Disconnected', 'connecting': 'Waiting for GitHub', 'connected': 'Connected',
     'reauth-required': 'Sign in again', connect: 'Connect to GitHub', connectAction: 'Connect', open: 'Open GitHub authorization',
+    signInToContinue: 'Sign in to GitHub to continue. After you sign in, your operation continues automatically.',
+    signInButton: 'Sign in to GitHub and continue',
     check: 'Check connection', disconnect: 'Disconnect', noRemote: 'Choose a repository with a GitHub HTTPS origin.',
     unavailable: 'No GitHub connection is configured.',
     error: 'GitHub connection failed. Retry using the selected connection.',
@@ -55,6 +57,8 @@ const ja: typeof en = {
     desktop: 'Desktop ローカル', cloudflare: 'Cloudflare', proxy: 'プロキシ', account: 'アカウント',
     'disconnected': '未接続', 'connecting': 'GitHub の認証待ち', 'connected': '接続済み',
     'reauth-required': '再認証が必要', connect: 'GitHub に接続', connectAction: '接続', open: 'GitHub の認証を開く',
+    signInToContinue: '続けるには GitHub にログインしてください。ログインすると、操作をそのまま続けます。',
+    signInButton: 'GitHub にログインして続ける',
     check: '接続を確認', disconnect: '切断', noRemote: 'GitHub の HTTPS リモート origin があるリポジトリを選択してください。',
     unavailable: 'GitHub 接続先が設定されていません。',
     error: 'GitHub 接続に失敗しました。選択中の方式で再試行してください。',
@@ -78,6 +82,14 @@ export function GitHubConnectionIcon({status}: {status: GitAuthState['status']})
     return <span className="twgit-connection-icon" aria-hidden="true">
         <PanelIcon name="github"/><span className="twgit-connection-badge" data-git-connection-state={status}/>
     </span>;
+}
+
+/** The words of a button that signs in and then carries on with what the person was doing. */
+export const signInLabel = (locale: string) => (locale.startsWith('ja') ? ja : en).signInButton;
+
+/** Whether the panel can ask for a sign-in: the host offers a connection and none is in use. */
+export function canSignIn(settings?: GitConnectionSettings) {
+    return !!settings?.getSession && settings.modes.length > 0 && settings.getView().state.status !== 'connected';
 }
 
 // The host opts into the public relay at build time. Never derive it from repository content.
@@ -132,10 +144,12 @@ export function GitConnectionPreferences({view, modes, locale, onClose}: {
     </PlusDialogFrame>;
 }
 
-export function ConnectionSettings({view, settings, locale, readOrigin, projectName, reviewRequest, busy, setBusy, onChange, onClose}: {
+export function ConnectionSettings({view, settings, locale, readOrigin, projectName, reviewRequest, continuing = false, busy, setBusy, onChange, onClose}: {
     view: Window; settings: GitConnectionSettings; locale: string; readOrigin?: () => Promise<string | undefined>;
     projectName?: string;
     reviewRequest?: {remote: string; write: boolean};
+    /** Opened by an operation that waits for the sign-in. */
+    continuing?: boolean;
     busy: boolean; setBusy(busy: boolean): void; onChange(): void; onClose(): void;
 }) {
     const labels = locale.startsWith('ja') ? ja : en;
@@ -285,6 +299,7 @@ export function ConnectionSettings({view, settings, locale, readOrigin, projectN
         onRequestClose={onClose} actions={actions || undefined}>
         <div className="twgit-panel twgit-panel-embedded twgit-connection-content twgit-connection-visual">
             {review && <p>{consent.needsGrant}</p>}
+            {continuing && <p className="twgit-connection-continue">{labels.signInToContinue}</p>}
             {settings.modes.length > 0 && <p className="twgit-connection-status" data-git-connection-state="" role="status">
                 <span aria-hidden="true">{connectionStatusIcons[state.status]}</span> {labels[state.status]}
             </p>}
