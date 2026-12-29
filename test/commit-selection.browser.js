@@ -1233,3 +1233,26 @@ test('a project that finishes loading while the repository is read does not unbi
     assert.equal(await page.evaluate(() => heldGitBinding), false);
     await expect(unbound).toBeVisible();
 });
+
+test('marks each change as modified, added, untracked or deleted, by letter and color', async t => {
+    const {page, panel} = await open(t, {locale: 'ja', sounds: true});
+    await panel.getByRole('list', {name: 'ローカル Git の表示'}).getByRole('button', {name: 'コミット', exact: true}).click();
+    const mark = row => row.locator('.twgit-change-mark');
+    const sound = name => panel.locator('[data-git-element="sounds"]').filter({hasText: name});
+    const rows = [[panel.locator('[data-git-element="code"]'), 'M', '変更'], [sound('Meow'), 'M', '変更'],
+        [sound('Broken'), 'A', '追加'], [sound('Gone'), 'D', '削除'], [panel.locator('.twgit-file-entry').filter({hasText: 'notes.txt'}).first(), 'M', '変更']];
+    const colors = {};
+    for (const [row, letter, title] of rows) {
+        await expect(mark(row)).toHaveText(letter);
+        await expect(mark(row)).toHaveAttribute('title', title);
+        const color = await mark(row).evaluate(node => getComputedStyle(node).backgroundColor);
+        assert.equal(colors[letter] ??= color, color);
+        assert.deepEqual(await mark(row).evaluate(node => [node.offsetWidth, node.offsetHeight]), [20, 20]);
+    }
+    assert.equal(new Set(Object.values(colors)).size, 3);
+    // The letter is for the eye; the row keeps its name for screen readers.
+    await expect(panel.getByRole('button', {name: /^コード: 1 か所/})).toBeVisible();
+    await panel.getByText('ファイル単位の一覧', {exact: true}).click();
+    await expect(mark(panel.locator('.twgit-file-entry').filter({hasText: 'assets/broken.wav'}))).toHaveText('U');
+    if (process.env.TWGIT_SCREENSHOTS) await page.screenshot({path: process.env.TWGIT_SCREENSHOTS + '/change-marks-ja.png'});
+});

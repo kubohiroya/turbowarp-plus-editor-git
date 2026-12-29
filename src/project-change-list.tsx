@@ -7,7 +7,7 @@ import type {ProjectAssetLoader, ProjectVersion} from './project-assets.js';
 import {SoundComparison, type SoundVersion} from './sound-comparison.js';
 import {assetFileName} from './project-change-model.js';
 import {ProjectSourceComparison} from './project-source-review.js';
-import {FileIdentity, FileKindIcon, GitStatusBadge} from './file-presentation.js';
+import {ChangeKindMark, FileIdentity, FileKindIcon, GitStatusBadge} from './file-presentation.js';
 import {labelsFor} from './messages.js';
 import type {FileChange, Repository, Snapshot} from './repository.js';
 import type {ProjectBlockRenderer} from './scratch-block-diff-renderer.js';
@@ -34,6 +34,7 @@ const ja: typeof en = {
     noImage: '画像なし'
 };
 type Labels = typeof en;
+const elementMarks = {added: 'added', removed: 'deleted', updated: 'modified'} as const;
 export const projectChangeLabels = (locale: string): Labels => locale.startsWith('ja') ? ja : en;
 
 export interface ProjectChanges {
@@ -140,6 +141,7 @@ function ElementRow({element, target, labels, locale, loadAsset, selected, busy,
             disabled={busy || !paths.length} onChange={event => commitSelection.onChange(element.key, event.currentTarget.checked)}/>}
         <button className="twgit-file twgit-element" data-git-element={element.kind} disabled={busy} aria-pressed={selected}
         onClick={onSelect}>
+        <ChangeKindMark change={elementMarks[element.status]} title={labels[element.status]}/>
         {image ? <img src={image} alt=""/> : <FileKindIcon kind={kind[element.kind]}/>}
         <span className="twgit-element-name">{title}</span>
         {element.status !== 'updated' && <small className="twgit-review-status">{labels[element.status]}</small>}

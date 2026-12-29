@@ -1,6 +1,7 @@
 import React from 'react';
 import type {labelsFor} from './messages.js';
 import type {ChangeGroup} from './repository.js';
+import type {ChangeMark} from './change-marks.js';
 
 type Labels = ReturnType<typeof labelsFor>;
 const page = 'M5 2.5h9l5 5v14H5z M14 2.5v5h5';
@@ -45,6 +46,13 @@ export function FileIdentity({path, id}: {path: string; id?: string}) {
         <FileKindIcon kind={fileKind(path)}/>
         <span id={id} className="twgit-file-name" title={path}>{path}</span>
     </span>;
+}
+
+const changeLetters: Record<ChangeMark, string> = {added: 'A', modified: 'M', deleted: 'D', untracked: 'U'};
+
+/** What happened to a file or an element, as the letter and color Git tools use. The words stay next to it or in `title`. */
+export function ChangeKindMark({change, title}: {change: ChangeMark; title: string}) {
+    return <span className="twgit-change-mark" data-git-change={change} title={title} aria-hidden="true">{changeLetters[change]}</span>;
 }
 
 const statusMarks: Record<ChangeGroup, string> = {staged: '✓', unstaged: '○', untracked: '+', commit: '◆'};

@@ -84,6 +84,9 @@ body.twgit-review-window { margin: 0; padding: 16px; color: CanvasText; backgrou
 .twgit-review-script .twgit-block-diff-side + .twgit-block-diff-side { border-inline-start: 0; border-block-start: 1px solid var(--twgit-review-line); }
 .twgit-review-script .twgit-block-diff-sides > div + div { border-inline-start: 1px solid var(--twgit-review-line); }
 .twgit-review-status { font-size: .85em; padding: 2px 5px; border: 1px solid var(--twgit-review-line); border-radius: 4px; }
+.twgit-review-status[data-git-change="added"], .twgit-review-status[data-git-change="removed"], .twgit-review-status[data-git-change="updated"] {
+    border-color: color-mix(in srgb, var(--twgit-change-color) 60%, Canvas); color: var(--twgit-change-text);
+    background: color-mix(in srgb, var(--twgit-change-color) 20%, Canvas); font-weight: 600; }
 .twgit-review-footer { display: flex; justify-content: flex-end; margin-top: 8px; padding: 8px 12px;
     border-top: 1px solid var(--twgit-review-line); }
 .twgit-review-checked { display: inline-flex; align-items: center; gap: 8px; padding: 7px 12px; min-height: 24px;

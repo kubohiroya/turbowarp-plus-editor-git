@@ -30,7 +30,7 @@ Unconfirmed conflicts, active sharing and an ongoing correction are shown unfold
 
 ## Select changes for a commit
 
-In **Commit**, use the checkbox at the left of each changed item. Selected items show **Include in commit** and update the selected file count. Enter a message and press **Run commit** to record only the selected files.
+In **Commit**, use the checkbox at the left of each changed item. The mark before each item tells the kind of change: `M` (yellow) changed, `A` (green) added, `U` (green) a new file Git does not track yet, `D` (red) deleted. The script comparison uses the same colors for **Changed**, **Added** and **Removed**. Selected items show **Include in commit** and update the selected file count. Enter a message and press **Run commit** to record only the selected files.
 
 Each changed item of the project is selected on its own, although the code, costumes, sounds and variables of every sprite are stored in one `project.source.json`. As with `git add -p`, the commit then records a project file built from the last commit and the selected items, together with the assets they use and the matching asset list in `sb3-source.json`. The files in the project folder and the open project are not changed, and the other changes stay uncommitted. Selecting every item, or `project.source.json` in the list by file, records the files as they are. Selecting checkboxes does not itself change the Git index.
 

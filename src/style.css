@@ -169,6 +169,25 @@
 .twgit-file-icon[data-git-file-kind="markdown"] { background: color-mix(in srgb, #6b55c5 17%, Canvas); }
 .twgit-file-icon[data-git-file-kind="image"], .twgit-file-icon[data-git-file-kind="audio"],
 .twgit-file-icon[data-git-file-kind="video"] { background: color-mix(in srgb, #218b88 18%, Canvas); }
+.twgit-change-mark {
+    display: inline-grid;
+    flex: none;
+    place-items: center;
+    width: 20px;
+    height: 20px;
+    border-radius: 4px;
+    font-size: 12px;
+    font-weight: 700;
+    line-height: 1;
+    color: var(--twgit-change-text);
+    background: color-mix(in srgb, var(--twgit-change-color) 24%, Canvas);
+}
+[data-git-change="added"], [data-git-change="untracked"] {
+    --twgit-change-color: #25a56a; --twgit-change-text: light-dark(#14603d, #8fe0b8); }
+[data-git-change="deleted"], [data-git-change="removed"] {
+    --twgit-change-color: #e0525c; --twgit-change-text: light-dark(#94212c, #ffb0b6); }
+[data-git-change="modified"], [data-git-change="updated"] {
+    --twgit-change-color: #e5a50a; --twgit-change-text: light-dark(#704800, #f7d27a); }
 .twgit-status-badge {
     display: inline-flex;
     flex: none;

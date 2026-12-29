@@ -8,7 +8,7 @@ import {PlusDialogFrame} from '@kubohiroya/turbowarp-plus-editor-windows';
 import {confirmGit} from './dialog-words.js';
 import {FileDiffView} from './file-diff-view.js';
 import {SaveFilesView} from './save-files-view.js';
-import {FileIdentity, GitStatusBadge} from './file-presentation.js';
+import {ChangeKindMark, FileIdentity, GitStatusBadge} from './file-presentation.js';
 import {composeSelection, followingFiles, isPartial, omittedStates, toggleElement, type ElementSelectionContext} from './commit-element-selection.js';
 import {CommitFileSections, elementLabel, findElement, ProjectChangeListView, ProjectElementView, projectChangeLabels, useProjectChanges} from './project-change-list.js';
 import {confirmProjectRestore} from './project-restore-dialog.js';
@@ -24,7 +24,7 @@ import {confirmDiscard, confirmDiscardUndo, confirmProjectDiscard, discardReason
 import type {DiscardUndo} from './discard-project.js';
 import {linkedElements} from './partial-project.js';
 import {createIndexedDbSaveCommitJournal, hasUnfinishedCommit} from './task-queue.js';
-import {changeMarks, fileStatuses} from './change-marks.js';
+import {changeMark, changeMarks, fileStatuses} from './change-marks.js';
 import type {ChangeMark, FileStatus, MergedFileVersions} from './change-marks.js';
 import type {BranchButtonState} from './branch-button.js';
 import {CommitTimeline, useTimelineOpen} from './commit-timeline.js';
@@ -1514,6 +1514,7 @@ function GitPanel({vm, document, host: panelHost, controller, views}: {
         }
         openTabs(`${commit?.oid ?? change.group}:${change.path}`, files);
     });
+    const changeWord = (change: FileChange) => !change.after ? labels.deleted : !change.before ? labels.added : labels.modified;
     const savedFileRow = (change: FileChange) => <li key={change.path}>
         {writable && <input type="checkbox" checked={selectedPaths.has(change.path) && !(partial && change.path === projectFile)}
             ref={input => {if (input) input.indeterminate = !!partial && change.path === projectFile;}}
@@ -1524,8 +1525,9 @@ function GitPanel({vm, document, host: panelHost, controller, views}: {
             onChange={event => toggleCommitFile(change.path, event.currentTarget.checked)}/>}
         <button type="button" className="twgit-file twgit-file-entry" data-git-group={change.group} disabled={panelBusy}
             aria-pressed={selected?.path === change.path} onClick={() => openDiff(change)}>
+            <ChangeKindMark change={changeMark(change)} title={changeWord(change)}/>
             <FileIdentity path={change.path}/>
-            <small className="twgit-change-kind">{!change.after ? labels.deleted : !change.before ? labels.added : labels.modified}</small>
+            <small className="twgit-change-kind">{changeWord(change)}</small>
             <GitStatusBadge group={change.group} labels={labels} included={writable && selectedPaths.has(change.path) &&
                 (partial && change.path === projectFile ? 'mixed' : true)}/>
         </button>
@@ -1539,8 +1541,9 @@ function GitPanel({vm, document, host: panelHost, controller, views}: {
         <ul>{changes.map(change => <li key={change.path}>
             <button className="twgit-file twgit-file-entry" data-git-group="commit" disabled={panelBusy}
                 aria-pressed={selected === change} onClick={() => openDiff(change)}>
+                <ChangeKindMark change={changeMark(change)} title={changeWord(change)}/>
                 <FileIdentity path={change.path}/>
-                <small className="twgit-change-kind">{!change.after ? labels.deleted : !change.before ? labels.added : labels.modified}</small>
+                <small className="twgit-change-kind">{changeWord(change)}</small>
                 <GitStatusBadge group="commit" labels={labels}/>
             </button>
         </li>)}</ul>
