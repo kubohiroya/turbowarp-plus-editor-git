@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 import * as git from 'isomorphic-git';
-import {createReadOnlyFs} from './filesystem.js';
+import {createReadOnlyFs, GitPanelError} from './filesystem.js';
 import type {GitAuthor} from './local-operations.js';
 import type {GetRemoteSession} from './remote-operations.js';
 export interface CollaborationRecord {
@@ -18,7 +18,7 @@ export interface GitCollaborationPort {
     runPush<T>(root: FileSystemDirectoryHandle, execute: (getSession: GetRemoteSession) => Promise<T>): Promise<T | undefined>;
     showCommitWork?(oid: string): void;
 }
-export async function inspectPairRepository(root: FileSystemDirectoryHandle) {
+const readPairRepository = async (root: FileSystemDirectoryHandle) => {
     const options = {fs: createReadOnlyFs(root), dir: '/', gitdir: '/.git', cache: {}};
     const branch = await git.currentBranch(options) ?? null;
     const head = await git.resolveRef({...options, ref: 'HEAD'}).catch(error => {
@@ -27,6 +27,20 @@ export async function inspectPairRepository(root: FileSystemDirectoryHandle) {
     });
     const remote = await git.getConfig({...options, path: 'remote.origin.url'}) ?? null;
     return {point: {branch, head}, remote};
+};
+/** The browser rejects with `NotReadableError` when a file is replaced between getting it and reading its bytes. */
+const changedWhileReading = (error: unknown) => error instanceof GitPanelError && error.code === 'changed' ||
+    error instanceof DOMException && error.name === 'NotReadableError';
+/** Reads the branch, HEAD and `origin`, again from the start when a Git command elsewhere changes them meanwhile. */
+export async function inspectPairRepository(root: FileSystemDirectoryHandle) {
+    for (let attempt = 1; ; attempt++) {
+        try {
+            return await readPairRepository(root);
+        } catch (error) {
+            if (!changedWhileReading(error) || attempt >= 5) throw error;
+            await new Promise(resolve => setTimeout(resolve, 200 * attempt));
+        }
+    }
 }
 export async function hasPairCommit(root: FileSystemDirectoryHandle, oid: string) {
     try {await git.readCommit({fs: createReadOnlyFs(root), dir: '/', gitdir: '/.git', oid}); return true;}
