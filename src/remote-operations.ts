@@ -145,7 +145,10 @@ export async function pushWithoutForce(args: Parameters<typeof git.push>[0]) {
         if (error instanceof GitSmartHttpError && error.code === 'PUSH_OUTCOME_UNKNOWN')
             throw new GitPanelError('pushUnknown');
         const code = (error as {code?: string})?.code;
-        if (code === 'FastForwardError') throw new GitPanelError('diverged');
+        // Refused before anything was sent. The branch on GitHub ends at a commit that this one does not lead back to,
+        // or that was never fetched, as in a repository with a history of its own.
+        if (code === 'FastForwardError' || !receivedResponse && code === 'PushRejectedError' &&
+            (error as {data?: {reason?: string}}).data?.reason === 'not-fast-forward') throw new GitPanelError('diverged');
         if (receivedResponse && !(error instanceof GitSmartHttpError) && code !== 'GitPushError')
             throw new GitPanelError('pushUnknown');
         if (error instanceof GitSmartHttpError &&
@@ -204,6 +207,9 @@ export async function runRemoteOperation(root: FileSystemDirectoryHandle, operat
                 if (!missing(error)) throw error;
                 unpublished = true;
                 return git.fetch({...args, remoteRef: 'HEAD', tags: false});
+            }).then(result => {
+                // An empty repository advertises no branch at all.
+                if (!result.fetchHead) unpublished = true;
             });
             else if (operation === 'pull') await git.fastForward(args);
             else await pushWithoutForce({...args, signal});

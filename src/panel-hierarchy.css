@@ -244,3 +244,5 @@ button.twgit-disclosure, :is(.twgit-panel, .twgit-merge-plan-dialog .tw-plus-dia
 .twgit-history-view .twgit-graph-commit { background: transparent; border-radius: 4px; }
 .twgit-history-view .twgit-graph-commit:hover { background: color-mix(in srgb, currentColor 7%, transparent); }
 .twgit-history-view .twgit-graph-commit[aria-pressed="true"] { background: color-mix(in srgb, #5b4bc4 20%, transparent); box-shadow: inset 3px 0 #6f5fd6; font-weight: 600; }
+/* With nothing chosen there is no change to put on the brightest ground: the column is as quiet as those beside it. */
+.twgit-workflow-view :is(.twgit-send-inspection, .twgit-pr-inspection, .twgit-diff):has(.twgit-nothing-chosen) { background: var(--twgit-ground); }

@@ -16,6 +16,7 @@ import type {ChangedFile} from './project-change-model.js';
 import {openRepository, resolveFromRoot} from './repository.js';
 import type {BranchRefs, Repository, Snapshot, FileChange, FileDiff, HistoryCommit, HistoryCursor, HistoryPage} from './repository.js';
 import {branchHistory, commitBranch} from './history-graph.js';
+import {OriginDialog, originName, originWords} from './origin-settings-view.js';
 import {BranchButton, BranchIcon, Snackbar, useBranchSnackbar} from './branch-button.js';
 import type {BranchDeletionResult} from './branch-button.js';
 import type {BranchDeletion} from './branch-deletion.js';
@@ -955,6 +956,24 @@ function GitPanel({vm, document, host: panelHost, controller, views}: {
                     operation === 'pull' && current.current.project !== null ? labels.pulledProject : labels.remoteDone};
         });
     };
+    const [originEdit, setOriginEdit] = useState<{repository: Repository; origin?: string}>();
+    /** The repository is read anew afterwards: everything that was shown about GitHub was about the previous origin. */
+    const changeOrigin = async (from: string | undefined, to: string | null) => {
+        const repository = current.current.repository;
+        if (!repository || !host.localWrite) return;
+        const words = originWords(locale);
+        if (to === null && !await confirmGit(document, locale, {title: words.detachTitle, confirmLabel: words.detachAction, destructive: true,
+            message: words.detachMessage.replace('{name}', () => originName(from ?? '', locale))})) return;
+        await run(async () => {
+            const ticket = epoch.current;
+            const {project, openedVersion} = current.current;
+            await repository.writeOrigin({from, to}, () => {
+                if (epoch.current !== ticket || current.current.repository !== repository) throw new GitPanelError('changed');
+            });
+            return {...await loadRepository(repository.root, project), openedVersion,
+                notice: to === null ? words.detached : words.done.replace('{name}', () => originName(to, locale))};
+        });
+    };
     const readOrigin = useMemo(() => {
         const repository = state.repository;
         if (!repository || panelBusy) return undefined;
@@ -1450,6 +1469,8 @@ function GitPanel({vm, document, host: panelHost, controller, views}: {
     const releaseDialog = release && <ReleaseDialog locale={locale} repository={state.repository}
         github={release.github} connection={host.connectionSettings} exportProject={release.exportProject}
         accountAuthor={() => host.collaboration?.accountAuthor?.()} localAuthor={() => host.localWrite?.author?.()} onClose={() => setRelease(undefined)}/>;
+    const originDialog = originEdit && originEdit.repository === state.repository && <OriginDialog origin={originEdit.origin} locale={locale}
+        onClose={() => setOriginEdit(undefined)} onChange={to => {setOriginEdit(undefined); void changeOrigin(originEdit.origin, to);}}/>;
     const gitHubLinksDialog = gitHubLinksOpen && <GitHubLinksDialog locale={locale} repository={state.repository}
         onClose={() => setGitHubLinksOpen(false)}/>;
     const elementList = typeof worktreeChanges === 'object' ? worktreeChanges : null;
@@ -1460,7 +1481,7 @@ function GitPanel({vm, document, host: panelHost, controller, views}: {
         const context = {list: elementList.list, sources: elementList.sources, folder: '', pending: new Map()};
         try {return composeSelection(context, selectedElements);} catch {return null;}
     }, [elementList?.list, elementList?.sources, selectedElements]);
-    if (!shown) return <>{null}{connectionDialog}{releaseDialog}{gitHubLinksDialog}</>;
+    if (!shown) return <>{null}{connectionDialog}{releaseDialog}{gitHubLinksDialog}{originDialog}</>;
     const snapshot = state.snapshot;
     const mergePlanRefs = refs ?? snapshot;
     const branching = !!host.localWrite && !!snapshot;
@@ -1798,7 +1819,9 @@ function GitPanel({vm, document, host: panelHost, controller, views}: {
                 {section === 'sync' && activeView === section && state.repository && snapshot &&
                     <GitHubSendPanel {...transferControls} repository={state.repository} snapshot={snapshot}
                         selected={sendSelection} onSelect={setSendSelection} onCreatePR={() => {setPrOpened(true);setActiveView('history');}}
-                        renderBlock={host.renderReviewBlock} connectButton={connectionButton}/>}
+                        renderBlock={host.renderReviewBlock} connectButton={connectionButton}
+                        originActions={host.localWrite ? {edit: origin => setOriginEdit({repository: state.repository!, origin}),
+                            detach: origin => void changeOrigin(origin, null)} : undefined}/>}
                 {section === 'history' && (activeView === section || prOpened) && state.repository && snapshot && publication &&
                     <PullRequestCreation repository={state.repository} snapshot={snapshot} branch={snapshot.branch} locale={locale}
                         publication={publication} getSession={host.connectionSettings?.getSession} connected={pullRequestConnection?.connected() === true}
@@ -1898,7 +1921,7 @@ function GitPanel({vm, document, host: panelHost, controller, views}: {
                         selected ? <FileDiffView change={selected} diff={diff ?? null} labels={labels} locale={locale}
                             locateBlock={fileLocator(selected)} onOpenTabs={openFileTabs(selected)}
                             renderBlock={host.renderReviewBlock}/> :
-                            <p>{commitView && !commit ? labels.selectRecord : labels.select}</p>}
+                            <p className="twgit-nothing-chosen">{commitView && !commit ? labels.selectRecord : labels.select}</p>}
                     </div>
                     {writable && selection?.element.files.some(file => pending.has(file.path)) ? <div className="twgit-diff-actions" role="group"
                         aria-label={labels.recordFileActions}><div>
@@ -1994,7 +2017,7 @@ function GitPanel({vm, document, host: panelHost, controller, views}: {
         </PlusDialogFrame>}
         {connectionDialog}
         {releaseDialog}
-        {gitHubLinksDialog}
+        {gitHubLinksDialog}{originDialog}
     </>;
 }
 

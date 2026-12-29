@@ -36,6 +36,18 @@ Unconfirmed conflicts, active sharing and an ongoing correction are shown unfold
 
 With `GitHost.gitSetup`, the panel starts Git for an open project that has none. `target()` says `folder` when its place becomes the repository as it is, or `copy` when a copy has to be saved where Git works and opened instead; `start(locale)` does it on the host's side.
 
+## The GitHub destination
+
+**Send to GitHub** sets the one destination (`origin`), in hosts with `localWrite`.
+
+- **Set Destination…** shows while there is no `origin`. It takes `https://github.com/<user>/<repository>` and links to GitHub's page for creating one. Setting it sends nothing.
+- **Change Destination…** shows the present and the new destination side by side before it changes.
+- **Detach from GitHub…** asks, then removes `origin`. Commits here and the repository on GitHub stay.
+
+As `git remote remove` does, changing and detaching drop the branches fetched from the previous destination (`refs/remotes/origin/*`) and the settings of the local branches that followed it. The kept heads of its pull requests (`refs/pull/origin/*`) and the record of what was sent (`refs/tw-plus/sent/*`) go too, so that the count of unsent commits and whether a commit can be amended never rest on another repository. Remotes added by other tools are named and not changed. Sending to a repository with a different history is refused, never forced.
+
+`Repository.writeOrigin({from, to}, guard)` does the same. `from` is the address that was shown; a different one is refused with `changed`. `to: null` removes it. A failure part way puts back what was written. `originInput(value)` normalizes a pasted address, or returns `null` for one that cannot be used.
+
 ## Select changes for a commit
 
 In **Commit**, use the checkbox at the left of each changed item. The mark before each item tells the kind of change: `M` (yellow) changed, `A` (green) added, `U` (green) a new file Git does not track yet, `D` (red) deleted. The script comparison uses the same colors for **Changed**, **Added** and **Removed**. Selected items show **Include in commit** and update the selected file count. Enter a message and press **Run commit** to record only the selected files.

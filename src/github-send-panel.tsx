@@ -6,6 +6,7 @@ import {FileDiffView} from './file-diff-view.js';
 import {FileIdentity} from './file-presentation.js';
 import {gitHubRepositoryFromOrigin} from './github-pull-requests.js';
 import {labelsFor} from './messages.js';
+import {OriginSettings, originWords} from './origin-settings-view.js';
 import {PanelIcon} from './panel-navigation.js';
 import {upstreamWalkLimit} from './repository.js';
 import type {FileChange, FileDiff, HistoryCommit, Repository, Snapshot} from './repository.js';
@@ -114,7 +115,7 @@ export function CommitInspection({repository, snapshot, oid, locale, busy, rende
         })();
         return () => {ticket.current++;};
     }, [repository, snapshot, oid, busy]);
-    if (!oid) return <p>{labels.choose}</p>;
+    if (!oid) return <p className="twgit-nothing-chosen">{labels.choose}</p>;
     if (failed) return <p role="alert">{labels.failed}</p>;
     if (!record || record.oid !== oid || record.snapshot !== snapshot || busy) return <p role="status">{labels.loading}</p>;
     return <>
@@ -132,9 +133,11 @@ export function CommitInspection({repository, snapshot, oid, locale, busy, rende
     </>;
 }
 
-export function GitHubSendPanel({repository, snapshot, status, locale, selected, onSelect, onCreatePR, renderBlock, connectButton, ...controls}: {
+export function GitHubSendPanel({repository, snapshot, status, locale, selected, onSelect, onCreatePR, renderBlock, connectButton, originActions, ...controls}: {
     repository: Repository; snapshot: Snapshot; selected: string | null; onSelect(oid: string): void; onCreatePR(): void;
     renderBlock?: ProjectBlockRenderer; connectButton?: React.ReactNode;
+    /** Set or change, and remove, the origin that is shown. Without them, the destination is only shown. */
+    originActions?: {edit(origin: string | undefined): void; detach(origin: string): void};
 } & TransferControls) {
     const labels = words(locale), gitLabels = labelsFor(locale);
     const connection = controls.settings?.getView();
@@ -142,11 +145,15 @@ export function GitHubSendPanel({repository, snapshot, status, locale, selected,
     const target = gitHubRepositoryFromOrigin(status?.origin);
     const relation = status?.upstream;
     const same = relation?.state === 'same', incoming = !!relation?.behind;
+    const origin = status && originActions && <OriginSettings origin={status.origin} otherRemotes={status.otherRemotes} locale={locale}
+        busy={controls.busy} onEdit={() => originActions.edit(status.origin)} onDetach={() => {if (status.origin) originActions.detach(status.origin);}}/>;
+    // Without a destination there is nothing to connect to, compare with or send to.
+    const unset = !!origin && !status.origin;
     const count = relation ? `${relation.ahead}${relation.ahead >= upstreamWalkLimit ? '+' : ''}` : '';
     return <div className="twgit-send-layout">
         <aside className="twgit-send-commits" aria-label={labels.outgoing}>
             <h3>{labels.outgoing}</h3>
-            {!status || relation?.state === 'unknown' ? <p>{labels.unknownList}</p> : !status.complete ? <p>{labels.large}</p> :
+            {unset ? <p>{originWords(locale).noneList}</p> : !status || relation?.state === 'unknown' ? <p>{labels.unknownList}</p> : !status.complete ? <p>{labels.large}</p> :
                 !status.commits.length ? <p>{labels.empty}</p> : <ul>{status.commits.map(commit => <li key={commit.oid}>
                     <button type="button" aria-pressed={selected === commit.oid} onClick={() => onSelect(commit.oid)}>
                         <strong>{commit.message}</strong><code>{commit.oid.slice(0, 8)}</code>
@@ -159,8 +166,10 @@ export function GitHubSendPanel({repository, snapshot, status, locale, selected,
         </main>
         <aside className="twgit-send-destination" aria-label={labels.destination}>
             <h3>{labels.destination}</h3>
+            {unset ? origin : <>
             {connectButton}
             {target && <p><PanelIcon name="github"/> <a href={`https://github.com/${target}`} target="_blank" rel="noopener noreferrer">{target}</a></p>}
+            {origin}
             <p>{labels.branch}: <code>{status?.trackingBranch?.replace(/^origin\//, '') ?? snapshot.branch ?? '—'}</code></p>
             <SendCounts status={status} locale={locale}/>
             <p>{controls.needsFetch ? gitLabels.pushUnknown : incoming ? labels.incoming : same ? labels.complete :
@@ -174,6 +183,7 @@ export function GitHubSendPanel({repository, snapshot, status, locale, selected,
             <details className="twgit-send-receive"><summary>{labels.receive}</summary>
                 <ReceiveControls {...controls} status={status} locale={locale}/>
             </details>
+            </>}
         </aside>
     </div>;
 }

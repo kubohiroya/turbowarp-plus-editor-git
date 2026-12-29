@@ -161,7 +161,7 @@ export async function readOriginUrl(root: FileSystemDirectoryHandle): Promise<st
 /**
  * Rewrites `remote.origin.url` of the granted repository from `from` to `to`, and nothing else in `.git/config`.
  * The current value is checked under the Git mutation lock first; a different origin is left alone
- * (`ORIGIN_CHANGED`). This is the only write to `.git/config` that the panel makes.
+ * (`ORIGIN_CHANGED`). Tracking refs and settings stay, since it is the same repository; `writeOrigin` is for another one.
  */
 export function writeOriginUrl(root: FileSystemDirectoryHandle, {from, to}: {from: string; to: string}) {
     let expected: string, next: string;
