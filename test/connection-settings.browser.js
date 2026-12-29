@@ -480,3 +480,28 @@ test('allowing reviews on Desktop names the grant in the method dialog', async t
     await expect(page.getByRole('dialog')).toHaveCount(0);
     assert.deepEqual(await calls(page), [['connect', origin, false, true, {method: 'fine-grained-pat', remember: false}]]);
 });
+
+test('pair work held by another tab is named, and connecting can be tried again', async t => {
+    const page = await (await open(t))();
+    const dialog = await mount(page, {locale: 'ja', modes: ['cloudflare']});
+    await page.evaluate(() => {window.open = () => null; window.connectionFixture.failNext('otherTab');});
+    const connect = dialog.getByRole('button', {name: 'GitHub に接続', exact: true});
+    await connect.click();
+    await expect(dialog.getByRole('alert')).toContainText('ペア作業は、別のタブで続いています');
+    await connect.click();
+    await expect(dialog).toHaveCount(0);
+});
+
+test('a panel that reads the repository meanwhile keeps the method dialog and what was typed', async t => {
+    const page = await (await open(t))();
+    const dialog = await mount(page, {locale: 'en', modes: ['desktop']});
+    await dialog.getByRole('button', {name: 'Authenticate with the credentials saved in Git', exact: true}).click();
+    const method = page.getByRole('dialog', {name: 'Authenticate with the credentials saved in Git', exact: true});
+    await method.getByRole('textbox', {name: 'GitHub account name'}).fill('fixture');
+    const connect = method.getByRole('button', {name: 'Connect', exact: true});
+    await page.evaluate(() => setPanelReading(true));
+    await expect(connect).toBeDisabled();
+    await page.evaluate(() => setPanelReading(false));
+    await expect(connect).toBeEnabled();
+    await expect(method.getByRole('textbox', {name: 'GitHub account name'})).toHaveValue('fixture');
+});

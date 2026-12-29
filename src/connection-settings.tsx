@@ -44,6 +44,7 @@ const en = {
     check: 'Check connection', disconnect: 'Disconnect', noRemote: 'Choose a repository with a GitHub HTTPS origin.',
     unavailable: 'No GitHub connection is configured.',
     error: 'GitHub connection failed. Retry using the selected connection.',
+    otherTab: 'Pair work in this repository goes on in another tab. Work in that tab, or close it and try again.',
     invalid: 'The selected repository needs a GitHub HTTPS origin.',
     authMethods: 'Choose how to authenticate with GitHub',
     noDesktopMethod: 'No Desktop authentication method is available for this repository.',
@@ -62,6 +63,7 @@ const ja: typeof en = {
     check: '接続を確認', disconnect: '切断', noRemote: 'GitHub の HTTPS リモート origin があるリポジトリを選択してください。',
     unavailable: 'GitHub 接続先が設定されていません。',
     error: 'GitHub 接続に失敗しました。選択中の方式で再試行してください。',
+    otherTab: 'このリポジトリのペア作業は、別のタブで続いています。そのタブで操作するか、閉じてからもう一度試してください。',
     invalid: '選択したリポジトリには GitHub の HTTPS リモート origin が必要です。',
     authMethods: 'GitHub の認証方法を選んでください',
     noDesktopMethod: 'このリポジトリで利用できる Desktop の認証方法がありません。',
@@ -153,7 +155,7 @@ export function ConnectionSettings({view, settings, locale, readOrigin, projectN
     busy: boolean; setBusy(busy: boolean): void; onChange(): void; onClose(): void;
 }) {
     const labels = locale.startsWith('ja') ? ja : en;
-    const [error, setError] = useState<'error' | 'invalid' | 'noSaved' | null>(null);
+    const [error, setError] = useState<'error' | 'invalid' | 'noSaved' | 'otherTab' | null>(null);
     const [methods, setMethods] = useState<readonly DesktopAuthMethod[] | null>(null);
     // The method whose dialog is open.
     const [method, setMethod] = useState<DesktopAuthMethod | null>(null);
@@ -174,7 +176,8 @@ export function ConnectionSettings({view, settings, locale, readOrigin, projectN
         setError(null);
         try {await action();} catch (failure) {
             const code = (failure as Error).message;
-            if (active.current) setError(code === 'INVALID_REMOTE' ? 'invalid' : code === 'NO_SAVED_CONNECTION' ? 'noSaved' : 'error');
+            if (active.current) setError(code === 'INVALID_REMOTE' ? 'invalid' : code === 'NO_SAVED_CONNECTION' ? 'noSaved' :
+                code === 'otherTab' ? 'otherTab' : 'error');
         } finally {
             setBusy(false);
             onChange();
@@ -201,9 +204,10 @@ export function ConnectionSettings({view, settings, locale, readOrigin, projectN
     useEffect(() => {if (!authenticating) setMethod(open => open === 'github-app' ? null : open);}, [authenticating]);
     const repository = origin && gitHubRepositoryFromOrigin(origin);
     useEffect(() => {
+        // The panel is reading the repository. What is shown, and typed, stays until it has read the origin again.
+        if (!readOrigin) return;
         let current = true;
-        setOrigin(undefined);
-        void Promise.resolve(readOrigin?.()).then(remote => {
+        void readOrigin().then(remote => {
             if (current) setOrigin(remote?.startsWith('https://github.com/') ? remote : null);
         }, () => {if (current) setOrigin(null);});
         return () => {current = false;};
@@ -230,7 +234,7 @@ export function ConnectionSettings({view, settings, locale, readOrigin, projectN
     const review = !!reviewRequest;
     const write = reviewRequest?.write ?? true;
     const consent = reviewLabelsFor(locale);
-    const locked = busy || state.status === 'connecting' ||
+    const locked = busy || !readOrigin || state.status === 'connecting' ||
         (state.status === 'connected' && (!review || settings.getView().review === true));
     const withRemote = (action: (remote: string) => Promise<void>) => run(async () => {
         const remote = await readOrigin?.();
