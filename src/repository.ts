@@ -2,6 +2,8 @@ import * as git from 'isomorphic-git';
 import {createTwoFilesPatch} from 'diff';
 import {createReadOnlyFs, errorCode, GitPanelError, pathParts, readOptional, sameBytes} from './filesystem.js';
 import {runPullRequestFetch, runRemoteOperation} from './remote-operations.js';
+import {writeOrigin} from './origin-settings.js';
+export {originInput} from './origin-settings.js';
 import {readRemoteCheck} from './remote-check.js';
 import {classifyCommitPublication} from './commit-publication.js';
 import type {CommitPublication} from './commit-publication.js';
@@ -1185,8 +1187,16 @@ export async function openRepository(root: FileSystemDirectoryHandle) {
             const checkedAt = remoteHead ? await readRemoteCheck(fs, origin, ref!, remoteHead) : undefined;
             await fs.checkReads();
             if (!sameMetadata(before, await metadata(true))) throw new GitPanelError('changed');
+            // Another program's remotes are told and never changed.
+            const otherRemotes = (await git.listRemotes(options)).map(({remote}) => remote).filter(name => name !== 'origin');
             return {origin, branch, head, trackingBranch: ref?.replace(/^refs\/remotes\//, ''), upstream, checkedAt,
-                commits: outgoing.commits, complete: outgoing.complete};
+                commits: outgoing.commits, complete: outgoing.complete, otherRemotes};
+        }),
+        /** Sets, changes or removes `origin`; see `writeOrigin`. */
+        writeOrigin: (change: {from: string | undefined; to: string | null}, guard: () => void) => serial(async () => {
+            await writeOrigin(root, change, guard);
+            cache = {};
+            pushNeedsFetch = false;
         }),
         remoteOperation: (operation: RemoteOperation, getSession: GetRemoteSession, guard: () => void, signal?: AbortSignal,
             offerMergePlan = false, publicProxyOrigin?: string) =>

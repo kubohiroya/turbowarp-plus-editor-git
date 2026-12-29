@@ -92,7 +92,7 @@ export function withGitMutationLock<T>(execute: () => Promise<T>) {
  * Stages, unstages or commits in the granted repository. Like pull, Git's writes are collected first and applied
  * after the files they replace are checked again; a failure part way puts back what was applied. Only `.git/index`,
  * objects and the current branch ref are written, and the work tree only by the operations that replace its files.
- * `.git/config` is never written.
+ * `.git/config` is not written; see `writeOrigin` for its one change.
  */
 export async function runLocalOperation(root: FileSystemDirectoryHandle, operation: LocalOperation, guard: () => void) {
     return withGitMutationLock(() => applyLocalOperation(root, operation, guard));

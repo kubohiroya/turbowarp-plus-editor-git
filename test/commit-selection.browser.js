@@ -1362,3 +1362,67 @@ for (const otherCommits of [2, 60]) test(`a commit chosen in the side history or
     await expect(path.locator('[data-scope="branch"]')).toHaveText('main');
     await expect(timeline.locator(`[data-timeline-oid="${shared}"]`)).toHaveAttribute('aria-pressed', 'true');
 });
+
+test('the GitHub destination is set, changed and detached in the send view', async t => {
+    const {page, panel} = await open(t, {locale: 'ja', sync: true});
+    const shot = async name => {
+        if (!process.env.TWGIT_SCREENSHOTS) return;
+        await mkdir(process.env.TWGIT_SCREENSHOTS, {recursive: true});
+        await page.screenshot({path: `${process.env.TWGIT_SCREENSHOTS}/${name}.png`});
+    };
+    await page.evaluate(() => forgetOrigin());
+    const before = await page.evaluate(() => inspectCommitSelection());
+    await panel.getByRole('list', {name: 'ローカル Git の表示'}).getByRole('button', {name: 'GitHubへ送る', exact: true}).click();
+    const destination = panel.getByRole('complementary', {name: '送信先と実行', exact: true});
+    const push = destination.getByRole('button', {name: 'GitHubへ送る（push）', exact: true});
+    await expect(destination).toContainText('まだ GitHub の送信先がありません');
+    await expect(push).toHaveCount(0);
+    await shot('origin-none');
+    await destination.getByRole('button', {name: '送信先を設定…', exact: true}).click();
+    const dialog = page.getByRole('dialog', {name: 'GitHub の送信先を設定', exact: true});
+    const url = dialog.getByLabel('GitHub のリポジトリの URL');
+    await expect(url).toBeFocused();
+    const set = dialog.getByRole('button', {name: '送信先に設定', exact: true});
+    await expect(set).toBeDisabled();
+    await expect(dialog.getByRole('link', {name: 'GitHub で新しいリポジトリを作る'})).toHaveAttribute('href', 'https://github.com/new');
+    await url.fill('git@github.com:example/next.git');
+    await expect(dialog.getByRole('status')).toContainText('https://github.com/');
+    await expect(set).toBeDisabled();
+    await url.fill('https://github.com/example/next');
+    await expect(dialog.getByRole('status')).toBeEmpty();
+    await shot('origin-set');
+    await url.press('Enter');
+    await expect(dialog).toHaveCount(0);
+    await expect(destination.getByRole('link', {name: 'example/next'})).toBeVisible();
+    await expect(panel.locator('[data-git-snackbar]').getByRole('status')).toHaveText('GitHub の送信先を example/next に設定しました。');
+    await expect(push).toBeVisible();
+    await expect(destination.locator('[data-send-count="ahead"] dd').first()).toHaveText('未確認');
+
+    // Changing shows both places, and is refused for the present one.
+    await destination.getByRole('button', {name: '送信先の設定', exact: true}).click();
+    await destination.getByRole('button', {name: '送信先を変更…', exact: true}).click();
+    const change = page.getByRole('dialog', {name: 'GitHub の送信先を変更', exact: true});
+    await change.getByLabel('GitHub のリポジトリの URL').fill('https://github.com/Example/Next.git');
+    await expect(change.getByRole('status')).toHaveText('今の送信先と同じです。');
+    await expect(change.getByRole('button', {name: '変更する', exact: true})).toBeDisabled();
+    await change.getByLabel('GitHub のリポジトリの URL').fill('https://github.com/example/moved');
+    await expect(change.locator('.twgit-origin-change dd')).toHaveText(['example/next', 'example/moved']);
+    await shot('origin-change');
+    await change.getByRole('button', {name: '変更する', exact: true}).click();
+    await expect(destination.getByRole('link', {name: 'example/moved'})).toBeVisible();
+
+    // Detaching asks first, and touches neither the commits nor the changes.
+    await destination.getByRole('button', {name: '送信先の設定', exact: true}).click();
+    const detach = destination.getByRole('button', {name: 'GitHub から切り離す…', exact: true});
+    await detach.click();
+    const ask = page.getByRole('dialog', {name: 'この作品を GitHub から切り離す', exact: true});
+    await expect(ask).toContainText('example/moved');
+    await shot('origin-detach');
+    await ask.getByRole('button', {name: 'キャンセル', exact: true}).click();
+    await expect(destination.getByRole('link', {name: 'example/moved'})).toBeVisible();
+    await detach.click();
+    await ask.getByRole('button', {name: '切り離す', exact: true}).click();
+    await expect(destination).toContainText('まだ GitHub の送信先がありません');
+    const after = await page.evaluate(() => inspectCommitSelection());
+    assert.deepEqual([after.head, after.changes, after.index], [before.head, before.changes, before.index]);
+});

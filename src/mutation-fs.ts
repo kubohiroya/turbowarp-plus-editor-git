@@ -6,8 +6,8 @@ type Entry = {kind: 'directory'} | {kind: 'file'; bytes: Uint8Array<ArrayBuffer>
 type Change = {path: string; before: Entry; after: Entry};
 const missing = (error: unknown) => ['ENOENT', 'ENOTDIR'].includes(errorCode(error) ?? '');
 
-// Stage Git's writes before touching the granted directory. Pack data precedes refs.
-export function createMutationFs(root: FileSystemDirectoryHandle, worktree: boolean) {
+// Stage Git's writes before touching the granted directory. Pack data precedes refs. `.git/config` stays closed but for `config`.
+export function createMutationFs(root: FileSystemDirectoryHandle, worktree: boolean, config = false) {
     const base = createReadOnlyFs(root);
     const changes = new Map<string, Change>();
     const normalize = (path: string) => '/' + pathParts(path).join('/');
@@ -22,8 +22,8 @@ export function createMutationFs(root: FileSystemDirectoryHandle, worktree: bool
         if (first === '.git') {
             const writableFolder = second === 'refs' || second === 'logs' ||
                 (second === 'objects' && rest[0]?.toLowerCase() !== 'info');
-            const writableFile = !directory && !rest.length &&
-                ['HEAD', 'ORIG_HEAD', 'FETCH_HEAD', 'index', 'packed-refs', 'shallow', 'tw-plus-remote-check.json'].includes(second);
+            const writableFile = !directory && !rest.length && (config && second === 'config' ||
+                ['HEAD', 'ORIG_HEAD', 'FETCH_HEAD', 'index', 'packed-refs', 'shallow', 'tw-plus-remote-check.json'].includes(second));
             if (writableFolder || writableFile) return;
         } else if (first.toLowerCase() !== '.git' && worktree) {
             return;
