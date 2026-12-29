@@ -546,9 +546,11 @@ function GitPanel({vm, document, host: panelHost, controller, views}: {
             if ((error as {code?: string})?.code === 'cancelled') {
                 setState(previous => ({...previous, busy: false})); return {done: false};
             }
-            // The collaboration host reports a chosen account that has no confirmed name and email as `identity`.
+            // The collaboration host reports a chosen account that has no confirmed name and email as `identity`, and
+            // pair work that another tab holds as `otherTab`.
+            const hostCode = (error as {code?: string})?.code;
             const code = error instanceof GitPanelError ? error.code :
-                (error as {code?: string})?.code === 'identity' ? 'identity' : 'failed';
+                hostCode === 'identity' || hostCode === 'otherTab' ? hostCode : 'failed';
             // A background read that met another tool still writing tries again on the next check, without an alert.
             if (automatic && code === 'changed') {
                 handled.current = null;

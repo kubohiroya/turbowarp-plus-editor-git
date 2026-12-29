@@ -19,6 +19,7 @@ globalThis.mountConnectionSettings = ({dialog, modes = ['desktop', 'cloudflare']
     status = connected ? 'connected' : 'disconnected', locale = 'en', authorize = false, projectName, reviewRequest, restore = false} = {}) => {
     const calls = [];
     let remainingFailures = 0;
+    let failure = 'FIXTURE_CONNECTION_FAILED';
     let methodList = methods;
     let mode = status === 'disconnected' ? null : modes[0];
     let state = status === 'connected' ? {status, account: {login: 'fixture'}} : {status};
@@ -40,7 +41,7 @@ globalThis.mountConnectionSettings = ({dialog, modes = ['desktop', 'cloudflare']
             calls.push(['connect', ...args]);
             if (remainingFailures) {
                 remainingFailures--;
-                throw new Error('FIXTURE_CONNECTION_FAILED');
+                throw new Error(failure);
             }
             if (authorize) {
                 state = {status: 'connecting'};
@@ -65,7 +66,7 @@ globalThis.mountConnectionSettings = ({dialog, modes = ['desktop', 'cloudflare']
             state = {status: 'connected', account: {login: 'fixture'}};
             authorization = undefined;
         },
-        failNext() {remainingFailures++;},
+        failNext(code = 'FIXTURE_CONNECTION_FAILED') {remainingFailures++; failure = code;},
         replaceMethods(next) {
             methodList = next;
             // The real host supplies a new settings object when switching repositories.
@@ -77,12 +78,14 @@ globalThis.mountConnectionSettings = ({dialog, modes = ['desktop', 'cloudflare']
         const [busy, setBusy] = useState(false);
         const [settings, setSettings] = useState(port);
         const [, redraw] = useReducer(n => n + 1, 0);
+        const [reading, setReading] = useState(false);
+        globalThis.setPanelReading = setReading;
         renderPort = setSettings;
         if (!open) return null;
         const onClose = () => setOpen(false);
         return dialog === 'preferences' ?
             React.createElement(GitConnectionPreferences, {view: window, modes, locale, onClose}) :
-            React.createElement(ConnectionSettings, {view: window, settings, locale, readOrigin, projectName, reviewRequest,
+            React.createElement(ConnectionSettings, {view: window, settings, locale, readOrigin: reading ? undefined : readOrigin, projectName, reviewRequest,
                 busy, setBusy, onChange: redraw, onClose});
     }
     render(React.createElement(Harness), host);
