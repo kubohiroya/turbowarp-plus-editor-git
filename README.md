@@ -34,7 +34,7 @@ Unconfirmed conflicts, active sharing and an ongoing correction are shown unfold
 
 ## Starting Git
 
-With `GitHost.gitSetup`, the panel starts Git for an open project that has none. `target()` says `folder` when its place becomes the repository as it is, or `copy` when a copy has to be saved where Git works and opened instead; `start(locale)` does it on the host's side. Each row and each group of changes also ends with **↶**, which discards them after asking.
+With `GitHost.gitSetup`, the panel starts Git for an open project that has none. `target()` says `folder` when its place becomes the repository as it is, or `copy` when a copy has to be saved where Git works and opened instead; `start(locale)` does it on the host's side.
 
 ## Select changes for a commit
 

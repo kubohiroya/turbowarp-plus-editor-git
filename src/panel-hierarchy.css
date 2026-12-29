@@ -178,13 +178,14 @@ button.twgit-disclosure, :is(.twgit-panel, .twgit-merge-plan-dialog .tw-plus-dia
         margin-inline: 0; width: 100%; border-inline-end-color: var(--twgit-linked-line); border-radius: 6px; }
 }
 
-/* Discarding: one mark at the end of each row, and one for each group. */
-.twgit-panel button.twgit-row-undo { display: inline-grid; place-items: center; flex: none; width: 26px; height: 26px; padding: 0;
-    border-color: transparent; border-radius: 5px; background: transparent; color: var(--twgit-muted); font-size: 16px; line-height: 1; }
-.twgit-panel button.twgit-row-undo:hover:not(:disabled), .twgit-panel button.twgit-row-undo:focus-visible { color: light-dark(#94212c, #ffb0b6); background: color-mix(in srgb, #e0525c 16%, Canvas); }
-.twgit-panel button.twgit-row-undo:disabled { opacity: .35; }
-.twgit-selection-group { position: relative; }
-.twgit-selection-group > .twgit-row-undo { position: absolute; inset-block-start: 0; inset-inline-end: 0; z-index: 1; }
+/*
+ * Discarding is rare and cannot be taken back lightly: it is offered in words below the change it would undo, quiet
+ * and at the other end from the button used all the time, and never in the list, where people click to select.
+ */
+.twgit-diff-actions > div > .twgit-discard { order: -1; margin-inline-end: auto; }
+.twgit-diff-actions > div > .twgit-file-identity { order: -2; }
+.twgit-panel button.twgit-discard { border-color: transparent; background: transparent; color: var(--twgit-muted); font-size: 12px; }
+.twgit-panel button.twgit-discard:is(:hover, :focus-visible):not(:disabled) { color: light-dark(#94212c, #ffb0b6); border-color: currentColor; }
 
 /* The commit button and the menu that changes what it does. */
 .twgit-commit-button { display: flex; position: relative; }

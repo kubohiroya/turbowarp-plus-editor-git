@@ -48,8 +48,6 @@ export interface CommitSelection {
     included(key: string): boolean | 'mixed';
     availablePaths: ReadonlySet<string>;
     onChange(key: string, included: boolean): void;
-    /** What a row offers at its end, such as discarding its change. */
-    action?(item: {element: ProjectElementChange; target: ProjectTargetChanges | null}): React.ReactNode;
 }
 
 /**
@@ -149,36 +147,33 @@ function ElementRow({element, target, labels, locale, loadAsset, selected, busy,
         {element.status !== 'updated' && <small className="twgit-review-status">{labels[element.status]}</small>}
         {included || mixed ? <GitStatusBadge group={groups[0]} labels={gitLabels} included={mixed ? 'mixed' : true}/> :
             groups.map(group => <GitStatusBadge key={group} group={group} labels={gitLabels}/>)}
-    </button>{commitSelection?.action?.({element, target})}</li>;
+    </button></li>;
 }
 
-/** What the heading of each group offers for the whole group. */
-export interface SectionActions {project?: React.ReactNode; other?: React.ReactNode}
-
 /** Keeps commit selection groups keyboard accessible without changing history comparisons. */
-export function CommitFileSections({locale, project, other, actions}: {
-    locale: string; project: React.ReactNode; other: React.ReactNode; actions?: SectionActions;
+export function CommitFileSections({locale, project, other}: {
+    locale: string; project: React.ReactNode; other: React.ReactNode;
 }) {
     const labels = projectChangeLabels(locale);
     return <>
-        <div className="twgit-selection-group">{actions?.project}<details className="twgit-selection-section" open>
+        <details className="twgit-selection-section" open>
             <summary>{labels.stageSprites}</summary>{project || <p>{labels.noElements}</p>}
-        </details></div>
-        <div className="twgit-selection-group">{actions?.other}<details className="twgit-selection-section" open>
+        </details>
+        <details className="twgit-selection-section" open>
             <summary>{labels.other}</summary>{other}
-        </details></div>
+        </details>
     </>;
 }
 
 /** The change list arranged by the project's stage, sprites and elements, followed by the remaining files. */
 export function ProjectChangeListView({changes, selected, selectedFile, locale, busy, onSelect, onSelectFile,
-    renderOtherFile, fileList, fileListOpen, setFileListOpen, commitSelection, accordion = false, filterPaths, filterElement, sectionActions}: {
+    renderOtherFile, fileList, fileListOpen, setFileListOpen, commitSelection, accordion = false, filterPaths, filterElement}: {
     changes: ProjectChanges; selected: string | null; selectedFile?: ChangedFile | null; locale: string; busy: boolean;
     onSelect(key: string): void; onSelectFile(file: ChangedFile): void; fileList: React.ReactNode;
     fileListOpen: boolean; setFileListOpen(open: boolean): void;
     renderOtherFile?(file: ChangedFile): React.ReactNode;
     commitSelection?: CommitSelection; accordion?: boolean;
-    filterPaths?: ReadonlySet<string>; sectionActions?: SectionActions;
+    filterPaths?: ReadonlySet<string>;
     /** Narrows the rows by key instead of by their files. */
     filterElement?(key: string): boolean;
 }) {
@@ -220,7 +215,7 @@ export function ProjectChangeListView({changes, selected, selectedFile, locale, 
             onToggle={event => setFileListOpen((event.currentTarget as HTMLDetailsElement).open)}>
             <summary>{labels.fileList}</summary>{fileList}</details>;
     return <section className="twgit-element-list" aria-label={labels.title}>
-        {accordion ? <CommitFileSections locale={locale} actions={sectionActions}
+        {accordion ? <CommitFileSections locale={locale}
             project={targets.length || projectElements.length ? project : null} other={<>{other}{files}</>}/> :
             <>{project}{other}{files}</>}
     </section>;

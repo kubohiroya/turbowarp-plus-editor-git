@@ -158,7 +158,6 @@ for (const locale of ['ja', 'en']) test(`discards one part of the project, then 
     const saved = await read('project.source.json');
     await code.first().click();
     const single = panel.locator('.twgit-diff-actions');
-    await single.locator('summary').click();
     const one = single.getByRole('button', {name: ja ? '変更を破棄…' : 'Discard Changes…'});
     await shoot('discard-element-panel');
     await one.click();
@@ -1299,21 +1298,21 @@ test('the branch, the chosen point, its list and the chosen row read as parts of
     await expect(path.nth(1)).toHaveText('未コミットの変更（3件）');
 });
 
-test('discards from the row and from the heading of a group', async t => {
+test('discarding is offered beside the change, away from the list and from the button used all the time', async t => {
     const {page, panel} = await open(t, {locale: 'ja', timeline: false});
     await panel.getByRole('list', {name: 'ローカル Git の表示'}).getByRole('button', {name: 'コミット', exact: true}).click();
+    const list = panel.locator('.twgit-commit-changes'), actions = panel.locator('.twgit-diff-actions');
+    // Nothing in the list discards; the ways for several changes stay folded below it.
+    await expect(list.getByRole('button', {name: /破棄/u})).toHaveCount(0);
+    await list.locator('.twgit-file-entry').filter({hasText: 'notes.txt'}).first().click();
+    const discard = actions.getByRole('button', {name: '変更を破棄…'}), include = actions.getByRole('button', {name: 'コミットに含める'});
+    await expect(discard).toBeEnabled();
+    const [away, near] = [await discard.boundingBox(), await include.boundingBox()];
+    assert.ok(near.x - away.x - away.width > 60, `${JSON.stringify(away)} ${JSON.stringify(near)}`);
+    if (process.env.TWGIT_SCREENSHOTS) await page.screenshot({path: process.env.TWGIT_SCREENSHOTS + '/discard-place-ja.png'});
+    await discard.click();
     const dialog = page.getByRole('dialog', {name: '変更を破棄', exact: true});
-    await panel.getByRole('button', {name: '変更を破棄: Cat: コード: 1 か所…', exact: true}).click();
-    await expect(dialog).toContainText('Cat: コード');
-    await dialog.getByRole('button', {name: 'キャンセル', exact: true}).click();
-    await panel.getByRole('button', {name: '変更を破棄: notes.txt…', exact: true}).click();
     await expect(dialog).toContainText('notes.txt');
     await dialog.getByRole('button', {name: 'キャンセル', exact: true}).click();
-    await panel.getByRole('button', {name: 'その他のファイルの変更をすべて破棄…', exact: true}).click();
-    await dialog.getByRole('button', {name: '破棄する', exact: true}).click();
-    await expect(panel.getByRole('button', {name: '変更を破棄: notes.txt…', exact: true})).toHaveCount(0);
-    await expect(panel.locator('[data-git-element="code"]')).toBeVisible();
-    await panel.getByRole('button', {name: '作品の変更をすべて破棄…', exact: true}).click();
-    await page.getByRole('dialog', {name: '作品を直前のコミットに戻す', exact: true}).getByRole('button', {name: '戻す', exact: true}).click();
-    await expect(panel.locator('[data-git-element]')).toHaveCount(0);
+    await expect(list.getByText('notes.txt')).toHaveCount(1);
 });

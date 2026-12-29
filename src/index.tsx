@@ -1532,14 +1532,6 @@ function GitPanel({vm, document, host: panelHost, controller, views}: {
         openTabs(`${commit?.oid ?? change.group}:${change.path}`, files);
     });
     const changeWord = (change: FileChange) => !change.after ? labels.deleted : !change.before ? labels.added : labels.modified;
-    const rowUndo = (name: string, refusal: DiscardRefusal | undefined, blocked: boolean, run: () => void) =>
-        <button type="button" className="twgit-row-undo" disabled={panelBusy || blocked || !!refusal}
-            aria-label={labels.discardRow.replace('{name}', () => name)}
-            title={refusal ? discardReason(labels, refusal) : labels.discardRow.replace('{name}', () => name)} onClick={run}><span aria-hidden="true">↶</span></button>;
-    const sectionUndo = (name: string, run: () => void) => <button type="button" className="twgit-row-undo" disabled={panelBusy}
-        aria-label={name} title={name} onClick={run}><span aria-hidden="true">↶</span></button>;
-    const othersToDiscard = refusals ? (projectList?.list.other.map(file => file.path) ?? savedFiles.map(file => file.path))
-        .filter(path => pending.has(path) && !unsaved.has(path) && !refusals.has(path)) : [];
     const savedFileRow = (change: FileChange) => <li key={change.path}>
         {writable && <input type="checkbox" checked={selectedPaths.has(change.path) && !(partial && change.path === projectFile)}
             ref={input => {if (input) input.indeterminate = !!partial && change.path === projectFile;}}
@@ -1556,9 +1548,6 @@ function GitPanel({vm, document, host: panelHost, controller, views}: {
             <GitStatusBadge group={change.group} labels={labels} included={writable && selectedPaths.has(change.path) &&
                 (partial && change.path === projectFile ? 'mixed' : true)}/>
         </button>
-        {/* A file of the project goes back with its element, in the list of the stage and sprites. */}
-        {writable && !['data', 'asset', 'extension', 'state'].includes(refusals?.get(change.path) ?? '') &&
-            rowUndo(change.path, refusals?.get(change.path), !refusals, () => void discardChanges([change.path]))}
     </li>;
     const savedFileList = (files: readonly FileChange[]) =>
         <ul className="twgit-file-state-list">{files.map(savedFileRow)}</ul>;
@@ -1590,15 +1579,7 @@ function GitPanel({vm, document, host: panelHost, controller, views}: {
         fileList={commitView ? fileDetails : projectFiles.length > 0 && savedFileList(projectFiles)}
         filterElement={filteredPaths ? key => elementIncluded(key) !== false : undefined}
         commitSelection={writable ? {included: elementIncluded, availablePaths: new Set(savedFiles.map(file => file.path)),
-            onChange: toggleCommitElement, action(item) {
-                const {key, files} = item.element, paths = files.map(file => file.path).filter(path => pending.has(path));
-                const name = elementLabel(item, locale), blocked = paths.some(path => unsaved.has(path));
-                return !paths.length ? null : projectBase ? rowUndo(name, undefined, blocked, () => void discardProject(key)) :
-                    rowUndo(name, paths.map(path => refusals?.get(path)).find(reason => reason), blocked || !refusals, () => void discardChanges(paths));
-            }} : undefined}
-        sectionActions={commitView || !writable ? undefined : {
-            project: projectChanged && sectionUndo(labels.discardAllProject, () => void discardProject()),
-            other: othersToDiscard.length > 0 && sectionUndo(labels.discardOthers, () => void discardChanges(othersToDiscard))}}
+            onChange: toggleCommitElement} : undefined}
         renderOtherFile={commitView ? file => {
             const change = changes.find(entry => entry.path === file.path);
             return change ? commitFileRow(change) : null;
@@ -1891,14 +1872,11 @@ function GitPanel({vm, document, host: panelHost, controller, views}: {
                                 onClick={() => toggleCommitElement(selection.element.key, elementIncluded(selection.element.key) !== true)}>
                                 <span aria-hidden="true">{elementIncluded(selection.element.key) === true ? '■' : '☑️'}</span>
                                 {labels[elementIncluded(selection.element.key) === true ? 'unstage' : 'stage']}</button>
-                            <details className="twgit-more"><summary>{labels.undoChanges}</summary>
-                                {projectBase ? <button type="button" disabled={panelBusy || elementFiles.some(path => unsaved.has(path))}
-                                    onClick={() => void discardProject(selection.element.key)}>{labels.discard}</button> : <>
-                                <button type="button" disabled={panelBusy || !refusals || !!elementRefusal || elementFiles.some(path => unsaved.has(path))}
-                                    aria-describedby={elementRefusal && `${panelId}-element-discard`}
-                                    onClick={() => void discardChanges(elementFiles)}>{labels.discard}</button>
-                                {elementRefusal && <small id={`${panelId}-element-discard`}>{discardReason(labels, elementRefusal)}</small>}</>}
-                            </details>
+                            {!projectBase && elementRefusal ? <details className="twgit-more"><summary>{labels.undoChanges}</summary>
+                                <button type="button" disabled aria-describedby={`${panelId}-element-discard`}>{labels.discard}</button>
+                                <small id={`${panelId}-element-discard`}>{discardReason(labels, elementRefusal)}</small>
+                            </details> : <button type="button" className="twgit-discard" disabled={panelBusy || !projectBase && !refusals || elementFiles.some(path => unsaved.has(path))}
+                                onClick={() => void (projectBase ? discardProject(selection.element.key) : discardChanges(elementFiles))}>{labels.discard}</button>}
                         </div></div> : stageActions.length > 0 && <div className="twgit-diff-actions" role="group" aria-label={labels.recordFileActions}>
                         {stageActions.map(file => {
                             const kind = selectedPaths.has(file.path) ? 'unstage' : 'stage';
@@ -1910,12 +1888,12 @@ function GitPanel({vm, document, host: panelHost, controller, views}: {
                                     aria-describedby={descriptionId} disabled={panelBusy || kind === 'stage' && (unsaved.has(file.path) || !pending.has(file.path))}
                                     onClick={() => toggleCommitFile(file.path, kind === 'stage')}>
                                     <span aria-hidden="true">{kind === 'stage' ? '☑️' : '■'}</span>{labels[kind]}</button>
-                                <details className="twgit-more"><summary>{labels.undoChanges}</summary>
-                                    <button type="button" aria-describedby={refusal ? `${descriptionId} ${reasonId}` : descriptionId}
-                                        disabled={panelBusy || !refusals || !!refusal || unsaved.has(file.path)}
-                                        onClick={() => void discardChanges([file.path])}>{labels.discard}</button>
-                                    {refusal && <small id={reasonId}>{discardReason(labels, refusal)}</small>}
-                                </details>
+                                {refusal ? <details className="twgit-more"><summary>{labels.undoChanges}</summary>
+                                    <button type="button" disabled aria-describedby={`${descriptionId} ${reasonId}`}>{labels.discard}</button>
+                                    <small id={reasonId}>{discardReason(labels, refusal)}</small>
+                                </details> : <button type="button" className="twgit-discard" aria-describedby={descriptionId}
+                                    disabled={panelBusy || !refusals || unsaved.has(file.path)}
+                                    onClick={() => void discardChanges([file.path])}>{labels.discard}</button>}
                             </div>;
                         })}
                     </div>}
