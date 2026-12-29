@@ -19,7 +19,9 @@ export function CommitSplitter({value, onChange, locale, controls}: {
         const measure = () => {
             if (!parent.clientHeight) return;
             const minimum = (sibling: Element | null) => sibling ? parseFloat(view.getComputedStyle(sibling).minHeight) || 0 : 0;
-            const top = minimum(handle.previousElementSibling), bottom = minimum(handle.nextElementSibling);
+            const top = minimum(handle.previousElementSibling);
+            let bottom = 0;
+            for (let next = handle.nextElementSibling; next; next = next.nextElementSibling) bottom += minimum(next);
             const height = Math.max(parent.clientHeight - handle.offsetHeight, top + bottom, 1);
             const min = top / height * 100, max = (height - bottom) / height * 100;
             setBounds(previous => previous.min === min && previous.max === max && previous.height === height ?

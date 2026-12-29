@@ -27,7 +27,7 @@ import {createIndexedDbSaveCommitJournal, hasUnfinishedCommit} from './task-queu
 import {changeMark, changeMarks, fileStatuses} from './change-marks.js';
 import type {ChangeMark, FileStatus, MergedFileVersions} from './change-marks.js';
 import type {BranchButtonState} from './branch-button.js';
-import {CommitTimeline, useTimelineOpen} from './commit-timeline.js';
+import {branchColor, CommitTimeline, useTimelineOpen} from './commit-timeline.js';
 import type {CommitPublication} from './commit-publication.js';
 import {CommitSplitter} from './commit-splitter.js';
 import {CommitAccordion} from './commit-log.js';
@@ -72,7 +72,8 @@ import type {MergePlanSharePort} from './merge-plan-sharing.js';
 import type {PlaytestObserver} from './merge-playtest-observation.js';
 import {mergePlanPreviewFiles, type MergePlanCodeEdit} from './merge-plan.js';
 import {canPersistMergePlans, createIndexedDbMergePlanJournal, createMemoryMergePlanJournal} from './merge-plan-journal.js';
-import {More} from './more.js';
+import {CommitButton} from './commit-button.js';
+import {ScopePath} from './scope-path.js';
 
 export {createScratchBlocksDiffRenderer} from './scratch-block-diff-renderer.js';
 export type {ScratchBlockDiffRendererOptions, ScratchBlocksPort} from './scratch-block-diff-renderer.js';
@@ -168,6 +169,20 @@ export interface GitHost {
      * Firefox): Open Folder… is then shown as unavailable, with the reason, beside the browser's folders.
      */
     deviceFolders?: boolean;
+    /** Starts Git for the open project. With it, the panel offers this before opening another folder. */
+    gitSetup?: GitSetup;
+}
+export interface GitSetup {
+    /**
+     * `folder` when the place the open project is saved in can be a Git repository, `copy` when only a copy saved
+     * elsewhere can, and `null` when neither is possible now.
+     */
+    target(): 'folder' | 'copy' | null;
+    /**
+     * Makes the open folder a repository and binds the panel to it, or saves a copy with Git and opens it. Resolves when
+     * it is done or cancelled; rejects with an Error whose message the panel shows.
+     */
+    start(locale: string): Promise<void>;
 }
 export interface GitPanelRequest {
     reference: {providerId: string; documentId: string};
@@ -209,6 +224,7 @@ interface Controller {
     /** The host's folder commands, offered in place of `choose` when the host has them. */
     openFolder?: (locale: string) => void;
     openBrowserFolder?: (locale: string) => void;
+    gitSetup?: GitSetup;
     /** Whether `openFolder` can pick a folder on the device. */
     deviceFolders?: boolean;
     /**
@@ -1238,6 +1254,7 @@ function GitPanel({vm, document, host: panelHost, controller, views}: {
     };
     // The timeline has the current branch only; the history graph shows the others beside it.
     const timeline = useMemo(() => branchHistory(history.commits, state.snapshot?.head ?? null), [history.commits, state.snapshot]);
+    const scopeColor = useMemo(() => branchColor(timeline.commits, state.snapshot?.head ?? null), [timeline, state.snapshot]);
     // Newer commits of other branches can fill the first page.
     const timelineWaits = !timeline.commits.length && !timeline.complete && !!history.cursor && !history.loading;
     useEffect(() => {if (timelineWaits) void showMoreHistory(true);}, [timelineWaits]);
@@ -1515,6 +1532,14 @@ function GitPanel({vm, document, host: panelHost, controller, views}: {
         openTabs(`${commit?.oid ?? change.group}:${change.path}`, files);
     });
     const changeWord = (change: FileChange) => !change.after ? labels.deleted : !change.before ? labels.added : labels.modified;
+    const rowUndo = (name: string, refusal: DiscardRefusal | undefined, blocked: boolean, run: () => void) =>
+        <button type="button" className="twgit-row-undo" disabled={panelBusy || blocked || !!refusal}
+            aria-label={labels.discardRow.replace('{name}', () => name)}
+            title={refusal ? discardReason(labels, refusal) : labels.discardRow.replace('{name}', () => name)} onClick={run}><span aria-hidden="true">↶</span></button>;
+    const sectionUndo = (name: string, run: () => void) => <button type="button" className="twgit-row-undo" disabled={panelBusy}
+        aria-label={name} title={name} onClick={run}><span aria-hidden="true">↶</span></button>;
+    const othersToDiscard = refusals ? (projectList?.list.other.map(file => file.path) ?? savedFiles.map(file => file.path))
+        .filter(path => pending.has(path) && !unsaved.has(path) && !refusals.has(path)) : [];
     const savedFileRow = (change: FileChange) => <li key={change.path}>
         {writable && <input type="checkbox" checked={selectedPaths.has(change.path) && !(partial && change.path === projectFile)}
             ref={input => {if (input) input.indeterminate = !!partial && change.path === projectFile;}}
@@ -1531,22 +1556,26 @@ function GitPanel({vm, document, host: panelHost, controller, views}: {
             <GitStatusBadge group={change.group} labels={labels} included={writable && selectedPaths.has(change.path) &&
                 (partial && change.path === projectFile ? 'mixed' : true)}/>
         </button>
+        {/* A file of the project goes back with its element, in the list of the stage and sprites. */}
+        {writable && !['data', 'asset', 'extension', 'state'].includes(refusals?.get(change.path) ?? '') &&
+            rowUndo(change.path, refusals?.get(change.path), !refusals, () => void discardChanges([change.path]))}
     </li>;
     const savedFileList = (files: readonly FileChange[]) =>
         <ul className="twgit-file-state-list">{files.map(savedFileRow)}</ul>;
     const otherPaths = new Set(projectList?.list.other.map(file => file.path));
     const projectFiles = visibleSavedFiles.filter(change => !otherPaths.has(change.path));
+    const commitFileRow = (change: FileChange) => <li key={change.path}>
+        <button className="twgit-file twgit-file-entry" data-git-group="commit" disabled={panelBusy}
+            aria-pressed={selected === change} onClick={() => openDiff(change)}>
+            <ChangeKindMark change={changeMark(change)} title={changeWord(change)}/>
+            <FileIdentity path={change.path}/>
+            <small className="twgit-change-kind">{changeWord(change)}</small>
+            <GitStatusBadge group="commit" labels={labels}/>
+        </button>
+    </li>;
     const fileDetails = commitView && commit ? <section>
         <h3>{labels.commit}: {changes.length}</h3>
-        <ul>{changes.map(change => <li key={change.path}>
-            <button className="twgit-file twgit-file-entry" data-git-group="commit" disabled={panelBusy}
-                aria-pressed={selected === change} onClick={() => openDiff(change)}>
-                <ChangeKindMark change={changeMark(change)} title={changeWord(change)}/>
-                <FileIdentity path={change.path}/>
-                <small className="twgit-change-kind">{changeWord(change)}</small>
-                <GitStatusBadge group="commit" labels={labels}/>
-            </button>
-        </li>)}</ul>
+        <ul>{changes.map(commitFileRow)}</ul>
     </section> : null;
     const selectedCommitChanges = commitView && commit && <div ref={commitChangeList}>
         {projectChanges === 'loading' && <p role="status">{projectChangeLabels(locale).loading}</p>}
@@ -1561,8 +1590,19 @@ function GitPanel({vm, document, host: panelHost, controller, views}: {
         fileList={commitView ? fileDetails : projectFiles.length > 0 && savedFileList(projectFiles)}
         filterElement={filteredPaths ? key => elementIncluded(key) !== false : undefined}
         commitSelection={writable ? {included: elementIncluded, availablePaths: new Set(savedFiles.map(file => file.path)),
-            onChange: toggleCommitElement} : undefined}
-        renderOtherFile={commitView ? undefined : file => {
+            onChange: toggleCommitElement, action(item) {
+                const {key, files} = item.element, paths = files.map(file => file.path).filter(path => pending.has(path));
+                const name = elementLabel(item, locale), blocked = paths.some(path => unsaved.has(path));
+                return !paths.length ? null : projectBase ? rowUndo(name, undefined, blocked, () => void discardProject(key)) :
+                    rowUndo(name, paths.map(path => refusals?.get(path)).find(reason => reason), blocked || !refusals, () => void discardChanges(paths));
+            }} : undefined}
+        sectionActions={commitView || !writable ? undefined : {
+            project: projectChanged && sectionUndo(labels.discardAllProject, () => void discardProject()),
+            other: othersToDiscard.length > 0 && sectionUndo(labels.discardOthers, () => void discardChanges(othersToDiscard))}}
+        renderOtherFile={commitView ? file => {
+            const change = changes.find(entry => entry.path === file.path);
+            return change ? commitFileRow(change) : null;
+        } : file => {
             const change = pending.get(file.path);
             return change && !unsaved.has(file.path) ? savedFileRow(change) : null;
         }}/>;
@@ -1581,14 +1621,20 @@ function GitPanel({vm, document, host: panelHost, controller, views}: {
             title={connectionStateLabel(locale, host.connectionSettings.getView().state.status)}
             onClick={() => controller.connect(locale)}>
             <GitHubConnectionIcon status={host.connectionSettings.getView().state.status}/>{labels.connectGitHub}</button>;
+    const branchChip = snapshot && <div className="twgit-current-branch" role="group" aria-label={labels.branch}>
+                        <BranchIcon/><span className={snapshot.branch ? 'twgit-visually-hidden' : undefined}>{snapshot.branch ? labels.branch : labels.detached}:</span>
+                        <code title={snapshot.head ?? undefined}>{snapshot.branch ?? snapshot.head?.slice(0, 7) ?? labels.unborn}</code>
+                    </div>;
+    const scopeBranch = snapshot && (snapshot.branch ?? snapshot.head?.slice(0, 7) ?? labels.unborn);
+    const scopeCommit = (oid: string | null) => {
+        const entry = oid === null ? undefined : timeline.commits.find(item => item.oid === oid) ?? (commit?.oid === oid ? commit.info : undefined);
+        return entry && <>{entry.message.split('\n')[0]} <code>{entry.oid.slice(0, 8)}</code></>;
+    };
     const content = <>
             <header>
                 <div className="twgit-repository-heading">
                     <RepositoryIdentity repositoryName={state.repositoryName ?? state.repository?.root.name} labels={labels}/>
-                    {snapshot && <div className="twgit-current-branch" role="group" aria-label={labels.branch}>
-                        <BranchIcon/><span className={snapshot.branch ? 'twgit-visually-hidden' : undefined}>{snapshot.branch ? labels.branch : labels.detached}:</span>
-                        <code title={snapshot.head ?? undefined}>{snapshot.branch ?? snapshot.head?.slice(0, 7) ?? labels.unborn}</code>
-                    </div>}
+                    {(activeView === 'save' || readOnly) && branchChip}
                     <div className="twgit-heading-actions">
                     <button type="button" className="twgit-panel-action"
                         onClick={() => void controller.refresh()} disabled={!state.repository || panelBusy}>
@@ -1680,10 +1726,12 @@ function GitPanel({vm, document, host: panelHost, controller, views}: {
             {panelBusy && <p className="twgit-status" role="status">{labels.loading}</p>}
             {panelViews.map(section => <div key={section} className="twgit-workflow-view" role="region"
                 id={`${panelId}-view-${section}`} {...readOnly ? {'aria-label': labels.history} : {'aria-labelledby': `${panelId}-step-${section}`}}
-                style={section !== 'save' ? {'--twgit-timeline-share': timelineShare / 100} as React.CSSProperties : undefined}
+                data-scope={section === 'save' || readOnly || !snapshot ? undefined : section === 'github' ? 'timeline' : 'all'}
+                style={section !== 'save' ? {'--twgit-timeline-share': timelineShare / 100, '--twgit-branch': scopeColor} as React.CSSProperties : undefined}
                 hidden={activeView !== section}>
                 {activeView === section && !state.repository &&
-                    <p className="twgit-status">{host.openFolder ? labels.setupFolder : labels.empty}</p>}
+                    <div className="twgit-status twgit-start"><GitStart setup={controller.gitSetup} locale={locale}/>
+                        <p>{host.openFolder ? controller.gitSetup?.target() ? labels.setupOtherFolder : labels.setupFolder : labels.empty}</p></div>}
                 {section === 'save' && activeView === section && snapshot && state.repository &&
                     <SaveFilesView repository={state.repository} snapshot={snapshot} project={state.project}
                         unsavedPaths={unsavedPaths} paths={filesToSave} busy={panelBusy} locale={locale} labels={labels}
@@ -1699,6 +1747,7 @@ function GitPanel({vm, document, host: panelHost, controller, views}: {
                     remoteSummary={host.connectionSettings && <SendSummary status={sendStatus} locale={locale}/>}
                     remoteControls={host.connectionSettings && <ReceiveControls {...transferControls}/>}
                     recent={recentCommit?.repository === state.repository ? recentCommit.oid : undefined}
+                    branch={branchChip} working={section === 'changes' ? savedFiles.length : undefined}
                     locale={locale} busy={panelBusy} loading={history.loading || timelineWaits} failed={history.failed} hasMore={!!history.cursor && !timeline.complete}
                     onWorkingChanges={() => setTimelinePreview(false)} onShowMore={() => void showMoreHistory(true)}
                     onSelect={oid => {
@@ -1710,6 +1759,12 @@ function GitPanel({vm, document, host: panelHost, controller, views}: {
                     }}/>}
                 {section !== 'save' && activeView === section && state.repository && !readOnly && timelineOpen &&
                     <CommitSplitter value={timelineShare} onChange={setTimelineShare} locale={locale} controls={`${panelId}-timeline`}/>}
+                {activeView === section && state.repository && !readOnly && scopeBranch && (section === 'changes' ?
+                    <ScopePath label={labels.scopePath} branch={scopeBranch}
+                        commit={timelinePreview ? scopeCommit(commit?.oid ?? null) ?? labels.loading : labels.workingChanges.replace('{count}', String(savedFiles.length))}
+                        item={selection ? elementLabel(selection, locale) : selected?.path}/> :
+                    (section === 'sync' || section === 'history' && !!publication) && scopeCommit(section === 'sync' ? sendSelection : prSelection) &&
+                        <ScopePath label={labels.scopePath} branch={scopeBranch} commit={scopeCommit(section === 'sync' ? sendSelection : prSelection)}/>)}
                 {section === 'github' && activeView === section && state.repository &&
                     <PullRequestReviewPanel repository={state.repository} locale={locale} renderBlock={host.renderReviewBlock} layout="merge"
                         locateFor={reviewLocator} openTabs={openTabs} connection={pullRequestConnection} publication={publication}
@@ -1911,14 +1966,9 @@ function GitPanel({vm, document, host: panelHost, controller, views}: {
                                 aria-invalid={authorDraft.email.trim() !== '' && !isValidAuthor({name: 'x', email: authorDraft.email}) || undefined}
                                 onChange={event => {const email = event.currentTarget.value; setAuthorDraft(author => ({...author, email}));}}/></label>
                         </fieldset>}
-                        <button className="twgit-primary" type="submit"
-                            disabled={!commitReady}>
-                            {amending ? labels.amendButton : labels.commitButton}</button></>}
-                        {snapshot.head && <More label={labels.commitOptions} open={!!amending}>
-                            <label className="twgit-amend"><input type="checkbox" checked={!!amending} disabled={panelBusy}
-                                onChange={event => toggleAmend(event.currentTarget.checked)}/> {labels.amendCommit}</label>
-                            {amending && <p>{labels.amendHelp}</p>}
-                        </More>}
+                        </>}
+                        {amending && <p>{labels.amendHelp}</p>}
+                        <CommitButton amending={!!amending} ready={commitReady} busy={panelBusy} canAmend={!!snapshot.head} labels={labels} onMode={toggleAmend}/>
                     </form>
                 </footer>}
                 </div>}
@@ -1939,6 +1989,34 @@ function GitPanel({vm, document, host: panelHost, controller, views}: {
 const refsOf = ({branch, head, branches, remoteBranches}: Snapshot): BranchRefs => ({branch, head, branches, remoteBranches});
 const announce = () => {for (const listener of [...registrations]) listener();};
 
+/** Starts Git for the project that is open: in place where its folder allows it, otherwise through a copy. */
+function GitStart({setup, locale}: {setup?: GitSetup; locale: string}) {
+    const labels = labelsFor(locale);
+    const [busy, setBusy] = useState(false);
+    const [error, setError] = useState<string>();
+    const live = useRef(true);
+    useEffect(() => {
+        live.current = true;
+        return () => {live.current = false;};
+    }, []);
+    const target = setup?.target();
+    if (!setup || !target) return null;
+    return <div className="twgit-git-start">
+        <p>{target === 'folder' ? labels.startInPlace : labels.startCopy}</p>
+        <button type="button" className="twgit-primary" disabled={busy} onClick={() => {
+            setBusy(true);
+            setError(undefined);
+            void setup.start(locale).catch((reason: unknown) => {
+                if (live.current) {
+                    const text = reason instanceof GitPanelError ? labels[reason.code as keyof typeof labels] : reason instanceof Error ? reason.message : String(reason);
+                    setError(typeof text === 'string' ? text : labels.failed);
+                };
+            }).finally(() => {if (live.current) setBusy(false);});
+        }}>{target === 'folder' ? labels.startInPlaceButton : labels.startCopyButton}</button>
+        {error && <p role="alert">{error}</p>}
+    </div>;
+}
+
 export function mountGitPanel({vm, document, host}: {vm: object; document: Document; host: GitHost}) {
     // A host with its own folder commands binds the repository itself, so it needs neither the folder picker nor chooseRoot.
     if (!(document.defaultView as PickerWindow)?.showDirectoryPicker && !host.chooseRoot && !host.openFolder) return null;
@@ -1950,6 +2028,7 @@ export function mountGitPanel({vm, document, host}: {vm: object; document: Docum
         controller.openFolder = locale => host.openFolder!(locale);
         if (host.openBrowserFolder) controller.openBrowserFolder = locale => host.openBrowserFolder!(locale);
         controller.deviceFolders = host.deviceFolders !== false;
+        controller.gitSetup = host.gitSetup;
     }
     controllers.set(vm, controller);
     let nextView = 0, disposed = false, busyOwner: Controller | undefined;
@@ -2193,13 +2272,14 @@ function HistoryEntry({vm, locale, query}: {vm: object; locale: string; query: s
     if (!repository) return <div className="twgit-history-view twgit-setup" ref={root}>
         <h3>{labels.setupTitle}</h3>
         {openFolder && folder && <p role="status">{labels.setupNotRepository}</p>}
+        <GitStart setup={controller.gitSetup} locale={locale}/>
         <ol>
             {modes.length > 0 && <li>
                 <p>{labels.setupConnection}</p>
                 <button type="button" onClick={() => controller.unifiedAccounts ? controller.connect(locale) : setPreferences(true)}>{labels.connectionMethod}</button>
             </li>}
             {openFolder ? <li>
-                <p>{labels.setupFolder}</p>
+                <p>{controller.gitSetup?.target() ? labels.setupOtherFolder : labels.setupFolder}</p>
                 <div className="twgit-setup-actions">
                     {/* Safari and Firefox cannot pick folders on the device; the browser's folders stay available. */}
                     <button type="button" disabled={deviceFolders === false} onClick={() => openFolder(locale)}>{labels.openFolder}</button>

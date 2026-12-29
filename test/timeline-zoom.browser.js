@@ -23,7 +23,7 @@ test('timeline buttons visibly scale a single commit, its caption and date while
     const {page, timeline, controls} = await open(t);
     const before = await page.evaluate(() => inspectCommitSelection());
     const point = timeline.locator('[data-timeline-oid]');
-    const date = timeline.locator('.twgit-timeline-date');
+    const date = timeline.locator('.twgit-timeline-event:not([data-working-changes]) .twgit-timeline-date');
     const dotWidth = (await point.locator('.twgit-timeline-dot').boundingBox()).width;
     const captionHeight = () => point.locator('.twgit-timeline-subject').evaluate(element => {
         const range = document.createRange();range.selectNodeContents(element);
@@ -100,7 +100,7 @@ for (const kind of ['touch', 'gesture']) test(`${kind} pinch changes the timelin
     await expect(controls.locator('output')).toHaveText('50%');
     await pinch(20);
     await expect(controls.locator('output')).toHaveText('300%');
-    const labelBounds = await timeline.locator('.twgit-timeline-subject').boundingBox();
+    const labelBounds = await timeline.locator('[data-timeline-oid] .twgit-timeline-subject').boundingBox();
     const viewportBounds = await viewport.boundingBox();
     assert.ok(labelBounds.y >= viewportBounds.y - 1, 'the diagonal caption remains inside the chart at maximum zoom');
     if (process.env.TWGIT_SCREENSHOTS) {
@@ -115,7 +115,7 @@ test('the axis ends at the first and last commit, and a break mark shows commits
     const sides = () => breaks.evaluateAll(elements => elements.map(element => element.dataset.side));
     const ends = () => timeline.evaluate(element => {
         const box = selector => [...element.querySelectorAll(selector)].map(item => item.getBoundingClientRect());
-        const dots = box('.twgit-timeline-dot').map(rect => rect.x + rect.width / 2);
+        const dots = box('[data-timeline-oid] .twgit-timeline-dot').map(rect => rect.x + rect.width / 2);
         const axis = box('.twgit-timeline-axis')[0], view = box('.twgit-timeline-viewport')[0];
         return {left: axis.left - Math.min(...dots), right: axis.right - Math.max(...dots), beforeView: axis.left - view.left};
     });

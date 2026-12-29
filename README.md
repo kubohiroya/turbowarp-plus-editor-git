@@ -19,7 +19,7 @@ The panel first shows only what a step needs, with one filled button for its mai
 | Place | Behind ▶ |
 |---|---|
 | **History** | The commit timeline, fetch and pull. Folded, one line shows the latest commit and how many commits are unsent or available to pull. This browser remembers whether it is unfolded |
-| Commit | **Undo changes** (discarding), **More options** (correcting the last commit), **List by file** |
+| Commit | **Undo changes** (discarding), **List by file** |
 | Comparison | **Changed values and view options**, **Colors and totals**, **Files and Git groups** |
 | Commit log | **ID and parents** |
 | Creating and merging a pull request | **About the source branch**, **Branches and commits** |
@@ -27,6 +27,14 @@ The panel first shows only what a step needs, with one filled button for its mai
 | Releases | npm and GitHub Pages |
 
 Unconfirmed conflicts, active sharing and an ongoing correction are shown unfolded. In the list on the left an unstaged change has only the mark “○”; **List by file** and the mark's tooltip have the words.
+
+## Parts of parts
+
+**Commit**, **Send to GitHub** and **Create PR** show a whole and its parts in order: the branch, the commit chosen on its timeline (or the uncommitted changes), and the item chosen in that. The band at the left and the branch name say that everything from the timeline down belongs to the branch. The chosen point opens into the list below, and the chosen row into the details beside it, in the same color. A line such as “main ▸ Uncommitted changes (3) ▸ Cat: Code” names the place and stays when the history is folded. Pull requests in **Merge** belong to the repository, so there the band covers only the timeline.
+
+## Starting Git
+
+With `GitHost.gitSetup`, the panel starts Git for an open project that has none. `target()` says `folder` when its place becomes the repository as it is, or `copy` when a copy has to be saved where Git works and opened instead; `start(locale)` does it on the host's side. Each row and each group of changes also ends with **↶**, which discards them after asking.
 
 ## Select changes for a commit
 
@@ -62,7 +70,7 @@ The history is a graph of the commits reachable from the local branches, `origin
 
 With `localWrite`, **Delete Branch…** in the branch button's menu, **Delete &lt;name&gt;…** in a commit's **⋯** menu and the branch list delete a local branch other than the current one, after asking. The panel first checks whether its commits are on the current branch, `main` or `origin/<name>` (as of the last fetch). The confirmation names the ones that have them and the ones that do not. If none does, it shows how many are missing there and the latest one; a branch merged by squashing also reads this way. The result shows the commit the branch pointed at, with **Undo**, which creates the branch there again. Branches checked out in another worktree, and ones that moved while the confirmation was open, are not deleted. Only the ref (loose and in `packed-refs`) and its reflog are removed: branches on GitHub, `origin/*`, `refs/pull` and the branch's settings in `.git/config` stay. `Repository.branchDeletion(name)` reads the same facts, and `BranchButton` and `HistoryGraph` offer deletion when given `deleteBranch` and `onDeleteBranch`.
 
-With `localWrite`, **Correct the last commit (Amend)** in the commit form replaces the last commit of the current branch instead of adding one: its message, and any files chosen. The parents, the author and the author's time stay, and the person correcting it becomes the committer. Files that are not chosen, and what is staged for them, stay as they are. It is refused for a commit that is on GitHub, or may be (fetch first; without an `origin`, nothing was sent), a merge, a commit with a pair programming record (`Pair-Session:` in its message), and one that an unfinished **Save and Commit…** builds on. A commit sent for a pull request is kept under `refs/tw-plus/sent/` just before sending, since it gets no remote-tracking branch; commits sent by earlier versions are recognized only after a fetch. `Repository.commitAmendment()` reads the commit or rejects with the reason, and the `amendCommit` operation replaces it.
+With `localWrite`, **Run commit (Amend)**, chosen from ▾ beside the commit button, replaces the last commit of the current branch instead of adding one: its message, and any files chosen. The parents, the author and the author's time stay, and the person correcting it becomes the committer. Files that are not chosen, and what is staged for them, stay as they are. It is refused for a commit that is on GitHub, or may be (fetch first; without an `origin`, nothing was sent), a merge, a commit with a pair programming record (`Pair-Session:` in its message), and one that an unfinished **Save and Commit…** builds on. A commit sent for a pull request is kept under `refs/tw-plus/sent/` just before sending, since it gets no remote-tracking branch; commits sent by earlier versions are recognized only after a fetch. `Repository.commitAmendment()` reads the commit or rejects with the reason, and the `amendCommit` operation replaces it.
 
 With `localWrite`, **Discard Changes…** in the commit view puts saved files back as in the last commit, one at a time or all the selected ones, together with what is staged for them. It asks first, and asks again before deleting files that are not in the last commit; discarded changes cannot be brought back. Files that belong to the project keep their changes, with the reason shown: the project data (`project.source.json`, `sb3-source.json`, `embedded-extensions.json`, `block-palette.json`), the assets and extensions that the saved or the committed project uses, and actor state documents that were added or deleted out of step with the project data. While the project data cannot be read, all of `assets/` and `extensions/` is kept. Project files that another tool deleted can be brought back, and the text of an actor state document can go back. It is refused while the project runs or has unsaved edits, for executable files and links, and when a file, the stage or HEAD changed after the question. `Repository.planDiscard(paths)` tells what would happen, and the `discard` operation applies it. The rule itself is `readProjectFiles` in `@kubohiroya/turbowarp-plus-editor-git/project-files`, without dependencies, for other packages that protect the same files.
 

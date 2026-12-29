@@ -126,3 +126,112 @@ button.twgit-disclosure, :is(.twgit-panel, .twgit-merge-plan-dialog .tw-plus-dia
 }
 .twgit-merge-tests :is(h2, h3, h4) { margin: 8px 0 2px; font-size: 13px; }
 .twgit-merge-tests p { margin: 2px 0; }
+
+/*
+ * A list and the details of its selected row are one surface: the row takes the color of the details pane and
+ * reaches its edge, where the line between the two columns opens, as with a tab and its page.
+ */
+.twgit-panel {
+    --twgit-linked: color-mix(in srgb, var(--twgit-accent) 11%, Canvas);
+    --twgit-linked-line: color-mix(in srgb, var(--twgit-accent) 45%, Canvas);
+}
+:is(.twgit-content > aside, .twgit-send-layout > .twgit-send-commits, .twgit-pr-layout > .twgit-pr-commits, .twgit-pr-content > .twgit-pr-picker) {
+    --twgit-column-line: var(--twgit-border);
+    border-inline-end: 0;
+    background: linear-gradient(var(--twgit-column-line), var(--twgit-column-line)) right / 1px 100% no-repeat var(--twgit-ground);
+}
+.twgit-workflow-view > .twgit-content > aside { border-inline-end: 0; background: linear-gradient(var(--twgit-column-line), var(--twgit-column-line)) right / 1px 100% no-repeat var(--twgit-ground); }
+:is(.twgit-content > aside, .twgit-send-commits, .twgit-pr-commits, .twgit-pr-picker):has([aria-pressed="true"]:is(.twgit-file, .twgit-pr-option, .twgit-pr-commit, li > button)) {
+    --twgit-column-line: var(--twgit-linked-line);
+}
+:is(.twgit-content, .twgit-send-layout, .twgit-pr-layout, .twgit-pr-merge-layout):has(> aside:not(.twgit-pr-form, .twgit-pr-merge-actions, .twgit-send-destination) [aria-pressed="true"]:is(.twgit-file, .twgit-pr-option, .twgit-pr-commit, li > button)) > main {
+    background: var(--twgit-linked);
+}
+/* The row itself, or the button alone where the row has nothing else. */
+.twgit-content > aside li:has(> .twgit-file[aria-pressed="true"]),
+.twgit-panel :is(.twgit-send-commits li > button, .twgit-pr-commits .twgit-pr-commit, .twgit-pr-picker .twgit-pr-option)[aria-pressed="true"] {
+    position: relative;
+    margin-inline-end: -14px;
+    width: auto;
+    border: 1px solid var(--twgit-linked-line);
+    border-inline-end-color: transparent;
+    border-start-end-radius: 0;
+    border-end-end-radius: 0;
+    border-start-start-radius: 6px;
+    border-end-start-radius: 6px;
+    color: CanvasText;
+    background: var(--twgit-linked);
+    box-shadow: inset 3px 0 0 var(--twgit-accent);
+}
+.twgit-panel :is(.twgit-send-commits li > button, .twgit-pr-commits .twgit-pr-commit, .twgit-pr-picker .twgit-pr-option)[aria-pressed="true"] { width: calc(100% + 14px); }
+.twgit-content > aside li:has(> .twgit-file[aria-pressed="true"]) { margin-inline-start: -7px; padding-inline: 6px 13px; }
+.twgit-content > aside .twgit-file[aria-pressed="true"] { border-color: transparent; background: transparent; color: CanvasText; }
+/* In a commit's record, the record itself reaches the edge too. */
+.twgit-content > aside .twgit-commit-accordion:has(.twgit-file[aria-pressed="true"]) { margin-inline-end: -14px; border-inline-end: 0; border-start-end-radius: 0; border-end-end-radius: 0; }
+.twgit-content > aside .twgit-commit-accordion .twgit-timeline-preview-changes { padding-inline: 8px 14px; }
+/* What is changed stays on the brightest ground inside the details. */
+.twgit-panel main :is(.twgit-review-script, .twgit-commit-log, .twgit-pr-description, .twgit-element-picture) { background: Canvas; }
+@container (max-width: 450px) {
+    /* The columns are stacked: the details are below, not beside. */
+    .twgit-content > aside li:has(> .twgit-file[aria-pressed="true"]),
+    .twgit-panel :is(.twgit-send-commits li > button, .twgit-pr-commits .twgit-pr-commit, .twgit-pr-picker .twgit-pr-option)[aria-pressed="true"] {
+        margin-inline: 0; width: 100%; border-inline-end-color: var(--twgit-linked-line); border-radius: 6px; }
+}
+
+/* Discarding: one mark at the end of each row, and one for each group. */
+.twgit-panel button.twgit-row-undo { display: inline-grid; place-items: center; flex: none; width: 26px; height: 26px; padding: 0;
+    border-color: transparent; border-radius: 5px; background: transparent; color: var(--twgit-muted); font-size: 16px; line-height: 1; }
+.twgit-panel button.twgit-row-undo:hover:not(:disabled), .twgit-panel button.twgit-row-undo:focus-visible { color: light-dark(#94212c, #ffb0b6); background: color-mix(in srgb, #e0525c 16%, Canvas); }
+.twgit-panel button.twgit-row-undo:disabled { opacity: .35; }
+.twgit-selection-group { position: relative; }
+.twgit-selection-group > .twgit-row-undo { position: absolute; inset-block-start: 0; inset-inline-end: 0; z-index: 1; }
+
+/* The commit button and the menu that changes what it does. */
+.twgit-commit-button { display: flex; position: relative; }
+.twgit-panel .twgit-commit-button > button { min-height: 36px; text-align: center; font-weight: 700; }
+.twgit-panel .twgit-commit-button > button[type="submit"] { flex: 1; min-width: 0; }
+.twgit-panel .twgit-commit-button > button[type="submit"]:not(:only-of-type) { border-start-end-radius: 0; border-end-end-radius: 0; }
+.twgit-panel .twgit-commit-button > button[aria-haspopup] { flex: none; color: white; background: var(--twgit-accent); border-color: var(--twgit-accent); width: 36px; padding: 0; border-inline-start: 1px solid color-mix(in srgb, white 55%, var(--twgit-accent)); border-start-start-radius: 0; border-end-start-radius: 0; }
+.twgit-commit-modes { position: absolute; inset-inline: 0; inset-block-start: calc(100% + 4px); z-index: 5; padding: 4px; border: 1px solid var(--twgit-border); border-radius: 6px;
+    background: Canvas; box-shadow: 0 4px 14px color-mix(in srgb, CanvasText 22%, transparent); }
+.twgit-panel .twgit-commit-modes > button { display: block; width: 100%; padding: 7px 8px 7px 26px; border: 0; background: transparent; color: CanvasText; text-align: start; position: relative; }
+.twgit-panel .twgit-commit-modes > button:is(:hover, :focus-visible) { background: var(--twgit-tint); }
+.twgit-commit-modes > button[aria-checked="true"]::before { content: '✓' / ''; position: absolute; inset-inline-start: 8px; color: var(--twgit-accent-text); }
+.twgit-commit-modes small { display: block; margin-top: 2px; font-weight: 400; color: var(--twgit-muted); }
+
+.twgit-git-start { margin: 0 0 14px; }
+.twgit-git-start > p { margin: 0 0 6px; }
+.twgit-git-start > button.twgit-primary { padding: 6px 12px; border: 1px solid #5746bd; border-radius: 4px; background: #5746bd; color: white; font: inherit; font-weight: 700; cursor: pointer; }
+.twgit-git-start > button.twgit-primary:disabled { opacity: .5; cursor: default; }
+
+/*
+ * A part of a part: the branch holds the timeline, the point chosen on it holds the list below, and the row chosen
+ * there holds the details. Each level is a step deeper in color, and opens into the next through the chosen part.
+ */
+.twgit-workflow-view[data-scope] { --twgit-ground: color-mix(in srgb, var(--twgit-accent) 5%, Canvas); }
+/* Pull requests belong to the repository, so in the merge step only the timeline is the branch's. */
+.twgit-workflow-view[data-scope="all"], .twgit-workflow-view[data-scope="timeline"] > .twgit-timeline { border-inline-start: 5px solid var(--twgit-branch, var(--twgit-accent)); }
+.twgit-panel :is(.twgit-send-destination, .twgit-pr-form, .twgit-pr-merge-actions) { border-right: 0; }
+.twgit-pr-layout > .twgit-pr-form, .twgit-pr-merge-actions { background: var(--twgit-ground); }
+.twgit-workflow-view[data-scope] .twgit-timeline-bar { padding-inline-start: 0; }
+.twgit-timeline-bar > .twgit-current-branch { flex: none; margin-inline-end: 4px; padding: 4px 12px 4px 7px; border-radius: 0 1em 1em 0; color: white; background: var(--twgit-branch, var(--twgit-accent)); font-weight: 600; }
+.twgit-timeline-bar > .twgit-current-branch code { font-size: 12px; overflow-wrap: anywhere; }
+.twgit-workflow-view[data-scope] .twgit-timeline:not([data-folded]) { border-bottom: 0; }
+.twgit-workflow-view[data-scope] .twgit-timeline-body { background: linear-gradient(var(--twgit-linked-line), var(--twgit-linked-line)) bottom / 100% 1px no-repeat; }
+.twgit-timeline-stem { position: absolute; inset-block: 34% 0; width: 44px; margin-inline-start: -22px; pointer-events: none;
+    border: 1px solid var(--twgit-linked-line); border-block-end: 0; border-radius: 22px 22px 0 0; background: var(--twgit-ground); }
+.twgit-timeline-viewport, .twgit-timeline-chart > footer { position: relative; }
+.twgit-workflow-view[data-scope="all"] .twgit-commit-splitter { background: var(--twgit-ground); }
+.twgit-workflow-view[data-scope] .twgit-commit-splitter:is(:hover, :focus-visible) { background: var(--twgit-tint); }
+.twgit-panel [data-working-changes] .twgit-timeline-dot { border: 2px solid var(--twgit-accent); }
+.twgit-timeline-working-axis { position: absolute; height: 0; border-top: 2px dashed var(--twgit-timeline-line, var(--twgit-border)); }
+
+.twgit-scope-path { flex: none; min-height: 28px; padding: 3px 14px 5px; background: var(--twgit-ground); font-size: 12px; }
+.twgit-scope-path ol { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 0; list-style: none; margin: 0; padding: 0; }
+.twgit-scope-path li { display: inline-flex; align-items: center; min-width: 0; overflow-wrap: anywhere; }
+.twgit-scope-path li + li::before { content: '▸' / ''; margin-inline: 7px; color: var(--twgit-muted); }
+.twgit-scope-path li:not([aria-current]) { color: var(--twgit-muted); }
+.twgit-scope-path li[aria-current] { font-weight: 700; }
+.twgit-scope-path li[data-scope="branch"] > span::before { content: ''; display: inline-block; width: 8px; height: 8px; margin-inline-end: 5px; border-radius: 2px; background: var(--twgit-branch, var(--twgit-accent)); }
+.twgit-scope-path code { font-size: 11px; font-weight: 400; }
+.twgit-panel main :is(.twgit-review, .twgit-block-diff, .twgit-review-comparison) { background: transparent; }

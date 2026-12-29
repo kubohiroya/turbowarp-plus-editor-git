@@ -39,33 +39,45 @@ test('the last commit is corrected in place, by its message or with a chosen fil
     const {page, panel} = await open(t, {locale: 'ja'});
     await panel.getByRole('list', {name: 'ローカル Git の表示'}).getByRole('button', {name: 'コミット', exact: true}).click();
     const message = panel.getByLabel('コミットメッセージ');
-    const amend = panel.getByRole('checkbox', {name: '直前のコミットを修正（Amend）'});
-    await expect(amend).toBeHidden();
-    await panel.getByRole('button', {name: 'そのほかの操作', exact: true}).click();
+    const mode = panel.getByRole('button', {name: 'コミットの方法を選ぶ'});
+    const choose = async name => {
+        await mode.click();
+        await panel.getByRole('menuitemradio', {name, exact: true}).click();
+        await expect(panel.getByRole('menu')).toHaveCount(0);
+    };
+    // The menu opens on the way in use and moves with the arrow keys; Escape gives the focus back.
+    await mode.press('ArrowDown');
+    await expect(panel.getByRole('menuitemradio', {name: 'コミットの実行', exact: true})).toBeFocused();
+    await page.keyboard.press('ArrowDown');
+    await expect(panel.getByRole('menuitemradio', {name: 'コミットの実行（Amend）', exact: true})).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(mode).toBeFocused();
+    await expect(panel.getByRole('menu')).toHaveCount(0);
+    const run = panel.getByRole('button', {name: 'コミットの実行（Amend）', exact: true});
+    const plain = panel.getByRole('button', {name: 'コミットの実行', exact: true});
     const status = panel.locator('[data-git-snackbar]').getByRole('status');
     // It is not known whether the commit is on GitHub, so it is not corrected.
     await message.fill('書きかけ');
-    await amend.click();
+    await choose('コミットの実行（Amend）');
     await expect(panel.getByRole('alert')).toContainText('GitHub にあるかを確認できていません');
-    await expect(amend).not.toBeChecked();
+    await expect(plain).toBeVisible();
     await expect(message).toHaveValue('書きかけ');
     await page.evaluate(() => forgetOrigin());
     // Ticking brings the last message; unticking brings back the draft.
     const before = await page.evaluate(() => readLastCommits());
-    await amend.click();
-    await expect(amend).toBeChecked();
+    await choose('コミットの実行（Amend）');
+    await expect(run).toBeVisible();
     await expect(message).toHaveValue(before[0].message.trim());
-    const run = panel.getByRole('button', {name: 'コミットを修正', exact: true});
     await expect(run).toBeDisabled();
-    await amend.click();
+    await choose('コミットの実行');
     await expect(message).toHaveValue('書きかけ');
-    await amend.click();
-    await expect(amend).toBeChecked();
+    await choose('コミットの実行（Amend）');
+    await expect(run).toBeVisible();
     if (process.env.TWGIT_SCREENSHOTS) await page.screenshot({path: process.env.TWGIT_SCREENSHOTS + '/amend-ja.png'});
     await message.fill('直したメッセージ');
     await run.click();
     await expect(status).toHaveText('直前のコミットを「直したメッセージ」に修正しました。');
-    await expect(amend).not.toBeChecked();
+    await expect(plain).toBeVisible();
     await expect(message).toHaveValue('書きかけ');
     const renamed = await page.evaluate(() => readLastCommits());
     assert.equal(renamed.length, before.length);
@@ -73,8 +85,8 @@ test('the last commit is corrected in place, by its message or with a chosen fil
     assert.equal(renamed[0].tree, before[0].tree);
     // A chosen file is added with the message unchanged; the others stay as uncommitted changes.
     await panel.locator('[data-git-element="code"]').locator('..').getByRole('checkbox').check();
-    await amend.click();
-    await expect(amend).toBeChecked();
+    await choose('コミットの実行（Amend）');
+    await expect(run).toBeVisible();
     await run.click();
     await expect(status).toHaveText('直前のコミットを「直したメッセージ」に修正しました。');
     const added = await page.evaluate(() => readLastCommits());
@@ -310,15 +322,15 @@ test('selects project elements from the left, keeps them apart from the project 
     const code = panel.locator('[data-git-element="code"]').locator('..');
     const settings = panel.locator('[data-git-element="state"]').locator('..');
     const costume = panel.locator('[data-git-element="costumes"]').locator('..');
-    await expect(panel.getByRole('heading', {name: 'コミットするファイルの選択', exact: true})).toBeVisible();
+    await expect(panel.getByRole('heading', {name: '変更されているもの', exact: true})).toBeVisible();
     const groups = panel.locator('.twgit-selection-section');
     await expect(groups.locator(':scope > summary')).toHaveText(['ステージとスプライト', 'その他のファイル']);
     await groups.first().locator('summary').focus();
     await page.keyboard.press('Enter');
-    await expect(code.locator('button')).toBeHidden();
+    await expect(code.locator('button.twgit-file')).toBeHidden();
     await page.keyboard.press('Space');
-    await expect(code.locator('button')).toBeVisible();
-    await code.locator('button').click();
+    await expect(code.locator('button.twgit-file')).toBeVisible();
+    await code.locator('button.twgit-file').click();
     const actions = panel.getByRole('group', {name: '次のコミットに入れる変更', exact: true});
     const include = actions.getByRole('button', {name: 'コミットに含める', exact: true});
     // The commit is the only filled button of this step.
@@ -677,7 +689,7 @@ test('the commit editor puts selection, diff and commit form in three columns an
     const {page, panel} = await open(t, {locale: 'ja', displayName: '3カラムの検証作品'});
     await panel.getByRole('list', {name: 'ローカル Git の表示'}).getByRole('button', {name: 'コミット', exact: true}).click();
     const code = panel.locator('[data-git-element="code"]').locator('..');
-    await code.locator('button').click();
+    await code.locator('button.twgit-file').click();
     await code.getByRole('checkbox').check();
     const message = panel.getByLabel('コミットメッセージ');
     await message.fill('右カラムからコミットする');
@@ -721,7 +733,7 @@ test('the selected-files filter toggles without changing selection and commits o
     const filter = left.getByRole('button', {name: '選択したファイルのみを表示', exact: true});
     await expect(filter).toHaveAttribute('aria-pressed', 'false');
     const offIcon = await filter.locator('path').getAttribute('d');
-    const heading = await left.getByRole('heading', {name: 'コミットするファイルの選択', exact: true}).boundingBox();
+    const heading = await left.getByRole('heading', {name: '変更されているもの', exact: true}).boundingBox();
     const icon = await filter.boundingBox();
     assert.ok(icon.x >= heading.x + heading.width && Math.abs(icon.y - heading.y) < 10);
     const before = await page.evaluate(() => inspectCommitSelection());
@@ -1255,4 +1267,53 @@ test('marks each change as modified, added, untracked or deleted, by letter and 
     await panel.getByText('ファイル単位の一覧', {exact: true}).click();
     await expect(mark(panel.locator('.twgit-file-entry').filter({hasText: 'assets/broken.wav'}))).toHaveText('U');
     if (process.env.TWGIT_SCREENSHOTS) await page.screenshot({path: process.env.TWGIT_SCREENSHOTS + '/change-marks-ja.png'});
+});
+
+test('the branch, the chosen point, its list and the chosen row read as parts of one another', async t => {
+    const {page, panel} = await open(t, {locale: 'ja'});
+    await panel.getByRole('list', {name: 'ローカル Git の表示'}).getByRole('button', {name: 'コミット', exact: true}).click();
+    const path = panel.getByRole('navigation', {name: '表示している変更の位置'}).getByRole('listitem');
+    const color = locator => locator.evaluate(node => getComputedStyle(node).backgroundColor);
+    const timeline = panel.locator('.twgit-timeline'), working = timeline.getByRole('button', {name: '未コミットの変更: 3', exact: true});
+    await expect(timeline.getByRole('group', {name: 'ブランチ', exact: true})).toContainText('main');
+    await expect(path).toHaveText(['main', '未コミットの変更（3件）']);
+    await expect(working).toHaveAttribute('aria-pressed', 'true');
+    // The chosen point opens into the list below, and stands over it.
+    const stem = await timeline.locator('.twgit-timeline-stem').boundingBox(), dot = await working.boundingBox();
+    assert.ok(Math.abs(stem.x + stem.width / 2 - dot.x - dot.width / 2) < 2);
+    assert.ok(Math.abs(stem.y + stem.height - (await timeline.boundingBox()).y - (await timeline.boundingBox()).height) < 2);
+    assert.equal(await color(timeline.locator('.twgit-timeline-stem')), await color(panel.locator('.twgit-content > aside')));
+    // The chosen row has the color of its details and reaches them.
+    const row = panel.locator('[data-git-element="code"]').locator('..'), main = panel.locator('.twgit-content > main');
+    await row.locator('.twgit-file').click();
+    await expect(path).toHaveText(['main', '未コミットの変更（3件）', 'Cat: コード: 1 か所']);
+    assert.equal(await color(row), await color(main));
+    assert.notEqual(await color(main), await color(panel.locator('.twgit-content > aside')));
+    const rowBox = await row.boundingBox(), mainBox = await main.boundingBox();
+    assert.ok(Math.abs(rowBox.x + rowBox.width - mainBox.x) < 1.5);
+    await working.press('ArrowLeft');
+    await page.keyboard.press('Enter');
+    await expect(path.nth(1)).toContainText('Import project');
+    await expect(working).toHaveAttribute('aria-pressed', 'false');
+    await working.click();
+    await expect(path.nth(1)).toHaveText('未コミットの変更（3件）');
+});
+
+test('discards from the row and from the heading of a group', async t => {
+    const {page, panel} = await open(t, {locale: 'ja', timeline: false});
+    await panel.getByRole('list', {name: 'ローカル Git の表示'}).getByRole('button', {name: 'コミット', exact: true}).click();
+    const dialog = page.getByRole('dialog', {name: '変更を破棄', exact: true});
+    await panel.getByRole('button', {name: '変更を破棄: Cat: コード: 1 か所…', exact: true}).click();
+    await expect(dialog).toContainText('Cat: コード');
+    await dialog.getByRole('button', {name: 'キャンセル', exact: true}).click();
+    await panel.getByRole('button', {name: '変更を破棄: notes.txt…', exact: true}).click();
+    await expect(dialog).toContainText('notes.txt');
+    await dialog.getByRole('button', {name: 'キャンセル', exact: true}).click();
+    await panel.getByRole('button', {name: 'その他のファイルの変更をすべて破棄…', exact: true}).click();
+    await dialog.getByRole('button', {name: '破棄する', exact: true}).click();
+    await expect(panel.getByRole('button', {name: '変更を破棄: notes.txt…', exact: true})).toHaveCount(0);
+    await expect(panel.locator('[data-git-element="code"]')).toBeVisible();
+    await panel.getByRole('button', {name: '作品の変更をすべて破棄…', exact: true}).click();
+    await page.getByRole('dialog', {name: '作品を直前のコミットに戻す', exact: true}).getByRole('button', {name: '戻す', exact: true}).click();
+    await expect(panel.locator('[data-git-element]')).toHaveCount(0);
 });
