@@ -1921,7 +1921,7 @@ function GitPanel({vm, document, host: panelHost, controller, views}: {
                         selected ? <FileDiffView change={selected} diff={diff ?? null} labels={labels} locale={locale}
                             locateBlock={fileLocator(selected)} onOpenTabs={openFileTabs(selected)}
                             renderBlock={host.renderReviewBlock}/> :
-                            <p>{commitView && !commit ? labels.selectRecord : labels.select}</p>}
+                            <p className="twgit-nothing-chosen">{commitView && !commit ? labels.selectRecord : labels.select}</p>}
                     </div>
                     {writable && selection?.element.files.some(file => pending.has(file.path)) ? <div className="twgit-diff-actions" role="group"
                         aria-label={labels.recordFileActions}><div>

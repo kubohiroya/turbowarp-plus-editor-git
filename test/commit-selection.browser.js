@@ -1378,6 +1378,10 @@ test('the GitHub destination is set, changed and detached in the send view', asy
     await expect(destination).toContainText('まだ GitHub の送信先がありません');
     await expect(push).toHaveCount(0);
     await shot('origin-none');
+    // With no commit chosen, the middle column is on the same ground as those beside it.
+    const grounds = await panel.locator('.twgit-send-layout > *').evaluateAll(columns => columns.map(column => getComputedStyle(column).backgroundColor));
+    assert.equal(grounds.length, 3);
+    assert.equal(new Set(grounds).size, 1, grounds.join());
     await destination.getByRole('button', {name: '送信先を設定…', exact: true}).click();
     const dialog = page.getByRole('dialog', {name: 'GitHub の送信先を設定', exact: true});
     const url = dialog.getByLabel('GitHub のリポジトリの URL');

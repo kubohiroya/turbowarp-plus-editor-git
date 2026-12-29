@@ -115,7 +115,7 @@ export function CommitInspection({repository, snapshot, oid, locale, busy, rende
         })();
         return () => {ticket.current++;};
     }, [repository, snapshot, oid, busy]);
-    if (!oid) return <p>{labels.choose}</p>;
+    if (!oid) return <p className="twgit-nothing-chosen">{labels.choose}</p>;
     if (failed) return <p role="alert">{labels.failed}</p>;
     if (!record || record.oid !== oid || record.snapshot !== snapshot || busy) return <p role="status">{labels.loading}</p>;
     return <>
