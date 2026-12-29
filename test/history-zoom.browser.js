@@ -32,7 +32,7 @@ test('external history zoom scales rows and lanes, keeps the visible commit anch
     const originalRow = await rows.first().boundingBox(), originalLane = await side.locator('.twgit-graph-lanes').first().boundingBox();
     await side.evaluate(element => {element.scrollTop = 500;});
     const anchor = await side.evaluate(element => {
-        const top = element.querySelector('.twgit-history-zoom-toolbar').getBoundingClientRect().bottom;
+        const top = element.getBoundingClientRect().top;
         const bottom = element.getBoundingClientRect().bottom;
         const row = [...element.querySelectorAll('[data-oid]')].find(row => {
             const box = row.getBoundingClientRect();return box.bottom > top && box.top < bottom;
@@ -110,4 +110,65 @@ test('external history zoom preserves expanded logs, selection, search and pagin
     await expect(plus).toBeInViewport();
     await controls.getByRole('button', {name: 'Zoom history out', exact: true}).click();
     await expect(controls.locator('output')).toHaveText('100%');
+});
+
+test('the zoom controls show in the corner only with the pointer or the focus, and Ctrl+wheel zooms', async t => {
+    const {page, side} = await open(t);
+    await page.evaluate(() => populateHistory());
+    await expect(side.locator('.twgit-graph-commit')).toHaveCount(50);
+    const controls = side.getByRole('group', {name: '履歴の拡大率', exact: true});
+    const plus = controls.getByRole('button', {name: '履歴を拡大', exact: true});
+    await page.mouse.move(770, 610);
+    await expect(controls).toHaveCSS('opacity', '0');
+    const box = await side.boundingBox();
+    await page.mouse.move(box.x + 100, box.y + 200);
+    await expect(controls).toHaveCSS('opacity', '1');
+    const corner = await controls.boundingBox();
+    assert.ok(box.x + box.width - corner.x - corner.width < 32 && box.y + box.height - corner.y - corner.height < 24, JSON.stringify({box, corner}));
+    // The row under the pointer stays there. A wheel without Ctrl scrolls.
+    await side.evaluate(element => {element.scrollTop = 500;});
+    const under = () => page.evaluate(([x, y]) => document.elementFromPoint(x, y).closest('.twgit-graph-row').querySelector('[data-oid]').dataset.oid, [box.x + 100, box.y + 200]);
+    const oid = await under();
+    await page.keyboard.down('Control');
+    await page.mouse.wheel(0, -20);
+    await page.keyboard.up('Control');
+    await expect(controls.locator('output')).toHaveText('122%');
+    assert.equal(await under(), oid);
+    await page.mouse.wheel(0, 40);
+    await expect(controls.locator('output')).toHaveText('122%');
+    // Away from the history, only the zoom is told.
+    await page.mouse.move(770, 610);
+    await expect(controls).toHaveCSS('opacity', '0.8');
+    await expect(plus).toHaveCSS('opacity', '0');
+    await plus.focus();
+    await expect(controls).toHaveCSS('opacity', '1');
+    await expect(plus).toHaveCSS('opacity', '1');
+    // At the end, the controls are below the last row and cover nothing.
+    await side.evaluate(element => {element.scrollTop = element.scrollHeight;});
+    const last = await side.locator('.twgit-graph-more').boundingBox();
+    assert.ok(last.y + last.height <= (await controls.boundingBox()).y + 1);
+});
+
+test('many parallel branches scroll sideways and leave the messages readable', async t => {
+    const {page, side} = await open(t);
+    const first = side.locator('.twgit-graph-commit').first();
+    await expect(first).toBeVisible();
+    assert.equal(await side.evaluate(element => element.scrollWidth - element.clientWidth), 0);
+    await page.evaluate(() => populateParallelBranches(16));
+    await expect(side.locator('.twgit-graph-commit')).toHaveCount(17);
+    assert.ok((await first.boundingBox()).width >= 165, String((await first.boundingBox()).width));
+    assert.ok(await side.evaluate(element => element.scrollWidth - element.clientWidth) > 80);
+    const badge = await side.locator('.twgit-graph-ref').first().boundingBox();
+    assert.ok(badge.width < (await first.boundingBox()).width - 30);
+    const box = await side.boundingBox();
+    await page.mouse.move(box.x + 100, box.y + 200);
+    const controls = side.getByRole('group', {name: '履歴の拡大率', exact: true});
+    for (const left of [0, 1000]) {
+        await side.evaluate((element, left) => {element.scrollLeft = left;}, left);
+        await expect(controls).toBeInViewport({ratio: 1});
+        const corner = await controls.boundingBox();
+        assert.ok(box.x + box.width - corner.x - corner.width < 32, JSON.stringify({left, box, corner}));
+    }
+    await side.locator('.twgit-graph-menu-button').first().click();
+    await expect(side.getByRole('menu')).toBeInViewport({ratio: 1});
 });

@@ -4,6 +4,7 @@ import {pushStateLabels} from './commit-publication.js';
 import type {CommitPublication} from './commit-publication.js';
 import {layoutHistory} from './history-graph.js';
 import {laneColors} from './history-graph-view.js';
+import {listenZoomGestures} from './zoom-gestures.js';
 
 const labelsFor = (locale: string) => locale.startsWith('ja') ? {
     timeline: 'コミット履歴のタイムライン', title: '履歴', latest: '最新', current: '現在のコミット',
@@ -157,38 +158,7 @@ export function CommitTimeline({id, commits, head, selected, recent, locale, bus
     zoomHandler.current = changeZoom;
     useLayoutEffect(() => {
         if (!viewport) return;
-        let gesture: {zoom: number; distance?: number} | null = null;
-        const wheel = (event: WheelEvent) => {
-            if (!event.ctrlKey) return;
-            event.preventDefault();
-            if (gesture) return;
-            const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? viewport.clientHeight : 1;
-            zoomHandler.current(zoomRef.current * (Math.exp(-event.deltaY * unit * .01) - 1), event.clientX);
-        };
-        const gestureStart = (event: Event) => {event.preventDefault();gesture = {zoom: zoomRef.current};};
-        const gestureChange = (event: Event) => {
-            event.preventDefault();
-            const pinch = event as Event & {scale: number; clientX?: number};
-            if (gesture && Number.isFinite(pinch.scale)) zoomHandler.current(gesture.zoom * pinch.scale - zoomRef.current, pinch.clientX);
-        };
-        const end = () => {gesture = null;};
-        const distance = (event: TouchEvent) => Math.hypot(event.touches[0].clientX - event.touches[1].clientX,
-            event.touches[0].clientY - event.touches[1].clientY);
-        const touchStart = (event: TouchEvent) => {
-            if (event.touches.length !== 2) return;
-            event.preventDefault();gesture = {zoom: zoomRef.current, distance: distance(event)};
-        };
-        const touchMove = (event: TouchEvent) => {
-            if (event.touches.length !== 2 || !gesture?.distance) return;
-            event.preventDefault();
-            zoomHandler.current(gesture.zoom * distance(event) / gesture.distance - zoomRef.current,
-                (event.touches[0].clientX + event.touches[1].clientX) / 2);
-        };
-        const listeners: [string, EventListener][] = [['wheel', wheel as EventListener], ['gesturestart', gestureStart],
-            ['gesturechange', gestureChange], ['gestureend', end], ['touchstart', touchStart as EventListener],
-            ['touchmove', touchMove as EventListener], ['touchend', end], ['touchcancel', end]];
-        for (const [name, handler] of listeners) viewport.addEventListener(name, handler, {passive: false});
-        return () => {for (const [name, handler] of listeners) viewport.removeEventListener(name, handler);};
+        return listenZoomGestures(viewport, () => zoomRef.current, (amount, point) => zoomHandler.current(amount, point?.clientX));
     }, [viewport]);
     const onKeyDown = (event: React.KeyboardEvent<HTMLButtonElement>, index: number) => {
         const next = {ArrowLeft: index - 1, ArrowRight: index + 1, Home: 0, End: working === undefined ? ordered.length - 1 : ordered.length}[event.key];

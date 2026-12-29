@@ -271,6 +271,19 @@ globalThis.mountCommitSelection = async ({locale = 'ja', writable = true, sync =
         await transaction.commit(() => {});
         await panel.refresh();
     };
+    globalThis.populateParallelBranches = async count => {
+        const transaction = createMutationFs(root, false);
+        const options = {fs: transaction.fs, dir: '/', gitdir: '/.git'};
+        const {commit} = await git.readCommit({...options, oid: initialHead});
+        for (let index = 1; index <= count; index++) {
+            const author = {name: 'Fixture', email: 'fixture@example.invalid', timestamp: 1_800_000_000 + index * 60, timezoneOffset: 0};
+            const oid = await git.writeCommit({...options, commit: {tree: commit.tree, parent: [initialHead], author, committer: author,
+                message: `並列するブランチ ${index}\n`}});
+            await git.writeRef({...options, ref: `refs/heads/b${index}`, value: oid, force: true});
+        }
+        await transaction.commit(() => {});
+        await panel.refresh();
+    };
     if (sideHistory) {
         const side = document.createElement('aside');
         side.id = 'external-history';

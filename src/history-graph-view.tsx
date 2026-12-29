@@ -224,7 +224,7 @@ export function HistoryGraph(props: HistoryGraphProps) {
     };
     rows.current.length = commits.length;
     menuButtons.current.length = commits.length;
-    return <div className="twgit-graph">
+    return <div className="twgit-graph" style={{'--twgit-graph-lanes': `${(layout?.width ?? 0) * column}px`} as React.CSSProperties}>
         <ol className="twgit-graph-list">{commits.map((commit, index) => {
             const refs = commit.refs.map(refName);
             const isExpanded = expanded.has(commit.oid);

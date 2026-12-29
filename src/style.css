@@ -490,13 +490,29 @@
 /* The history in a side panel of the host. */
 .twgit-history-view { box-sizing: border-box; padding: 8px; font: 13px/1.5 system-ui, sans-serif; }
 .twgit-history-view > p { margin: 0 0 8px; }
-.twgit-history-zoom-toolbar { position: sticky; top: 0; z-index: 2; display: flex; align-items: center; justify-content: flex-end;
-    gap: 6px; padding: 4px; background: Canvas; color: CanvasText; border-bottom: 1px solid color-mix(in srgb, CanvasText 20%, Canvas); }
-.twgit-history-zoom-toolbar > button { color: inherit; background: transparent; border: 1px solid currentColor; border-radius: 4px;
-    min-width: 28px; min-height: 28px; padding: 2px 6px; font: inherit; cursor: pointer; }
+/* It fills the side panel, so that the zoom controls stay in its corner under a short history too. */
+.twgit-history-view:not(.twgit-setup) { display: flex; flex-direction: column; min-height: 100%; }
+/* As wide as its lanes need, so that many branches scroll sideways in place of squeezing the messages. */
+.twgit-history-zoom { display: flex; flex-direction: column; flex: 1 0 auto; box-sizing: border-box; width: min-content; min-width: 100%; }
+.twgit-history-zoom-content .twgit-graph { min-width: calc(var(--twgit-graph-lanes, 0px) * var(--twgit-history-geometry-scale, 1) + 208px); }
+/* A long branch name is cut short by itself: as a whole it would leave only “…” of the row. */
+.twgit-history-zoom-content .twgit-graph-ref { box-sizing: border-box; max-width: calc(100% - 40px); overflow: hidden; text-overflow: ellipsis; vertical-align: bottom; }
+/* Over the rows while scrolling, and below the last one at the end. */
+.twgit-history-zoom-toolbar { position: sticky; bottom: 4px; inset-inline-end: 4px; z-index: 2; display: flex; align-items: center; align-self: flex-end;
+    gap: 4px; margin-block-start: auto; padding: 3px; border: 1px solid color-mix(in srgb, CanvasText 20%, Canvas); border-radius: 6px;
+    background: Canvas; color: CanvasText; opacity: 0; transition: opacity .12s; }
+.twgit-history-view:is(:hover, :focus-within) .twgit-history-zoom-toolbar { opacity: 1; }
+/* Away from the history, a zoom other than 100% is still told, faintly. */
+.twgit-history-view:not(:hover, :focus-within) .twgit-history-zoom-toolbar[data-zoomed] { border-color: transparent; background: transparent; opacity: .8; }
+.twgit-history-view:not(:hover, :focus-within) .twgit-history-zoom-toolbar > output { background: Canvas; }
+.twgit-history-view:not(:hover, :focus-within) .twgit-history-zoom-toolbar > button { opacity: 0; }
+@media (prefers-reduced-motion: reduce) { .twgit-history-zoom-toolbar { transition: none; } }
+.twgit-history-zoom-toolbar > button { color: inherit; background: transparent; border: 0; border-radius: 4px;
+    min-width: 24px; min-height: 24px; padding: 0 4px; font: inherit; cursor: pointer; }
+.twgit-history-zoom-toolbar > button:hover:not(:disabled) { background: color-mix(in srgb, currentColor 10%, transparent); }
 .twgit-history-zoom-toolbar > button:disabled { opacity: .5; cursor: default; }
 .twgit-history-zoom-toolbar > button:focus-visible { outline: 2px solid Highlight; outline-offset: 1px; }
-.twgit-history-zoom-toolbar > output { min-width: 3.5em; text-align: center; }
+.twgit-history-zoom-toolbar > output { min-width: 3em; padding: 2px 0; border-radius: 4px; font-size: 12px; text-align: center; }
 .twgit-history-zoom-content .twgit-graph-row { min-height: calc(44px * var(--twgit-history-geometry-scale)); }
 .twgit-history-zoom-content .twgit-graph-lanes { zoom: var(--twgit-history-geometry-scale); }
 .twgit-history-zoom-content .twgit-graph-commit { min-height: calc(40px * var(--twgit-history-geometry-scale)); }
