@@ -30,6 +30,8 @@ export interface HistoryGraphProps {
     publication?: CommitPublication | null;
     /** The commit shown as selected. */
     selected?: string | null;
+    /** Whether the log of a commit unfolds when `selected` changes by itself. A click on a row unfolds it either way. */
+    expandSelected?: boolean;
     /** Search results omit lane connectors because intermediate commits can be missing. */
     flat?: boolean;
     onSelect(oid: string): void;
@@ -85,7 +87,7 @@ type Menu = {oid: string; mode: 'menu' | 'create'};
  * Space selects; the context menu key or Shift+F10 opens the actions.
  */
 export function HistoryGraph(props: HistoryGraphProps) {
-    const {commits, selected = null, onSelect, locale = 'en', busy = false} = props;
+    const {commits, selected = null, onSelect, locale = 'en', busy = false, expandSelected = true} = props;
     const labels = labelsFor(locale);
     const layout = useMemo(() => props.flat ? null : layoutHistory(commits), [commits, props.flat]);
     const rows = useRef<(HTMLButtonElement | null)[]>([]);
@@ -94,7 +96,7 @@ export function HistoryGraph(props: HistoryGraphProps) {
     const [active, setActive] = useState<string | null>(null);
     const [id] = useState(() => `twgit-graph-${++graphSequence}`);
     const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => new Set(selected ? [selected] : []));
-    useEffect(() => {if (selected) setExpanded(previous => new Set([...previous, selected]));}, [selected]);
+    useEffect(() => {if (selected && expandSelected) setExpanded(previous => new Set([...previous, selected]));}, [selected]);
     const [menu, setMenu] = useState<Menu | null>(null);
     const [branchName, setBranchName] = useState('');
     const [checkout, setCheckout] = useState(true);
@@ -222,7 +224,7 @@ export function HistoryGraph(props: HistoryGraphProps) {
     };
     rows.current.length = commits.length;
     menuButtons.current.length = commits.length;
-    return <div className="twgit-graph">
+    return <div className="twgit-graph" style={{'--twgit-graph-lanes': `${(layout?.width ?? 0) * column}px`} as React.CSSProperties}>
         <ol className="twgit-graph-list">{commits.map((commit, index) => {
             const refs = commit.refs.map(refName);
             const isExpanded = expanded.has(commit.oid);
@@ -244,7 +246,8 @@ export function HistoryGraph(props: HistoryGraphProps) {
                         if (busy) return;
                         setExpanded(previous => {
                             const next = new Set(previous);
-                            if (next.has(commit.oid)) next.delete(commit.oid); else next.add(commit.oid);
+                            // The first click on an unfolded commit selects it; only the next one folds it.
+                            if (next.has(commit.oid) && (expandSelected || selected === commit.oid)) next.delete(commit.oid); else next.add(commit.oid);
                             return next;
                         });
                         onSelect(commit.oid);

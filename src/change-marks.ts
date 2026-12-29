@@ -11,6 +11,11 @@ export type FileStatus = {
 
 export type MergedFileVersions = ReadonlyMap<string, readonly FileVersion[]>;
 
+/** What one listed change did to its file. */
+export function changeMark({group, before, after}: Pick<FileChange, 'group' | 'before' | 'after'>): ChangeMark {
+    return group === 'untracked' ? 'untracked' : !after ? 'deleted' : !before ? 'added' : 'modified';
+}
+
 /**
  * The marks of the working tree's changes under `folder` (a path inside the repository, '' for its root), by path
  * relative to `folder`. A file with both staged and unstaged changes is marked as its working tree stands.
@@ -23,7 +28,7 @@ export function changeMarks(changes: readonly FileChange[], folder: string): Map
             if (change.group !== group) continue;
             if (prefix && !change.path.startsWith(prefix + '/')) continue;
             const path = prefix ? change.path.slice(prefix.length + 1) : change.path;
-            marks.set(path, group === 'untracked' ? 'untracked' : !change.after ? 'deleted' : !change.before ? 'added' : 'modified');
+            marks.set(path, changeMark(change));
         }
     }
     return marks;

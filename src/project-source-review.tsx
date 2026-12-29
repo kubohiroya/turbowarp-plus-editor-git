@@ -162,7 +162,7 @@ function ScriptComparison({script, labels, reviewed = false, setReviewed, render
     return <details className="twgit-review-script" open={open}
         onToggle={event => setOpen((event.currentTarget as HTMLDetailsElement).open)}>
         <summary>
-            <span className="twgit-review-status">{labels[status]}</span>
+            <span className="twgit-review-status" data-git-change={status}>{labels[status]}</span>
             <strong>{title}</strong>
             {status === 'reorganized' && <small>{script.before.length} → {script.after.length}</small>}
             {summary && <small className="twgit-review-summary">{summary}</small>}

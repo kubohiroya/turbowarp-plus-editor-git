@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {branchHistory, layoutHistory} from '../dist/index.js';
+import {branchHistory, commitBranch, layoutHistory} from '../dist/index.js';
 
 // `graph('c:b a', 'b:a', 'a:')` lists commits newest first as `oid:parents`.
 const graph = (...lines) => lines.map(line => {
@@ -127,4 +127,19 @@ test('one branch out of the graph has the commits its head leads back to, merged
     // Commits not loaded yet: an earlier one, and the head itself behind newer commits of other branches.
     assert.equal(branchHistory(commits.slice(0, 4), 'c').complete, false);
     assert.deepEqual(branchHistory(commits.slice(0, 1), 'c'), {commits: [], complete: false});
+});
+
+test('a commit is shown on the current branch when that has it, else on the closest branch, local before remote', () => {
+    const refs = {o: [['branch', 'other']], p: [['remote', 'origin/other']], n: [['branch', 'next']], c: [['branch', 'main']]};
+    const commits = graph('n:o', 'o:p', 'p:b', 'c:b', 'b:a', 'a:')
+        .map(commit => ({...commit, refs: (refs[commit.oid] ?? []).map(([kind, name]) => ({kind, name}))}));
+    assert.equal(commitBranch(commits, 'c', 'b'), 'current');
+    assert.deepEqual(commitBranch(commits, 'c', 'o'), {name: 'other', tip: 'o'});
+    assert.deepEqual(commitBranch(commits, 'c', 'p'), {name: 'other', tip: 'o'});
+    assert.deepEqual(commitBranch(commits.slice(2), 'c', 'p'), {name: 'origin/other', tip: 'p'});
+    // The branch already shown stays for a commit that the current branch has too, but not for one it lacks.
+    assert.deepEqual(commitBranch(commits, 'c', 'b', 'other'), {name: 'other', tip: 'o'});
+    assert.equal(commitBranch(commits, 'c', 'c', 'other'), 'current');
+    assert.equal(commitBranch(commits, 'c', 'b', 'main'), 'current');
+    assert.equal(commitBranch(commits.slice(0, 2), 'c', 'a'), null);
 });

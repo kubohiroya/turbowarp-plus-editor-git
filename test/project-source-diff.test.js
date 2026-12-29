@@ -277,7 +277,7 @@ test('a local comparison groups changed scripts by stage and sprite, as the revi
     assert.match(html, /Code changes<\/dt><dd>1<\/dd>/);
     assert.match(html, /<h5>Cat<small>Code changes: 1<\/small><\/h5>/);
     assert.equal((html.match(/class="twgit-review-script"/g) ?? []).length, 1);
-    assert.match(html, /twgit-review-status">Changed<\/span><strong>When green flag clicked/);
+    assert.match(html, /twgit-review-status" data-git-change="updated">Changed<\/span><strong>When green flag clicked/);
     assert.doesNotMatch(html, /Reviewed/);
     assert.match(comparison(JSON.stringify(base), JSON.stringify(head), {locale: 'ja'}), /影響するステージ・スプライト/);
 });
@@ -292,10 +292,10 @@ test('a comparison offers no "Highlight in Plus Editor" without a locator', () =
 test('a project file added or removed as a whole lists every script on one side', () => {
     const source = JSON.stringify(project);
     const added = comparison(null, source);
-    assert.equal((added.match(/twgit-review-status">Added</g) ?? []).length, 3);
+    assert.equal((added.match(/twgit-review-status" data-git-change="added">Added</g) ?? []).length, 3);
     assert.doesNotMatch(added, /Removed/);
     const removed = comparison(source, null);
-    assert.equal((removed.match(/twgit-review-status">Removed</g) ?? []).length, 3);
+    assert.equal((removed.match(/twgit-review-status" data-git-change="removed">Removed</g) ?? []).length, 3);
     assert.match(comparison(null, null), /No changes to the project contents/);
 });
 
