@@ -25,7 +25,8 @@ globalThis.mountGraph = ({commits, locale, localBranches, busy = false}) => {
         },
         onSwitchBranch: name => {calls.push(['switchBranch', name]);},
         onCreateFromRemote: name => {calls.push(['createFromRemote', name]);},
-        onDeleteBranch: name => {calls.push(['deleteBranch', name]);}}), host);
+        onDeleteBranch: name => {calls.push(['deleteBranch', name]);},
+        onRenameBranch: name => {calls.push(['renameBranch', name]);}}), host);
     globalThis.setGraphBusy = value => {busy = value;draw(null);};
     draw(null);
 };

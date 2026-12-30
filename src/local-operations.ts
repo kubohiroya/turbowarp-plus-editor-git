@@ -5,6 +5,7 @@ import {planDiscard, readRecorded, type DiscardPlan} from './discard-changes.js'
 import {keepDiscarded, readDiscardUndo, type ProjectDiscardPlan} from './discard-project.js';
 import {readCommitAmendment} from './commit-amendment.js';
 import {inspectBranchDeletion, stageBranchDeletion} from './branch-deletion.js';
+import {inspectBranchRename, stageBranchRename} from './branch-rename.js';
 import {actorStateDirectory, isActorStatePath} from './version-files.js';
 import {planProjectRestore, projectVersionFile} from './project-version.js';
 import type {ProjectRestorePlan} from './project-version.js';
@@ -49,7 +50,9 @@ export type LocalOperation =
      * Deletes the local branch `name` while it still points at `oid`. Without `unmerged`, it is deleted only while its
      * commits are on the current branch, `main` or `origin/<name>`. `.git/config` keeps the branch's settings, if any.
      */
-    | {kind: 'deleteBranch'; name: string; oid: string; unmerged: boolean};
+    | {kind: 'deleteBranch'; name: string; oid: string; unmerged: boolean}
+    /** Renames the local branch `name` to `to` as `git branch -m` does, while it still points at `oid`. The work tree stays. */
+    | {kind: 'renameBranch'; name: string; to: string; oid: string};
 
 /**
  * The local branch a pull request is opened on: `pr/<number>`, a name `git check-ref-format --branch` accepts. It is
@@ -92,7 +95,7 @@ export function withGitMutationLock<T>(execute: () => Promise<T>) {
  * Stages, unstages or commits in the granted repository. Like pull, Git's writes are collected first and applied
  * after the files they replace are checked again; a failure part way puts back what was applied. Only `.git/index`,
  * objects and the current branch ref are written, and the work tree only by the operations that replace its files.
- * `.git/config` is not written; see `writeOrigin` for its one change.
+ * `.git/config` is written only by `renameBranch`, for that branch's settings; see also `writeOrigin`.
  */
 export async function runLocalOperation(root: FileSystemDirectoryHandle, operation: LocalOperation, guard: () => void) {
     return withGitMutationLock(() => applyLocalOperation(root, operation, guard));
@@ -113,7 +116,7 @@ async function applyLocalOperation(root: FileSystemDirectoryHandle, operation: L
         const switching = operation.kind === 'switchBranch' || (operation.kind === 'createBranch' && operation.checkout);
         const transaction = createMutationFs(root, switching || operation.kind === 'restoreProject' ||
             operation.kind === 'finalizeMergePlan' || operation.kind === 'discard' ||
-            operation.kind === 'discardProject' || operation.kind === 'undoDiscard');
+            operation.kind === 'discardProject' || operation.kind === 'undoDiscard', operation.kind === 'renameBranch');
         const options = {fs: transaction.fs, dir: '/', gitdir: '/.git', cache: {}};
         const read = createReadOnlyFs(root).promises;
         const exists = async (path: string) => {
@@ -354,6 +357,10 @@ async function applyLocalOperation(root: FileSystemDirectoryHandle, operation: L
             const deletion = await inspectBranchDeletion(options, operation.name);
             if (deletion.oid !== operation.oid || deletion.unmerged && !operation.unmerged) throw new GitPanelError('changed');
             await stageBranchDeletion(options, operation.name);
+        } else if (operation.kind === 'renameBranch') {
+            const rename = await inspectBranchRename(options, operation.name);
+            if (rename.oid !== operation.oid) throw new GitPanelError('changed');
+            await stageBranchRename(options, rename, operation.to);
         } else if (operation.kind === 'discard') {
             const {plan} = operation;
             const fresh = await planDiscard(options, plan.files.map(file => file.path));

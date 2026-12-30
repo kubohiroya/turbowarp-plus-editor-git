@@ -55,6 +55,8 @@ export interface HistoryGraphProps {
     onCreateFromRemote?(name: string): void | Promise<unknown>;
     /** Deletes a local branch other than the current one. The host asks before deleting. */
     onDeleteBranch?(name: string): void | Promise<unknown>;
+    /** Renames a local branch. The host asks for the new name. */
+    onRenameBranch?(name: string): void | Promise<unknown>;
 }
 
 /** Lane colors that read on light and dark backgrounds. */
@@ -152,6 +154,11 @@ export function HistoryGraph(props: HistoryGraphProps) {
             if (ref.kind === 'branch' && !ref.current && props.onSwitchBranch) {
                 const run = props.onSwitchBranch;
                 actions.push({id: 'switch:' + ref.name, label: labels.historySwitch.replace('{name}', ref.name),
+                    run: () => {closeMenu('row'); void run(ref.name);}});
+            }
+            if (ref.kind === 'branch' && props.onRenameBranch) {
+                const run = props.onRenameBranch;
+                actions.push({id: 'rename:' + ref.name, label: labels.renameBranchNamed.replace('{name}', () => ref.name),
                     run: () => {closeMenu('row'); void run(ref.name);}});
             }
             if (ref.kind === 'branch' && !ref.current && props.onDeleteBranch) {

@@ -21,8 +21,8 @@ type ReadFs = Pick<ReturnType<typeof createReadOnlyFs>, 'promises'> | ReturnType
 type GitOptions = {fs: ReadFs; dir: string; gitdir: string; cache: object};
 const missing = (error: unknown) => ['ENOENT', 'ENOTDIR', 'NotFoundError'].includes(errorCode(error) ?? '');
 
-/** Whether a linked worktree has the branch checked out. Git refuses to delete such a branch, and so does the panel. */
-async function usedByWorktree({fs, gitdir}: GitOptions, ref: string) {
+/** Whether a linked worktree has the branch checked out. The panel neither deletes nor renames such a branch. */
+export async function usedByWorktree({fs, gitdir}: GitOptions, ref: string) {
     let names: string[];
     try {names = await fs.promises.readdir(`${gitdir}/worktrees`);}
     catch (error) {if (missing(error)) return false; throw error;}
@@ -92,8 +92,7 @@ export async function inspectBranchDeletion(options: GitOptions, name: string): 
 }
 
 /**
- * Stages the removal of a local branch as `git branch -D` does, except for its section in `.git/config`, which the
- * panel never writes: the ref (loose and packed), its reflog, and the folders left empty by a name with slashes.
+ * Stages the removal of a local branch as `git branch -D` does, except for its section in `.git/config`, which stays: the ref (loose and packed), its reflog, and the folders left empty by a name with slashes.
  */
 export async function stageBranchDeletion(options: GitOptions & {fs: ReturnType<typeof createMutationFs>['fs']}, name: string) {
     await git.deleteRef({...options, ref: `refs/heads/${name}`});

@@ -164,8 +164,10 @@ export function createMutationFs(root: FileSystemDirectoryHandle, worktree: bool
     function order(change: Change) {
         const {path, before, after} = change;
         const depth = pathParts(path).length;
-        // A deleted branch leaves packed-refs first, so stopping in between never brings back an older packed value.
-        if (!after && path.startsWith('/.git/refs/heads/')) return before?.kind === 'directory' ? 6000 - depth : 5000;
+        // A renamed branch is there under its new name, and HEAD on it, before the old one goes. A deleted branch leaves
+        // packed-refs first, so stopping in between never brings back an older packed value.
+        if (!after && path.startsWith('/.git/refs/heads/')) return before?.kind === 'directory' ? 6000 - depth : 5200;
+        if (after && path === '/.git/packed-refs') return 5100;
         if (!after) return before?.kind === 'directory' ? 1000 - depth : 0;
         if (after.kind === 'directory') return 1000 + depth;
         if (path.startsWith('/.git/objects/')) return 2000;
@@ -205,7 +207,7 @@ export function createMutationFs(root: FileSystemDirectoryHandle, worktree: bool
             if (verify) await verify('beforeWrites');
             let publishing = false;
             for (const change of pending) {
-                if (verify && !publishing && order(change) === 5000) {
+                if (verify && !publishing && order(change) >= 5000) {
                     publishing = true;
                     await verify('beforeRefs');
                 }

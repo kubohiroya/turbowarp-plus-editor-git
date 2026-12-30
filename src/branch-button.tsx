@@ -22,6 +22,9 @@ export interface BranchButtonState extends BranchRefs {
 /** How deleting a branch ended. `undo` creates it again at the commit it pointed at. */
 export type BranchDeletionResult = {done: true; name: string; oid: string; undo(): Promise<HistoryActionResult>} |
     {done: false; error?: string};
+/** How renaming a branch ended. `undo` gives it the name it had. */
+export type BranchRenameResult = {done: true; name: string; to: string; undo(): Promise<HistoryActionResult>} |
+    {done: false; error?: string};
 /** What the branch button asks the Git panel to do. Branch operations resolve as the panel's own buttons do. */
 export interface BranchButtonActions {
     open(): void;
@@ -35,6 +38,8 @@ export interface BranchButtonActions {
     createFromRemote(name: string): Promise<HistoryActionResult>;
     /** Asks, then deletes a local branch other than the current one. Without it, the menu offers no deletion. */
     deleteBranch?(name: string): Promise<BranchDeletionResult>;
+    /** Asks for a new name, then renames a local branch. The menu offers it for the current one. */
+    renameBranch?(name: string): Promise<BranchRenameResult>;
 }
 export interface BranchButtonProps extends BranchButtonActions {
     state: BranchButtonState;
@@ -117,12 +122,21 @@ export function useBranchSnackbar(locale: string, project: boolean, actions: Pic
             });
         }});
     };
+    const reportRename = (result: BranchRenameResult) => {
+        if (!result.done) return report(result, false);
+        show(labels.branchRenamed.replace('{name}', () => result.name).replace('{to}', () => result.to), false, {label: labels.undo, run: () => {
+            void result.undo().then(undone => {
+                if (undone.done) show(labels.branchRenameUndone.replace('{name}', () => result.name), false);
+                else report(undone, false);
+            });
+        }});
+    };
     const element = snack && <Snackbar key={snack.id} snack={snack} withinPanel={withinPanel} closeLabel={labels.close} onClose={focus => {
         setSnack(previous => previous?.id === snack.id ? null : previous);
         // Focus inside the snackbar would be lost with it.
         if (focus) restoreFocus?.();
     }}/>;
-    return {report, reportDeletion, element};
+    return {report, reportDeletion, reportRename, element};
 }
 
 /** Git's branch glyph, drawn in the text color. */
@@ -195,7 +209,7 @@ export function BranchButton({state, locale = 'en', ...actions}: BranchButtonPro
         setInitial(from);
         setMode('menu');
     };
-    const {report, reportDeletion, element: snackbar} = useBranchSnackbar(locale, state.project, actions,
+    const {report, reportDeletion, reportRename, element: snackbar} = useBranchSnackbar(locale, state.project, actions,
         () => trigger.current?.focus({preventScroll: true}));
     const change = async (operation: () => Promise<HistoryActionResult>) => report(await operation(), true);
     const items: Item[] = [];
@@ -224,11 +238,17 @@ export function BranchButton({state, locale = 'en', ...actions}: BranchButtonPro
                 setCreateError('');
                 setMode('create');
             }});
+            const {renameBranch} = actions;
+            if (renameBranch && head && branch) items.push({id: 'rename', label: labels.renameBranchItem, disabled: state.busy, run: () => {
+                if (state.busy) return;
+                close();
+                void renameBranch(branch).then(reportRename);
+            }});
             if (actions.deleteBranch && state.branches.some(name => name !== branch)) items.push({id: 'delete', label: labels.deleteBranchItem,
                 disabled: state.busy, separatorBefore: !head, run: () => {if (!state.busy) setMode('delete');}});
         }
     }
-    if (!state.tabbed) items.push({id: 'open', label: labels.openPanel, separatorBefore: items.length > 0 && !['create', 'delete'].includes(items[items.length - 1].id),
+    if (!state.tabbed) items.push({id: 'open', label: labels.openPanel, separatorBefore: items.length > 0 && !['create', 'rename', 'delete'].includes(items[items.length - 1].id),
         run: () => {close(); actions.open();}});
     // A repository with no commit yet, shown in a tab, has nothing to list: say so rather than open an empty menu.
     if (state.repository && !items.length) items.push({id: 'unborn', label: labels.unborn, disabled: true, run: () => {}});

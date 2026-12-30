@@ -16,6 +16,7 @@ import {planDiscard, type DiscardPlan} from './discard-changes.js';
 import {planProjectDiscard, readDiscardUndo, type DiscardUndo, type ProjectDiscardPlan, type ProjectRows} from './discard-project.js';
 import {readCommitAmendment, type CommitAmendment} from './commit-amendment.js';
 import {inspectBranchDeletion} from './branch-deletion.js';
+import {inspectBranchRename} from './branch-rename.js';
 import type {GetRemoteSession, RemoteOperation} from './remote-operations.js';
 import {assetLimit, assetsDirectoryParts, folderSettingsLimit, isAssetName} from './project-asset-paths.js';
 import type {ProjectAssetLoader, ProjectVersion} from './project-assets.js';
@@ -1275,6 +1276,11 @@ export async function openRepository(root: FileSystemDirectoryHandle) {
         branchDeletion: (name: string) => serial(() => {
             fs.clearReads();
             return inspectBranchDeletion({...options, cache: {}}, name);
+        }),
+        /** The branch and its destination on GitHub, for asking for a new name before `localOperation` renames it. */
+        branchRename: (name: string) => serial(() => {
+            fs.clearReads();
+            return inspectBranchRename({...options, cache: {}}, name);
         }),
         /**
          * Whether a local branch, `origin/<name>` with `remote`, or the commit `name` with `remote` set to `'commit'`,

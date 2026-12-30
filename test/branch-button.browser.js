@@ -495,7 +495,58 @@ test('the branch button shares the panel\'s repository, switches as the panel do
             await snackbar.getByRole('status').getByText('Restored the branch.').waitFor();
             assert.equal(git('rev-parse', 'lone'), lone);
             await side.locator(`[data-oid="${lone}"]`).waitFor();
-            git('branch', '-q', '-D', 'score', 'lone', 'from-cli');
+            // Rename the current branch with an unsaved edit in the Editor and a change in the folder; origin/main was fetched.
+            git('update-ref', 'refs/remotes/origin/main', 'HEAD');
+            await page.evaluate(() => {host.dirty = true;});
+            await fs.writeFile(path.join(root, 'notes.txt'), 'being edited\n');
+            await page.getByRole('button', {name: 'Branch: main', exact: true}).click();
+            await menu.getByRole('menuitem', {name: 'Rename Branch…'}).click();
+            const naming = page.getByRole('dialog', {name: 'Rename Branch', exact: true});
+            const field = naming.getByRole('textbox', {name: 'New name for main'});
+            const apply = naming.getByRole('button', {name: 'Rename', exact: true});
+            assert.equal(await field.inputValue(), 'main');
+            assert.equal(await field.evaluate(input => document.activeElement === input && input.selectionEnd - input.selectionStart), 4);
+            assert.equal(await apply.isDisabled(), true);
+            await naming.getByText('main stays on GitHub, and the next push makes a new branch there with the new name.', {exact: false}).waitFor();
+            for (const [name, reason] of [['jump', 'A branch with this name already exists.'], ['Jump', 'only in upper and lower case'],
+                ['jump/two', 'clashes with an existing branch'], ['two words', 'Git cannot use this name']]) {
+                await field.fill(name);
+                await naming.getByRole('status').getByText(reason, {exact: false}).waitFor();
+                assert.equal(await apply.isDisabled(), true);
+                await field.press('Enter');
+                assert.equal(await naming.count(), 1);
+            }
+            if (screenshots) await page.screenshot({path: path.join(screenshots, 'branch-rename-refused.png')});
+            await field.fill('walking-cat');
+            assert.equal(await naming.getByRole('status').textContent(), '');
+            if (screenshots) await page.screenshot({path: path.join(screenshots, 'branch-rename.png')});
+            await field.press('Enter');
+            await snackbar.getByRole('status').getByText('Renamed main to walking-cat.').waitFor();
+            await page.getByRole('button', {name: 'Branch: walking-cat', exact: true}).waitFor();
+            assert.equal(git('branch', '--show-current'), 'walking-cat');
+            assert.equal(git('branch', '--list', 'main'), '');
+            assert.equal(git('status', '--porcelain'), 'M notes.txt');
+            await snackbar.getByRole('button', {name: 'Undo'}).click();
+            await snackbar.getByRole('status').getByText('The branch is main again.').waitFor();
+            await page.getByRole('button', {name: 'Branch: main', exact: true}).waitFor();
+            assert.equal(git('branch', '--show-current'), 'main');
+            // The history renames another branch; Cancel renames nothing and tells nothing.
+            await side.getByRole('button', {name: 'Actions: only here'}).click();
+            await side.getByRole('menuitem', {name: 'Rename lone…'}).click();
+            await naming.getByRole('textbox').fill('alone');
+            await naming.getByRole('button', {name: 'Cancel'}).click();
+            await naming.waitFor({state: 'detached'});
+            assert.equal(git('rev-parse', 'lone'), lone);
+            await side.getByRole('button', {name: 'Actions: only here'}).click();
+            await side.getByRole('menuitem', {name: 'Rename lone…'}).click();
+            await naming.getByRole('textbox').fill('alone');
+            await apply.click();
+            await snackbar.getByRole('status').getByText('Renamed lone to alone.').waitFor();
+            assert.equal(git('rev-parse', 'alone'), lone);
+            await page.evaluate(() => {host.dirty = false;});
+            git('checkout', '-q', '--', 'notes.txt');
+            git('update-ref', '-d', 'refs/remotes/origin/main');
+            git('branch', '-q', '-D', 'score', 'alone', 'from-cli');
             // Disposing the panel removes the button.
             await page.evaluate(() => panel.dispose());
             await page.locator('.twgit-branch-button').waitFor({state: 'detached'});

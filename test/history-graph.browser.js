@@ -135,7 +135,7 @@ test('the history graph draws lanes, moves with the keyboard and offers each com
     };
     // A commit with a local branch that is not the current one, and an origin branch without a local one.
     const sound = commits.findIndex(commit => commit.refs.some(ref => ref.name === 'sound'));
-    assert.deepEqual(await menuItems(sound), ['ここからブランチを作る…', 'sound に切り替える', 'sound を削除…', 'sound-remote を作って切り替える',
+    assert.deepEqual(await menuItems(sound), ['ここからブランチを作る…', 'sound に切り替える', 'sound の名前を変更…', 'sound を削除…', 'sound-remote を作って切り替える',
         'コミットの ID をコピー']);
     if (screenshots) await page.screenshot({path: path.join(screenshots, 'history-menu.png')});
     await closeMenu();
