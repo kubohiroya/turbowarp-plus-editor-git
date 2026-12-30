@@ -96,7 +96,7 @@ test('reads the PR picker through the proxy using a read session', async () => {
     });
     const signal = new AbortController().signal;
     const list = await api.pullRequests(1, signal);
-    assert.deepEqual(list.items, [{number: 42, title: pull.title, status: 'open', head, base}]);
+    assert.deepEqual(list.items, [{number: 42, title: pull.title, status: 'open', head, base, headRef: 'topic', baseRef: 'main'}]);
     assert.equal((await api.pullRequest(42, signal)).title, pull.title);
     assert.deepEqual(await api.pullRequestStatus(42, signal), {head, base, status: 'blocked'});
     assert.ok(requests.every(({init}) => init.method === 'GET' && init.signal === signal &&

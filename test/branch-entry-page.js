@@ -22,7 +22,7 @@ for (const type of ['dragenter', 'dragover', 'drop']) window.addEventListener(ty
 }, {capture: true});
 window.showDirectoryPicker = async () => directory;
 
-globalThis.mountEntry = ({locale, writable, panelFirst, connection, folders, deviceFolders, reopens, unified}) => {
+globalThis.mountEntry = ({locale, writable, panelFirst, connection, folders, deviceFolders, reopens, unified, proxyOrigin}) => {
     document.head.append(Object.assign(document.createElement('style'), {textContent: style}));
     document.body.style.cssText = 'margin: 0; background: Canvas; font: 12px/1.5 system-ui, sans-serif';
     const bar = Object.assign(document.createElement('div'), {id: 'menu-bar'});
@@ -67,9 +67,11 @@ globalThis.mountEntry = ({locale, writable, panelFirst, connection, folders, dev
             openBrowserFolder() {host.browserFolder++;},
             ...deviceFolders === false ? {deviceFolders: false} : {}
         } : {},
-        // A GitHub connection that never connects, enough to show where Git is set up.
+        // A GitHub connection, enough to show where Git is set up. It connects only with a proxy to reach.
         ...connection ? {connectionSettings: {modes: ['cloudflare'], getView: () => ({mode: 'cloudflare', state: connectionState}),
-            async select() {}, async connect() {}, async refresh() {}, async disconnect() {},
+            async select() {}, async connect() {if (proxyOrigin) connectionState = {status: 'connected', account: {login: 'fixture'}};},
+            async refresh() {}, async disconnect() {},
+            ...proxyOrigin ? {getSession: async () => ({connection: {mode: 'desktop', proxyOrigin}, bearer: 'fixture-write', expiresAt: Date.now() + 600_000})} : {},
             ...unified ? {openAccountSettings: language => {host.accountSettings = (host.accountSettings ?? []).concat(language);}} : {}}} : {}}});
     host.setDirty = dirty => {host.dirty = dirty; notify?.('changed');};
     host.setConnectionStatus = status => {

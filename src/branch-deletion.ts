@@ -3,19 +3,22 @@ import {errorCode, GitPanelError} from './filesystem.js';
 import type {createReadOnlyFs} from './filesystem.js';
 import type {createMutationFs} from './mutation-fs.js';
 
-/** What deleting a local branch would leave behind, read from local refs only. */
-export interface BranchDeletion {
-    name: string;
-    /** The commit the branch points at. Pass it back to delete exactly what was confirmed. */
-    oid: string;
-    /** The first line of that commit's message. */
-    message: string;
-    /** The branches that were checked for its commits: the current one, `main` and `origin/<name>`, where they exist. */
+/** Which other branches have the commits of a branch, read from local refs only. */
+export interface BranchCoverage {
+    /** The branches that were checked for its commits, where they exist. */
     checked: string[];
     /** Those of `checked` whose own history has the branch's latest commit, and so every commit of the branch. */
     containing: string[];
     /** Commits of the branch that none of `checked` has. Zero when it is merged. */
     unmerged: number;
+}
+/** What deleting a local branch would leave behind. The current branch, `main` and `origin/<name>` are checked. */
+export interface BranchDeletion extends BranchCoverage {
+    name: string;
+    /** The commit the branch points at. Pass it back to delete exactly what was confirmed. */
+    oid: string;
+    /** The first line of that commit's message. */
+    message: string;
 }
 type ReadFs = Pick<ReturnType<typeof createReadOnlyFs>, 'promises'> | ReturnType<typeof createMutationFs>['fs'];
 type GitOptions = {fs: ReadFs; dir: string; gitdir: string; cache: object};
@@ -35,20 +38,14 @@ export async function usedByWorktree({fs, gitdir}: GitOptions, ref: string) {
     return false;
 }
 
-/**
- * Reads what deleting the local branch `name` would leave behind. Refuses the current branch and one that a linked
- * worktree has checked out. A squash-merged branch reads as unmerged: its commits are on no other branch.
- */
-export async function inspectBranchDeletion(options: GitOptions, name: string): Promise<BranchDeletion> {
-    const ref = `refs/heads/${name}`;
-    if (!(await git.listBranches(options)).includes(name)) throw new GitPanelError('invalid');
-    const current = await git.currentBranch(options);
-    if (current === name) throw new GitPanelError('branchCurrent');
-    if (await usedByWorktree(options, ref)) throw new GitPanelError('branchInUse');
-    const resolve = async (target: string) => {
-        try {return await git.resolveRef({...options, ref: target});}
-        catch (error) {if (missing(error)) return null; throw error;}
-    };
+const resolver = (options: GitOptions) => async (target: string) => {
+    try {return await git.resolveRef({...options, ref: target});}
+    catch (error) {if (missing(error)) return null; throw error;}
+};
+
+/** Looks for the history of the commit `oid` in each of `targets`, names to refs. A missing ref is not checked. */
+export async function branchCoverage(options: GitOptions, oid: string, targets: ReadonlyMap<string, string>): Promise<BranchCoverage> {
+    const resolve = resolver(options);
     const known = new Map<string, string[] | null>();
     const parents = async (oid: string) => {
         let value = known.get(oid);
@@ -60,10 +57,6 @@ export async function inspectBranchDeletion(options: GitOptions, name: string): 
         }
         return value;
     };
-    const oid = await resolve(ref);
-    if (!oid) throw new GitPanelError('invalid');
-    const targets = new Map([[current || 'HEAD', 'HEAD'], [`origin/${name}`, `refs/remotes/origin/${name}`]]);
-    if (name !== 'main') targets.set('main', 'refs/heads/main');
     const checked: string[] = [], containing: string[] = [], reached = new Set<string>();
     for (const [label, target] of targets) {
         const tip = await resolve(target);
@@ -87,21 +80,45 @@ export async function inspectBranchDeletion(options: GitOptions, name: string): 
         unmerged++;
         for (const parent of next) branch.add(parent);
     }
-    const {commit} = await git.readCommit({...options, oid});
-    return {name, oid, message: commit.message.split('\n')[0], checked, containing, unmerged};
+    return {checked, containing, unmerged};
 }
 
 /**
- * Stages the removal of a local branch as `git branch -D` does, except for its section in `.git/config`, which stays: the ref (loose and packed), its reflog, and the folders left empty by a name with slashes.
+ * Reads what deleting the local branch `name` would leave behind. Refuses the current branch and one that a linked
+ * worktree has checked out. A squash-merged branch reads as unmerged: its commits are on no other branch.
  */
-export async function stageBranchDeletion(options: GitOptions & {fs: ReturnType<typeof createMutationFs>['fs']}, name: string) {
-    await git.deleteRef({...options, ref: `refs/heads/${name}`});
+export async function inspectBranchDeletion(options: GitOptions, name: string): Promise<BranchDeletion> {
+    const ref = `refs/heads/${name}`;
+    if (!(await git.listBranches(options)).includes(name)) throw new GitPanelError('invalid');
+    const current = await git.currentBranch(options);
+    if (current === name) throw new GitPanelError('branchCurrent');
+    if (await usedByWorktree(options, ref)) throw new GitPanelError('branchInUse');
+    const oid = await resolver(options)(ref);
+    if (!oid) throw new GitPanelError('invalid');
+    const targets = new Map([[current || 'HEAD', 'HEAD'], [`origin/${name}`, `refs/remotes/origin/${name}`]]);
+    if (name !== 'main') targets.set('main', 'refs/heads/main');
+    const {commit} = await git.readCommit({...options, oid});
+    return {name, oid, message: commit.message.split('\n')[0], ...await branchCoverage(options, oid, targets)};
+}
+
+/**
+ * Stages the removal of a local branch as `git branch -D` does, except for its section in `.git/config`, which stays:
+ * the ref (loose and packed), its reflog, and the folders left empty by a name with slashes.
+ */
+export const stageBranchDeletion = (options: GitOptions & {fs: ReturnType<typeof createMutationFs>['fs']}, name: string) =>
+    stageRefDeletion(options, `refs/heads/${name}`);
+
+/** Stages the removal of a ref under `refs/heads/` or `refs/remotes/origin/`; see `stageBranchDeletion`. */
+export async function stageRefDeletion(options: GitOptions & {fs: ReturnType<typeof createMutationFs>['fs']}, ref: string) {
+    await git.deleteRef({...options, ref});
     const {promises} = options.fs;
-    try {await promises.unlink(`${options.gitdir}/logs/refs/heads/${name}`);}
+    try {await promises.unlink(`${options.gitdir}/logs/${ref}`);}
     catch (error) {if (!missing(error)) throw error;}
-    for (const base of [`${options.gitdir}/refs/heads`, `${options.gitdir}/logs/refs/heads`]) {
+    const [, base, name] = /^(refs\/(?:heads|remotes\/origin))\/(.+)$/u.exec(ref) ?? [];
+    if (!name) throw new GitPanelError('invalid');
+    for (const folder of [`${options.gitdir}/${base}`, `${options.gitdir}/logs/${base}`]) {
         for (let parts = name.split('/').slice(0, -1); parts.length; parts = parts.slice(0, -1)) {
-            try {await promises.rmdir(`${base}/${parts.join('/')}`);}
+            try {await promises.rmdir(`${folder}/${parts.join('/')}`);}
             catch (error) {
                 if (errorCode(error) === 'ENOTEMPTY') break;
                 if (!missing(error)) throw error;

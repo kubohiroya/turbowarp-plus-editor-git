@@ -7,7 +7,9 @@ import {PanelIcon} from './panel-navigation.js';
 import type {BranchRefs} from './repository.js';
 
 /** What the branch button shows: the branches of the chosen repository as the Git panel last read them. */
-export interface BranchButtonState extends BranchRefs {
+export interface BranchButtonState extends Omit<BranchRefs, 'originBranches'> {
+    /** The branches of `origin` that can be deleted on GitHub; left out or empty without a way to connect to it. */
+    originBranches?: string[];
     /** Whether a repository has been chosen. */
     repository: boolean;
     /** A layout tab already provides the Git workspace entry point. */
@@ -25,6 +27,9 @@ export type BranchDeletionResult = {done: true; name: string; oid: string; undo(
 /** How renaming a branch ended. `undo` gives it the name it had. */
 export type BranchRenameResult = {done: true; name: string; to: string; undo(): Promise<HistoryActionResult>} |
     {done: false; error?: string};
+/** How deleting a branch on GitHub ended. `undo` creates it there again; without it, only `origin/<name>` was removed. */
+export type RemoteBranchDeletionResult = {done: true; name: string; oid: string; undo?(): Promise<HistoryActionResult>} |
+    {done: false; error?: string};
 /** What the branch button asks the Git panel to do. Branch operations resolve as the panel's own buttons do. */
 export interface BranchButtonActions {
     open(): void;
@@ -38,6 +43,8 @@ export interface BranchButtonActions {
     createFromRemote(name: string): Promise<HistoryActionResult>;
     /** Asks, then deletes a local branch other than the current one. Without it, the menu offers no deletion. */
     deleteBranch?(name: string): Promise<BranchDeletionResult>;
+    /** Asks, then deletes a branch of `originBranches` on GitHub. */
+    deleteRemoteBranch?(name: string): Promise<RemoteBranchDeletionResult>;
     /** Asks for a new name, then renames a local branch. The menu offers it for the current one. */
     renameBranch?(name: string): Promise<BranchRenameResult>;
 }
@@ -122,6 +129,17 @@ export function useBranchSnackbar(locale: string, project: boolean, actions: Pic
             });
         }});
     };
+    const reportRemoteDeletion = (result: RemoteBranchDeletionResult) => {
+        if (!result.done) return report(result, false);
+        const {name, undo} = result;
+        show((undo ? labels.remoteBranchDeleted : labels.remoteBranchForgotten).replace('{name}', () => name).replace('{oid}', result.oid.slice(0, 8)), false,
+            undo && {label: labels.undo, run: () => {
+                void undo().then(undone => {
+                    if (undone.done) show(labels.remoteBranchRestored.replace('{name}', () => name), false);
+                    else report(undone, false);
+                });
+            }});
+    };
     const reportRename = (result: BranchRenameResult) => {
         if (!result.done) return report(result, false);
         show(labels.branchRenamed.replace('{name}', () => result.name).replace('{to}', () => result.to), false, {label: labels.undo, run: () => {
@@ -136,7 +154,7 @@ export function useBranchSnackbar(locale: string, project: boolean, actions: Pic
         // Focus inside the snackbar would be lost with it.
         if (focus) restoreFocus?.();
     }}/>;
-    return {report, reportDeletion, reportRename, element};
+    return {report, reportDeletion, reportRemoteDeletion, reportRename, element};
 }
 
 /** Git's branch glyph, drawn in the text color. */
@@ -209,9 +227,11 @@ export function BranchButton({state, locale = 'en', ...actions}: BranchButtonPro
         setInitial(from);
         setMode('menu');
     };
-    const {report, reportDeletion, reportRename, element: snackbar} = useBranchSnackbar(locale, state.project, actions,
+    const {report, reportDeletion, reportRemoteDeletion, reportRename, element: snackbar} = useBranchSnackbar(locale, state.project, actions,
         () => trigger.current?.focus({preventScroll: true}));
     const change = async (operation: () => Promise<HistoryActionResult>) => report(await operation(), true);
+    const {deleteBranch, deleteRemoteBranch} = actions;
+    const remotes = deleteRemoteBranch ? state.originBranches ?? [] : [];
     const items: Item[] = [];
     if (!state.repository) {
         items.push({id: 'choose', label: labels.choose, run: () => {close(); actions.choose();}});
@@ -244,7 +264,7 @@ export function BranchButton({state, locale = 'en', ...actions}: BranchButtonPro
                 close();
                 void renameBranch(branch).then(reportRename);
             }});
-            if (actions.deleteBranch && state.branches.some(name => name !== branch)) items.push({id: 'delete', label: labels.deleteBranchItem,
+            if (actions.deleteBranch && state.branches.some(name => name !== branch) || remotes.length) items.push({id: 'delete', label: labels.deleteBranchItem,
                 disabled: state.busy, separatorBefore: !head, run: () => {if (!state.busy) setMode('delete');}});
         }
     }
@@ -253,12 +273,17 @@ export function BranchButton({state, locale = 'en', ...actions}: BranchButtonPro
     // A repository with no commit yet, shown in a tab, has nothing to list: say so rather than open an empty menu.
     if (state.repository && !items.length) items.push({id: 'unborn', label: labels.unborn, disabled: true, run: () => {}});
 
-    const {deleteBranch} = actions;
-    const shownItems: Item[] = mode !== 'delete' || !deleteBranch ? items : state.branches.filter(name => name !== branch).map(name => ({
+    const deletable = deleteBranch ? state.branches.filter(name => name !== branch) : [];
+    const shownItems: Item[] = mode !== 'delete' ? items : [...deletable.map(name => ({
         id: 'delete:' + name, label: labels.deleteBranchNamed.replace('{name}', () => name), disabled: state.busy, run: () => {
             close();
-            void deleteBranch(name).then(reportDeletion);
-        }}));
+            void deleteBranch!(name).then(reportDeletion);
+        }})), ...remotes.map((name, index) => ({
+        id: 'delete-remote:' + name, label: labels.deleteRemoteBranchNamed.replace('{name}', () => name), disabled: state.busy,
+        separatorBefore: index === 0 && deletable.length > 0, run: () => {
+            close();
+            void deleteRemoteBranch!(name).then(reportRemoteDeletion);
+        }}))];
     const onMenuKey = (event: React.KeyboardEvent<HTMLElement>) => {
         if (event.key === 'Escape') {
             event.preventDefault();

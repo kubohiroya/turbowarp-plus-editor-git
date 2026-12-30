@@ -55,6 +55,8 @@ export interface HistoryGraphProps {
     onCreateFromRemote?(name: string): void | Promise<unknown>;
     /** Deletes a local branch other than the current one. The host asks before deleting. */
     onDeleteBranch?(name: string): void | Promise<unknown>;
+    /** Deletes a branch of `origin` on GitHub. The host asks before deleting. */
+    onDeleteRemoteBranch?(name: string): void | Promise<unknown>;
     /** Renames a local branch. The host asks for the new name. */
     onRenameBranch?(name: string): void | Promise<unknown>;
 }
@@ -170,6 +172,11 @@ export function HistoryGraph(props: HistoryGraphProps) {
             if (ref.kind === 'remote' && !locals.has(name) && props.onCreateFromRemote) {
                 const run = props.onCreateFromRemote;
                 actions.push({id: 'remote:' + name, label: labels.historyCreateFromRemote.replace('{name}', name),
+                    run: () => {closeMenu('row'); void run(name);}});
+            }
+            if (ref.kind === 'remote' && props.onDeleteRemoteBranch) {
+                const run = props.onDeleteRemoteBranch;
+                actions.push({id: 'delete-remote:' + name, label: labels.deleteRemoteBranchNamed.replace('{name}', () => name),
                     run: () => {closeMenu('row'); void run(name);}});
             }
         }
