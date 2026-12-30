@@ -139,9 +139,9 @@ test('the history graph draws lanes, moves with the keyboard and offers each com
         'コミットの ID をコピー']);
     if (screenshots) await page.screenshot({path: path.join(screenshots, 'history-menu.png')});
     await closeMenu();
-    // origin/score has no local branch; origin/main's commit has neither; main is current, so it is not offered.
+    // origin/score has no local branch; origin/main's commit has neither; main is current, so it can only be renamed.
     const score = commits.findIndex(commit => commit.refs.some(ref => ref.name === 'origin/score'));
-    assert.deepEqual(await menuItems(score), ['ここからブランチを作る…', 'score を作って切り替える', 'コミットの ID をコピー']);
+    assert.deepEqual(await menuItems(score), ['ここからブランチを作る…', 'main の名前を変更…', 'score を作って切り替える', 'コミットの ID をコピー']);
     // ArrowUp wraps to the last item; choosing copies the commit ID.
     await page.keyboard.press('ArrowUp');
     await page.keyboard.press('Enter');
@@ -207,6 +207,10 @@ test('the history graph draws lanes, moves with the keyboard and offers each com
     await page.getByRole('menuitem', {name: 'score を作って切り替える'}).click();
     await page.getByRole('button', {name: 'さらに表示'}).click();
     assert.deepEqual((await page.evaluate(() => calls)).slice(-3), [['deleteBranch', 'sound'], ['createFromRemote', 'score'], ['showMore']]);
+    // The current branch can be renamed too.
+    await menuItems(score);
+    await page.getByRole('menuitem', {name: 'main の名前を変更…'}).click();
+    assert.deepEqual((await page.evaluate(() => calls)).at(-1), ['renameBranch', 'main']);
 
     await page.locator('body').click({position: {x: 470, y: 600}});
     await rows.nth(1).focus();
