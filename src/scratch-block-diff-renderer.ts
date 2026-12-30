@@ -2,7 +2,8 @@ import {isRecord} from './project-source-patch.js';
 import type {BlockChangeKind, BlockPart, BlockSide, BlockTable} from './project-source-patch.js';
 import {markBlockLocation} from './block-diff-location.js';
 import type {DiffSvgBlock} from './block-diff-location.js';
-import {attachBlockGuides} from '@kubohiroya/turbowarp-plus-editor-block-guides';
+import {attachBlockGuides, blockGuideBandsClass, blockGuideScrollMarksClass} from '@kubohiroya/turbowarp-plus-editor-block-guides';
+import type {BlockGuides} from '@kubohiroya/turbowarp-plus-editor-block-guides';
 
 interface BlockWorkspace {
     dispose(): void;
@@ -179,12 +180,38 @@ const padding = 16;
 const minHeight = 160;
 const maxHeight = 420;
 
+/** Changed blocks and inputs to point at, by the kind of change. Without a kind the guides take the color around the preview. */
+type GuideTargets = Map<Element, BlockChangeKind | undefined>;
+
+/** Draws one set of guides per kind of change, so each kind has its own color from the stylesheet. */
+function attachChangeGuides(surface: HTMLElement, targets: GuideTargets, workspace: BlockWorkspace, startScale: number) {
+    const guides: BlockGuides[] = [];
+    // Later kinds are drawn over earlier ones.
+    for (const kind of [undefined, 'updated', 'added', 'removed'] as const) {
+        const elements = [...targets].filter(([, value]) => value === kind).map(([element]) => element);
+        const known = new Set(surface.querySelectorAll(guideLayers));
+        const group = attachBlockGuides(surface, elements, () => workspace.getMetrics?.(), () => workspace.scale ?? startScale);
+        if (!group) continue;
+        guides.push(group);
+        if (!kind) continue;
+        for (const layer of surface.querySelectorAll(guideLayers)) {
+            if (!known.has(layer)) layer.classList.add('twgit-block-diff-' + kind);
+        }
+    }
+    return {
+        schedule() {for (const group of guides) group.schedule();},
+        resize() {for (const group of guides) group.resize();},
+        dispose() {for (const group of guides) group.dispose();}
+    };
+}
+const guideLayers = `.${blockGuideBandsClass}, .${blockGuideScrollMarksClass}`;
+
 /**
  * Sizes a preview frame to its blocks and reports scrolling and zooming, so both versions can move together.
  * The frame keeps a gutter on the right for the zoom buttons, and for the minimap and thumbnail when present.
  */
 function createView(workspace: BlockWorkspace, blockly: ScratchBlocksPort, surface: HTMLElement, frame: HTMLElement,
-    startScale: number, navigation: boolean, targets: readonly Element[]) {
+    startScale: number, navigation: boolean, targets: GuideTargets) {
     const bounds = workspace.getBlocksBoundingBox();
     const left = bounds.x ?? 0, top = bounds.y ?? 0;
     const gutter = navigation ? 150 : 56;
@@ -192,14 +219,14 @@ function createView(workspace: BlockWorkspace, blockly: ScratchBlocksPort, surfa
     const scale = Math.max(0.25, Math.min(startScale, (width - padding - gutter) / Math.max(1, bounds.width),
         (maxHeight - 2 * padding) / Math.max(1, bounds.height)));
     const fit = {scale, height: Math.min(maxHeight, Math.max(minHeight, Math.ceil(bounds.height * scale + 2 * padding)))};
-    const guides = attachBlockGuides(surface, targets, () => workspace.getMetrics?.(), () => workspace.scale ?? fit.scale);
+    const guides = attachChangeGuides(surface, targets, workspace, fit.scale);
     const listeners = new Set<() => void>();
     const translate = workspace.translate?.bind(workspace);
     let quiet = false;
     // Scrolling, dragging and every zoom end in translate, which moves the canvas.
     if (translate) workspace.translate = (x, y) => {
         translate(x, y);
-        guides?.schedule();
+        guides.schedule();
         if (!quiet) for (const listener of listeners) listener();
     };
     const setViewport = ({scale, x, y}: BlockPreviewViewport) => {
@@ -213,7 +240,7 @@ function createView(workspace: BlockWorkspace, blockly: ScratchBlocksPort, surfa
             const metrics = workspace.getMetrics?.();
             translate(x + (metrics?.absoluteLeft ?? 0), y + (metrics?.absoluteTop ?? 0));
             workspace.scrollbar?.resize();
-            guides?.schedule();
+            guides.schedule();
         } finally {
             quiet = false;
         }
@@ -228,7 +255,7 @@ function createView(workspace: BlockWorkspace, blockly: ScratchBlocksPort, surfa
     // Keep the drawing area matched to the frame when the panel or the frame is resized.
     const resize = new (surface.ownerDocument.defaultView ?? globalThis).ResizeObserver(() => {
         blockly.svgResize(workspace);
-        guides?.resize();
+        guides.resize();
     });
     resize.observe(surface);
     // A plain wheel scrolls the review; Ctrl and trackpad pinches still zoom the preview.
@@ -246,7 +273,7 @@ function createView(workspace: BlockWorkspace, blockly: ScratchBlocksPort, surfa
         frame.style.removeProperty('height');
         listeners.clear();
         resize.disconnect();
-        guides?.dispose();
+        guides.dispose();
         surface.removeEventListener('wheel', wheel, {capture: true});
         if (translate) workspace.translate = translate;
     }};
@@ -341,17 +368,20 @@ export function createScratchBlocksDiffRenderer(options: ScratchBlockDiffRendere
                     }).catch(() => {});
                 }
             }
-            const guideTargets: Element[] = [];
+            const guideTargets: GuideTargets = new Map();
             if (marks) {
                 for (const mark of marks) {
                     const changed = workspace.getBlockById(mark.id === root ? serializedRoot : mark.id);
                     if (!changed) continue;
                     changed.getSvgRoot()?.classList.add('twgit-block-diff-' + mark.kind);
-                    guideTargets.push(...(markBlockLocation(changed, mark.parts)?.targets ?? []));
+                    for (const element of markBlockLocation(changed, mark.parts)?.targets ?? []) {
+                        // A block put into a changed input is also marked itself, and its own kind says more.
+                        if (mark.kind !== 'updated' || !guideTargets.has(element)) guideTargets.set(element, mark.kind);
+                    }
                 }
             } else {
                 const changed = workspace.getBlockById(id === root ? serializedRoot : id);
-                if (changed) guideTargets.push(...(markBlockLocation(changed, parts)?.targets ?? []));
+                for (const element of changed && markBlockLocation(changed, parts)?.targets || []) guideTargets.set(element, undefined);
             }
             view = createView(workspace, blockly, surface, container, startScale, !!options.attachNavigation, guideTargets);
             cleanups.push(view.dispose);
