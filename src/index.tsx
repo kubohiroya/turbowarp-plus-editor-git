@@ -18,7 +18,9 @@ import type {BranchRefs, Repository, Snapshot, FileChange, FileDiff, HistoryComm
 import {branchHistory, commitBranch} from './history-graph.js';
 import {OriginDialog, originName, originWords} from './origin-settings-view.js';
 import {BranchButton, BranchIcon, Snackbar, useBranchSnackbar} from './branch-button.js';
-import type {BranchDeletionResult} from './branch-button.js';
+import type {BranchDeletionResult, BranchRenameResult} from './branch-button.js';
+import {askBranchName} from './branch-rename-dialog.js';
+import type {BranchRename} from './branch-rename.js';
 import type {BranchDeletion} from './branch-deletion.js';
 import type {DiscardRefusal} from './discard-changes.js';
 import {confirmDiscard, confirmDiscardUndo, confirmProjectDiscard, discardReason} from './discard-dialog.js';
@@ -97,7 +99,7 @@ export type {ProjectSourceTabsFile, ProjectSourceTabsOptions} from './project-so
 export type {ProjectComparisonAction, ProjectComparisonOptions, ProjectComparisonSection} from './project-comparison.js';
 export type {BranchRefs, HeadFile, PullRequestBase, PullRequestFetch, PullRequestFiles, Repository, Snapshot, FileChange, FileDiff, HistoryCommit, HistoryCursor, HistoryPage, HistoryRef} from './repository.js';
 export {BranchButton} from './branch-button.js';
-export type {BranchButtonActions, BranchButtonProps, BranchButtonState, BranchDeletionResult} from './branch-button.js';
+export type {BranchButtonActions, BranchButtonProps, BranchButtonState, BranchDeletionResult, BranchRenameResult} from './branch-button.js';
 export {HistoryGraph, HistoryScope, laneColors} from './history-graph-view.js';
 export type {HistoryActionResult, HistoryGraphProps} from './history-graph-view.js';
 export {branchHistory, commitBranch, layoutHistory} from './history-graph.js';
@@ -253,6 +255,8 @@ interface Controller {
     changeBranch(operation: BranchOperation): Promise<HistoryActionResult>;
     /** Asks, then deletes a local branch, as the branch menu, the branch list and the history do. */
     deleteBranch(name: string): Promise<BranchDeletionResult>;
+    /** Asks for a new name, then renames a local branch, from the same places. */
+    renameBranch(name: string): Promise<BranchRenameResult>;
     changeExplorerEntry(repository: Repository, directory: FileSystemDirectoryHandle, kind: ExplorerOperation,
         entry: ExplorerEntry, isCurrent: () => boolean): Promise<HistoryActionResult>;
     /** Reloads the project folder selected in the panel, as Reload Project does. */
@@ -278,6 +282,7 @@ function createController(): Controller {
         async selectRepository() {return false;}, clearRepository() {}, folder: false,
         async changeBranch() {return {done: false};},
         async deleteBranch() {return {done: false};},
+        async renameBranch() {return {done: false};},
         async changeExplorerEntry() {return {done: false};}, reload() {},
         branch: {repository: false, branch: undefined, head: null, branches: [], remoteBranches: [], writable: false, busy: false,
             project: false},
@@ -1237,12 +1242,48 @@ function GitPanel({vm, document, host: panelHost, controller, views}: {
         return result.done ? {done: true, name, oid,
             undo: () => localOperation({kind: 'createBranch', name, at: oid, checkout: false}, undefined, isCurrent)} : result;
     };
-    const {reportDeletion, element: deletionSnackbar} = useBranchSnackbar(locale, false,
+    const renameBranch = async (name: string): Promise<BranchRenameResult> => {
+        const repository = current.current.repository;
+        if (!repository || !host.localWrite) return {done: false};
+        const isCurrent = () => current.current.repository === repository;
+        // A commit waiting in "Save and Commit" looks for its branch by name.
+        const assertNotQueued = async (branch: string) => {
+            const factory = document.defaultView?.indexedDB;
+            if (factory && await hasUnfinishedCommit(createIndexedDbSaveCommitJournal(factory), repository.root, branch))
+                throw new GitPanelError('branchQueued');
+        };
+        const change = (from: string, to: string, oid: string) => localOperation(async () => {
+            await assertNotQueued(from);
+            return {kind: 'renameBranch', name: from, to, oid};
+        }, undefined, isCurrent);
+        let rename: BranchRename | undefined;
+        const inspected = await run(async () => {
+            await assertNotQueued(name);
+            rename = await repository.branchRename(name);
+            return {};
+        });
+        if (!inspected.done) return inspected;
+        if (!rename) return {done: false};
+        const to = await askBranchName(document, rename, labels);
+        if (to === null) return {done: false};
+        const result = await change(name, to, rename.oid);
+        return result.done ? {done: true, name, to, undo: async () => {
+            // Commits made since then stay on the branch.
+            let oid: string | undefined;
+            const read = await run(async () => {oid = (await repository.branchRename(to)).oid; return {};});
+            return oid ? change(to, name, oid) : read;
+        }} : result;
+    };
+    const {reportDeletion, reportRename, element: deletionSnackbar} = useBranchSnackbar(locale, false,
         {open: () => {}, reload: () => {}}, () => dialog.current?.focus(), true);
-    // The panel shows a refusal itself; only a deletion, with its Undo, is told here.
+    // The panel shows a refusal itself; only a deletion or a new name, with its Undo, is told here.
     const deleteBranchHere = async (name: string) => {
         const result = await deleteBranch(name);
         if (result.done) reportDeletion(result);
+    };
+    const renameBranchHere = async (name: string) => {
+        const result = await renameBranch(name);
+        if (result.done) reportRename(result);
     };
     /**
      * Opens a pull request version fetched over the connection: creates `pr/<number>` at its head (or reuses that
@@ -1412,6 +1453,7 @@ function GitPanel({vm, document, host: panelHost, controller, views}: {
     } : undefined;
     controller.changeBranch = changeBranch;
     controller.deleteBranch = deleteBranch;
+    controller.renameBranch = renameBranch;
     // The explorer cannot show that the panel is reading, such as right after a folder opens, so the action waits for it.
     controller.changeExplorerEntry = (repository, directory, kind, entry, isCurrent) => localOperation(async (active, guard) => {
         const parts = await resolveFromRoot(active.root, directory);
@@ -1914,7 +1956,8 @@ function GitPanel({vm, document, host: panelHost, controller, views}: {
                                 changeBranch({kind: 'createBranch', name, at: oid, checkout}),
                             onSwitchBranch: (name: string) => changeBranch({kind: 'switchBranch', name}),
                             onCreateFromRemote: (name: string) => changeBranch({kind: 'createBranch', name, fromRemote: true, checkout: true}),
-                            onDeleteBranch: deleteBranchHere
+                            onDeleteBranch: deleteBranchHere,
+                            onRenameBranch: renameBranchHere
                         } : {}}/>}
                     {history.loading && !history.commits.length && <p>{labels.historyLoading}</p>}
                     {history.failed && <p>{labels.historyFailed}</p>}
@@ -1928,6 +1971,8 @@ function GitPanel({vm, document, host: panelHost, controller, views}: {
                                     onClick={() => void changeBranch({kind: 'switchBranch', name})}>{labels.switchTo}</button>
                                 <button type="button" disabled={panelBusy} aria-label={labels.deleteBranchNamed.replace('{name}', () => name)}
                                     onClick={() => void deleteBranchHere(name)}>{labels.deleteBranchItem}</button></>}
+                            <button type="button" disabled={panelBusy} aria-label={labels.renameBranchNamed.replace('{name}', () => name)}
+                                onClick={() => void renameBranchHere(name)}>{labels.renameBranchItem}</button>
                         </li>)}</ul>
                         {state.snapshot.head && <form onSubmit={event => {
                             event.preventDefault();
@@ -2227,7 +2272,7 @@ function BranchEntry({vm, locale}: {vm: object; locale: string}) {
         switchBranch={name => controller.changeBranch({kind: 'switchBranch', name})}
         createBranch={(name, checkout) => controller.changeBranch({kind: 'createBranch', name, checkout})}
         createFromRemote={name => controller.changeBranch({kind: 'createBranch', name, fromRemote: true, checkout: true})}
-        deleteBranch={name => controller.deleteBranch(name)}/>;
+        deleteBranch={name => controller.deleteBranch(name)} renameBranch={name => controller.renameBranch(name)}/>;
 }
 
 /**
@@ -2339,7 +2384,7 @@ function HistoryEntry({vm, locale, query}: {vm: object; locale: string; query: s
     useEffect(() => {
         if (listed) root.current?.querySelector(`.twgit-graph-commit[data-oid="${selected}"]`)?.scrollIntoView?.({block: 'nearest'});
     }, [listed, selected]);
-    const {report, reportDeletion, element: snackbar} = useBranchSnackbar(locale, !!state?.project, {
+    const {report, reportDeletion, reportRename, element: snackbar} = useBranchSnackbar(locale, !!state?.project, {
         open: () => controller?.open(locale), reload: () => controller?.reload()
     }, () => root.current?.querySelector<HTMLElement>('[tabindex="0"]')?.focus({preventScroll: true}));
     if (!controller || !state) return null;
@@ -2405,7 +2450,8 @@ function HistoryEntry({vm, locale, query}: {vm: object; locale: string; query: s
                 },
                 onSwitchBranch: (name: string) => change({kind: 'switchBranch', name}),
                 onCreateFromRemote: (name: string) => change({kind: 'createBranch', name, fromRemote: true, checkout: true}),
-                onDeleteBranch: async (name: string) => reportDeletion(await controller.deleteBranch(name))
+                onDeleteBranch: async (name: string) => reportDeletion(await controller.deleteBranch(name)),
+                onRenameBranch: async (name: string) => reportRename(await controller.renameBranch(name))
             } : {}}/>
         </HistoryZoom>
         {history.loading && !history.commits.length && <p role="status">{labels.historyLoading}</p>}

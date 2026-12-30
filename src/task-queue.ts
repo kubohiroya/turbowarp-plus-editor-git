@@ -197,11 +197,14 @@ export function createSaveCommitQueue({root, journal, projectFolder, guard = () 
     };
 }
 
-/** Whether a saved "Save and Commit" job still has to build on the commit `head` of `branch`, or to be recorded as it. */
-export async function hasUnfinishedCommit(journal: Pick<SaveCommitJournal, 'list'>, root: FileSystemDirectoryHandle, branch: string, head: string) {
+/**
+ * Whether a saved "Save and Commit" job still has to build on the commit `head` of `branch`, or to be recorded as it.
+ * Without `head`, whether any unfinished job is for `branch`.
+ */
+export async function hasUnfinishedCommit(journal: Pick<SaveCommitJournal, 'list'>, root: FileSystemDirectoryHandle, branch: string, head?: string) {
     for (const {job, root: other} of await journal.list()) {
         if (job.status === 'completed' || job.selection.branch !== branch ||
-            job.selection.head !== head && !('preparedOid' in job && job.preparedOid === head)) continue;
+            head !== undefined && job.selection.head !== head && !('preparedOid' in job && job.preparedOid === head)) continue;
         if (await root.isSameEntry(other)) return true;
     }
     return false;

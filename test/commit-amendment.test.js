@@ -160,4 +160,8 @@ test('finds an unfinished save and commit that uses the commit, in the same fold
     assert.equal(await found({status: 'queued', selection: {branch: 'other', head}}), false);
     assert.equal(await found({status: 'queued', selection: {branch: 'main', head: 'b'.repeat(40)}}), false);
     assert.equal(await found({status: 'queued'}, {}), false);
+    // Without a commit, any unfinished job of the branch counts, as for renaming it.
+    const waiting = status => hasUnfinishedCommit({list: async () => [{root, job: {status, selection: {branch: 'main', head: 'b'.repeat(40)}}}]}, root, 'main');
+    assert.equal(await waiting('queued'), true);
+    assert.equal(await waiting('completed'), false);
 });
