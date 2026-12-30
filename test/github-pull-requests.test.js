@@ -73,7 +73,7 @@ test('a fork PR uses the immutable merge base and head source, including renamed
         default: throw new Error('Unexpected endpoint: ' + url);
         }
     });
-    assert.deepEqual(await client.list(2, signal), {items: [{number: 42, title: pr.title, status: 'open', head, base}],
+    assert.deepEqual(await client.list(2, signal), {items: [{number: 42, title: pr.title, status: 'open', head, base, headRef: 'start', baseRef: 'main'}],
         more: false, remaining: null});
     const review = await client.load(42, signal);
     assert.equal(review.url, 'https://github.com/owner/game/pull/42');

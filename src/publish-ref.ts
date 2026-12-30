@@ -166,7 +166,7 @@ export function pushReleaseTag({tag, ...options}: Omit<PushNewRef, 'ref'> & {tag
     return pushNewRef({...options, ref: 'refs/tags/' + tag});
 }
 
-async function pushNewRef({root, remote, oid, ref, getSession, guard = () => {}, signal, fetch, sending}: PushNewRef & {sending?(): Promise<void>}) {
+export async function pushNewRef({root, remote, oid, ref, getSession, guard = () => {}, signal, fetch, sending}: PushNewRef & {sending?(): Promise<void>}) {
     const target = remoteUrl(remote);
     if (!/^[0-9a-f]{40}$/u.test(oid)) throw new GitPanelError('invalid');
     guard();

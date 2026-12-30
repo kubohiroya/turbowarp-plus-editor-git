@@ -81,11 +81,15 @@ function readListItem(value: unknown) {
     const state = readState(value);
     return {...summary, status: state === 'open' ? readMergeStatus(value.mergeable, value.mergeable_state) : state ?? 'unknown',
         head: isRecord(value.head) && isSha(value.head.sha) ? value.head.sha : undefined,
-        base: isRecord(value.base) && isSha(value.base.sha) ? value.base.sha : undefined};
+        base: isRecord(value.base) && isSha(value.base.sha) ? value.base.sha : undefined,
+        headRef: isRecord(value.head) && typeof value.head.ref === 'string' ? value.head.ref : undefined,
+        baseRef: isRecord(value.base) && typeof value.base.ref === 'string' ? value.base.ref : undefined};
 }
 
 export type PullRequestListItem = ReturnType<typeof readListItem>;
 export const pullRequestPageSize = 20;
+/** An open pull request that a branch is the head or the base of. */
+export interface PullRequestUse {number: number; title: string}
 
 export function readPullRequestList(value: unknown) {
     if (!Array.isArray(value)) throw invalidResponse();
@@ -296,6 +300,22 @@ export function createGitHubPullRequests(repository: string, send: typeof fetch 
             const response = await request(repo + '/pulls?state=all&sort=updated&per_page=' + pullRequestPageSize + '&page=' + page, signal);
             return {...readPullRequestList(JSON.parse(await readText(response, 12 * sourceLimit))),
                 remaining: response.headers.get('X-RateLimit-Remaining')};
+        },
+        /** The open pull requests from or into `branch` of this repository; those from a fork's branch of that name are left out. */
+        async using(branch: string, signal: AbortSignal): Promise<PullRequestUse[]> {
+            const name = encodeURIComponent(branch), owner = encodeURIComponent(repository.split('/')[0]);
+            const found = new Map<number, PullRequestUse>();
+            for (const filter of [`head=${owner}:${name}`, `base=${name}`]) {
+                const pulls = await json(`${repo}/pulls?state=open&per_page=100&${filter}`, signal);
+                if (!Array.isArray(pulls)) throw invalidResponse();
+                for (const pull of pulls) {
+                    const {number, title} = readSummary(pull);
+                    const head = readRevision(pull.head), base = readRevision(pull.base);
+                    if (base.ref === branch || head.ref === branch && head.repository?.toLowerCase() === repository.toLowerCase())
+                        found.set(number, {number, title});
+                }
+            }
+            return [...found.values()].sort((a, b) => a.number - b.number);
         },
         async listItemStatus(number: number, signal: AbortSignal) {
             const item = readListItem(await json(repo + '/pulls/' + number, signal));

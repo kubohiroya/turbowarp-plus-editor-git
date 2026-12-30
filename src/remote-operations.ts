@@ -149,6 +149,8 @@ export async function pushWithoutForce(args: Parameters<typeof git.push>[0]) {
         // or that was never fetched, as in a repository with a history of its own.
         if (code === 'FastForwardError' || !receivedResponse && code === 'PushRejectedError' &&
             (error as {data?: {reason?: string}}).data?.reason === 'not-fast-forward') throw new GitPanelError('diverged');
+        // GitHub answered and kept the branch, as for one that a rule protects.
+        if (args.delete && code === 'GitPushError') throw new GitPanelError('remoteBranchRefused');
         if (receivedResponse && !(error instanceof GitSmartHttpError) && code !== 'GitPushError')
             throw new GitPanelError('pushUnknown');
         if (error instanceof GitSmartHttpError &&

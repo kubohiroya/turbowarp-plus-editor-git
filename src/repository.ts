@@ -17,6 +17,7 @@ import {planProjectDiscard, readDiscardUndo, type DiscardUndo, type ProjectDisca
 import {readCommitAmendment, type CommitAmendment} from './commit-amendment.js';
 import {inspectBranchDeletion} from './branch-deletion.js';
 import {inspectBranchRename} from './branch-rename.js';
+import {deleteRemoteBranch, inspectRemoteBranch, restoreRemoteBranch, type RemoteBranchDeletion} from './remote-branch.js';
 import type {GetRemoteSession, RemoteOperation} from './remote-operations.js';
 import {assetLimit, assetsDirectoryParts, folderSettingsLimit, isAssetName} from './project-asset-paths.js';
 import type {ProjectAssetLoader, ProjectVersion} from './project-assets.js';
@@ -110,7 +111,7 @@ export const historyPageSize = 50;
 const projectSourceLimit = 16 * 1024 * 1024;
 type Metadata = Map<string, Uint8Array | null>;
 /** The branch fields of a snapshot. */
-export type BranchRefs = Pick<Snapshot, 'branch' | 'head' | 'branches' | 'remoteBranches'>;
+export type BranchRefs = Pick<Snapshot, 'branch' | 'head' | 'branches' | 'remoteBranches' | 'originBranches'>;
 export type HeadFile = Pick<BranchRefs, 'branch' | 'head'> & {bytes: Uint8Array | null};
 export interface Snapshot {
     branch: string | undefined;
@@ -118,6 +119,8 @@ export interface Snapshot {
     branches: string[];
     /** Branches fetched from `origin` that have no local branch of the same name yet. */
     remoteBranches: string[];
+    /** Every branch fetched from `origin`, also those with a local branch of the same name. */
+    originBranches: string[];
     commits: Commit[];
     changes: FileChange[];
     trackedPaths: string[];
@@ -373,9 +376,8 @@ export async function openRepository(root: FileSystemDirectoryHandle) {
     const readRefs = async (): Promise<BranchRefs> => {
         const {branch, head} = await readHead();
         const branches = await git.listBranches(options);
-        const remoteBranches = (await git.listBranches({...options, remote: 'origin'}))
-            .filter(name => name !== 'HEAD' && !branches.includes(name)).sort();
-        return {branch, head, branches, remoteBranches};
+        const originBranches = (await git.listBranches({...options, remote: 'origin'})).filter(name => name !== 'HEAD').sort();
+        return {branch, head, branches, remoteBranches: originBranches.filter(name => !branches.includes(name)), originBranches};
     };
     const mergePlanBranches = async (current: string): Promise<MergePlanBranch[]> => {
         const local = await git.listBranches(options);
@@ -567,7 +569,7 @@ export async function openRepository(root: FileSystemDirectoryHandle) {
         // Taken first, so a change during the read differs from the stored value and triggers another read.
         const fingerprint = await probe(scope);
         const before = await metadata();
-        const {branch, head, branches, remoteBranches} = await readRefs();
+        const {branch, head, branches, remoteBranches, originBranches} = await readRefs();
         const commits = head ? (await git.log({...options, cache, ref: head, depth: 50})).map(({oid, commit}) => ({
             oid, message: commit.message, author: commit.author.name, timestamp: commit.author.timestamp
         })) : [];
@@ -576,7 +578,7 @@ export async function openRepository(root: FileSystemDirectoryHandle) {
         const headChanges = head ? await commitChanges(head, scope, committed) : [];
         if (!sameMetadata(before, await metadata())) throw new GitPanelError('changed');
         await fs.checkReads();
-        return {branch, head, branches, remoteBranches, commits, changes, trackedPaths: [...committed.keys()], headChanges,
+        return {branch, head, branches, remoteBranches, originBranches, commits, changes, trackedPaths: [...committed.keys()], headChanges,
             scope, metadata: before, probe: fingerprint,
             upstream};
     };
@@ -1277,6 +1279,17 @@ export async function openRepository(root: FileSystemDirectoryHandle) {
             fs.clearReads();
             return inspectBranchDeletion({...options, cache: {}}, name);
         }),
+        /** What deleting the branch `name` on GitHub would do, for asking before `deleteRemoteBranch`. */
+        remoteBranchDeletion: (name: string, getSession: GetRemoteSession, guard: () => void, signal?: AbortSignal) => serial(() => {
+            fs.clearReads();
+            return inspectRemoteBranch({root, getSession, guard, signal}, name);
+        }),
+        /** Deletes a branch on GitHub as `remoteBranchDeletion` read it, and `origin/<name>` here. */
+        deleteRemoteBranch: (deletion: Pick<RemoteBranchDeletion, 'name' | 'oid' | 'gone'>, getSession: GetRemoteSession, guard: () => void,
+            signal?: AbortSignal) => serial(() => deleteRemoteBranch({root, getSession, guard, signal}, deletion)),
+        /** Creates a deleted branch on GitHub again at the commit it pointed at. */
+        restoreRemoteBranch: (name: string, oid: string, getSession: GetRemoteSession, guard: () => void, signal?: AbortSignal) =>
+            serial(() => restoreRemoteBranch({root, getSession, guard, signal}, name, oid)),
         /** The branch and its destination on GitHub, for asking for a new name before `localOperation` renames it. */
         branchRename: (name: string) => serial(() => {
             fs.clearReads();

@@ -223,7 +223,7 @@ function PullRequests({name, remote, labels, locale, renderBlock, locateFor, ope
             const refs = await listPullRequestRefs(remote, connection.getSession, signal);
             const end = page * pullRequestPageSize;
             const items: PullRequestListItem[] = refs.slice(end - pullRequestPageSize, end)
-                .map(ref => ({...ref, title: labels.pullRequest, base: undefined, status: 'unknown'}));
+                .map(ref => ({...ref, title: labels.pullRequest, base: undefined, headRef: undefined, baseRef: undefined, status: 'unknown'}));
             return {source: 'refs', items, more: refs.length > end};
         };
         void load().then(async data => {

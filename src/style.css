@@ -884,6 +884,8 @@
 .twgit-origin-settings { margin-block: 8px; }
 .twgit-origin-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-block: 6px; }
 .twgit-origin-others { font-size: 12px; color: var(--twgit-muted); }
+/* A question of more than one paragraph, asked in the shared dialog frame. */
+.tw-plus-dialog__message { white-space: pre-line; }
 .twgit-origin-dialog label, .twgit-branch-rename label { display: grid; gap: 4px; font-weight: 600; }
 .twgit-origin-dialog input, .twgit-branch-rename input { box-sizing: border-box; width: 100%; padding: 6px 8px; font: inherit; font-weight: 400; }
 .twgit-origin-problem { min-height: 1.5em; margin: 4px 0; color: var(--twgit-error, #b3261e); }
