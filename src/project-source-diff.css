@@ -33,7 +33,11 @@
     border-radius: 6px;
 }
 .twgit-block-diff-surface { position: absolute; inset: 0; }
-/* The yellow guides to the changed blocks come with their own stylesheet from turbowarp-plus-editor-block-guides. */
+/* The guides to the changed blocks come with their own stylesheet from turbowarp-plus-editor-block-guides.
+   Their colors follow the change marks: green for added, red for removed and yellow for changed. */
+.twgit-block-diff-added, .twgit-review-legend [data-legend="added"] { --tw-block-guide-color: #25a56a; --tw-block-guide-edge: #14603d; }
+.twgit-block-diff-removed, .twgit-review-legend [data-legend="removed"] { --tw-block-guide-color: #e0525c; --tw-block-guide-edge: #94212c; }
+.twgit-block-diff-updated, .twgit-review-legend [data-legend="updated"] { --tw-block-guide-color: #facc15; --tw-block-guide-edge: #986400; }
 .twgit-block-diff-link { display: block; padding: 6px 12px 0; }
 /* These markers also apply to the live Editor workspace returned by the host. */
 .twgit-changed-block > .blocklyPath { stroke: var(--twgit-change, #635bce); stroke-width: 2.5px; }
@@ -206,10 +210,11 @@ body.twgit-review-window { margin: 0; padding: 16px; color: CanvasText; backgrou
     border-radius: 4px;
 }
 
-/* The legend matches the outlines drawn on the previews. */
+/* The legend matches the outlines and the guides drawn on the previews. */
 .twgit-review-legend { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 8px 0; font-size: .9em; }
 .twgit-review-legend span::before { content: ''; display: inline-block; width: 12px; height: 10px; margin-inline-end: 5px;
-    vertical-align: -1px; border: 2.5px solid var(--twgit-change); border-radius: 3px; }
+    vertical-align: -1px; border: 2.5px solid var(--twgit-change); border-radius: 3px;
+    background: var(--tw-block-guide-color, transparent); }
 .twgit-review-legend [data-legend="added"] { --twgit-change: #25875d; }
 .twgit-review-legend [data-legend="removed"] { --twgit-change: #c54a53; }
 .twgit-review-legend [data-legend="updated"] { --twgit-change: #635bce; }

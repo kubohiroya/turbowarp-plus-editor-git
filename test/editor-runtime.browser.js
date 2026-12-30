@@ -47,6 +47,11 @@ test('the comparison dialog draws both versions of a changed script with the rea
     await expect(horizontalBands).toHaveCount(2);
     await expect(horizontalTicks).toHaveCount(2);
     await expect(verticalTicks).toHaveCount(2);
+    // The changed input is yellow and the added block green, on the bands and on the scrollbars.
+    for (const guides of [verticalBands, horizontalBands, horizontalTicks, verticalTicks]) {
+        await expect(guides.nth(0)).toHaveCSS('fill', 'rgb(250, 204, 21)');
+        await expect(guides.nth(1)).toHaveCSS('fill', 'rgb(37, 165, 106)');
+    }
     const center = (locator, axis) => locator.evaluate((element, direction) => {
         const box = element.getBoundingClientRect();
         return direction === 'x' ? box.x + box.width / 2 : box.y + box.height / 2;
@@ -88,7 +93,34 @@ test('the comparison dialog draws both versions of a changed script with the rea
     await expect.poll(() => canvas.getAttribute('transform')).not.toBe(transform);
     await checkAlignment();
 
+    if (process.env.TWGIT_SCREENSHOTS) await page.screenshot({path: process.env.TWGIT_SCREENSHOTS + '/change-guides.png'});
+
     await dialog.getByRole('button', {name: 'Keep'}).click();
     assert.equal(await page.evaluate(() => choice), 'keep');
     assert.deepEqual(errors, []);
+});
+
+test('the guides of removed blocks are red, and a block put into a changed input has the color of its own kind', async t => {
+    const server = await serveEditorRuntime({script: fileURLToPath(new URL('./editor-runtime-page.js', import.meta.url))});
+    const browser = await chromium.launch();
+    t.after(async () => {await browser.close(); await server.close();});
+    const page = await browser.newPage({viewport: {width: 1280, height: 900}});
+    await page.goto(server.url);
+    const head = structuredClone(before);
+    head.move.inputs.STEPS = [3, 'x', [4, '10']];
+    head.x = block('motion_xposition', {parent: 'move'});
+    const base = structuredClone(before);
+    base.move.next = 'turn';
+    base.turn = block('motion_turnright', {parent: 'move', inputs: {DEGREES: [1, [4, '15']]}});
+    await page.evaluate(value => compare(value), {before: source(base), after: source(head)});
+    const section = page.getByRole('dialog', {name: 'Compare'}).getByRole('region', {name: 'Changes in the folder'});
+    await section.locator('.twgit-review-script summary').first().click();
+    const sides = section.locator('.twgit-block-diff-side');
+    const bands = side => sides.nth(side).locator('[data-block-guide="y"]');
+    await expect(bands(0)).toHaveCount(2);
+    await expect(bands(0).nth(0)).toHaveCSS('fill', 'rgb(250, 204, 21)');
+    await expect(bands(0).nth(1)).toHaveCSS('fill', 'rgb(224, 82, 92)');
+    await expect(bands(1)).toHaveCount(1);
+    await expect(bands(1)).toHaveCSS('fill', 'rgb(37, 165, 106)');
+    if (process.env.TWGIT_SCREENSHOTS) await page.screenshot({path: process.env.TWGIT_SCREENSHOTS + '/removed-guides.png'});
 });

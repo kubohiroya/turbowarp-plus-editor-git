@@ -111,7 +111,7 @@ export function summaryPhrase(item: ScriptSummaryItem, locale: string): string {
 
 /** The colours of the previews, said once at the top of a review. */
 export const legend = (locale: string) => locale.startsWith('ja') ?
-    [['added', '緑の縁: 追加したブロック'], ['removed', '赤の縁: 削除したブロック'], ['updated', '紫の縁: 中身を変えたブロック'],
+    [['added', '緑の縁と帯: 追加したブロック'], ['removed', '赤の縁と帯: 削除したブロック'], ['updated', '紫の縁と黄色の帯: 中身を変えたブロック'],
         ['part', 'オレンジの枠: 値を変えた欄']] as const :
-    [['added', 'Green outline: added block'], ['removed', 'Red outline: removed block'], ['updated', 'Purple outline: block with changed contents'],
+    [['added', 'Green outline and bands: added block'], ['removed', 'Red outline and bands: removed block'], ['updated', 'Purple outline, yellow bands: block with changed contents'],
         ['part', 'Orange frame: changed value']] as const;
