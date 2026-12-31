@@ -144,8 +144,14 @@ button.twgit-disclosure, :is(.twgit-panel, .twgit-merge-plan-dialog .tw-plus-dia
 :is(.twgit-content > aside, .twgit-send-commits, .twgit-pr-commits, .twgit-pr-picker):has([aria-pressed="true"]:is(.twgit-file, .twgit-pr-option, .twgit-pr-commit, li > button)) {
     --twgit-column-line: var(--twgit-linked-line);
 }
-:is(.twgit-content, .twgit-send-layout, .twgit-pr-layout, .twgit-pr-merge-layout):has(> aside:not(.twgit-pr-form, .twgit-pr-merge-actions, .twgit-send-destination) [aria-pressed="true"]:is(.twgit-file, .twgit-pr-option, .twgit-pr-commit, li > button)) > main {
-    background: var(--twgit-linked);
+/* The layout hands the colour to its details. A rule for the details after `:has()` would make the browser check every
+   element of the editor whenever anything is added to it. */
+:is(.twgit-content, .twgit-send-layout, .twgit-pr-layout, .twgit-pr-merge-layout) { --twgit-details-ground: initial; }
+:is(.twgit-content, .twgit-send-layout, .twgit-pr-layout, .twgit-pr-merge-layout):has(> aside:not(.twgit-pr-form, .twgit-pr-merge-actions, .twgit-send-destination) [aria-pressed="true"]:is(.twgit-file, .twgit-pr-option, .twgit-pr-commit, li > button)) {
+    --twgit-details-ground: var(--twgit-linked);
+}
+:is(.twgit-content, .twgit-send-layout, .twgit-pr-layout, .twgit-pr-merge-layout) > main {
+    background: var(--twgit-details-ground, transparent);
 }
 /* The row itself, or the button alone where the row has nothing else. */
 .twgit-content > aside li:has(> .twgit-file[aria-pressed="true"]),
@@ -245,4 +251,4 @@ button.twgit-disclosure, :is(.twgit-panel, .twgit-merge-plan-dialog .tw-plus-dia
 .twgit-history-view .twgit-graph-commit:hover { background: color-mix(in srgb, currentColor 7%, transparent); }
 .twgit-history-view .twgit-graph-commit[aria-pressed="true"] { background: color-mix(in srgb, #5b4bc4 20%, transparent); box-shadow: inset 3px 0 #6f5fd6; font-weight: 600; }
 /* With nothing chosen there is no change to put on the brightest ground: the column is as quiet as those beside it. */
-.twgit-workflow-view :is(.twgit-send-inspection, .twgit-pr-inspection, .twgit-diff):has(.twgit-nothing-chosen) { background: var(--twgit-ground); }
+.twgit-workflow-view :is(.twgit-send-inspection, .twgit-pr-inspection, .twgit-diff):has(.twgit-nothing-chosen) { background: var(--twgit-details-ground, var(--twgit-ground)); }
