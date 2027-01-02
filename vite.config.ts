@@ -30,6 +30,7 @@ export default defineConfig({
                 'project-files': 'src/project-files.ts',
                 'project-merge': 'src/project-merge.ts',
                 'repository-rename': 'src/repository-rename.ts',
+                'issue-log': 'src/issue-log.ts',
                 'pages-asset-publication': 'src/pages-asset-publication.ts'
             },
             formats: ['es'],
