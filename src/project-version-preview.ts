@@ -8,6 +8,7 @@ import {isProjectVersionEditor} from './project-version-editor.js';
 import {connectPlaytestRecord} from './merge-playtest-record-dialog.js';
 import type {PlaytestRecordPort} from './merge-playtest-record.js';
 import {reportPlaytestPairFailure} from './playtest-pair.js';
+export {isProjectVersionPlayer, PROJECT_VERSION_PLAYER_PAGE} from './project-version-player.js';
 export {isProjectVersionEditor, openProjectVersionEditor, receiveProjectVersionEditor} from './project-version-editor.js';
 export type {MergePlanCodeEdit} from './merge-plan.js';
 export {connectMergePlaytest, focusPlaytestStop} from './merge-playtest-view.js';

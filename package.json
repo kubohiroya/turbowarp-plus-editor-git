@@ -96,6 +96,10 @@
       "types": "./dist/project-merge.d.ts",
       "default": "./dist/project-merge.js"
     },
+    "./project-version-player": {
+      "types": "./dist/project-version-player.d.ts",
+      "default": "./dist/project-version-player.js"
+    },
     "./project-version-preview": {
       "types": "./dist/project-version-preview.d.ts",
       "default": "./dist/project-version-preview.js"
