@@ -145,7 +145,7 @@
     "@kubohiroya/sb3-toolchain": "^0.39.0",
     "@kubohiroya/turbowarp-plus-editor-auth": "^0.5.8",
     "@kubohiroya/turbowarp-plus-editor-block-guides": "^0.2.1",
-    "@kubohiroya/turbowarp-plus-editor-test-runtime": "^0.3.6",
+    "@kubohiroya/turbowarp-plus-editor-test-runtime": "0.3.7",
     "@kubohiroya/turbowarp-plus-editor-windows": "^0.3.3",
     "@playwright/test": "1.65.1",
     "@types/node": "24.19.4",
