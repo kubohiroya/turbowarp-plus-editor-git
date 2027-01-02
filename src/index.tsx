@@ -1,3 +1,4 @@
+import {checkRepository, readRefresh, sameRefs, watchRepository} from './repository-refresh.js';
 import React, {useEffect, useMemo, useRef, useState} from 'react';
 import type {GitCollaborationPort, CommitAttribution} from './collaboration.js';
 export {readOutgoingCommits, inspectPairRepository, hasPairCommit} from './collaboration.js';
@@ -341,60 +342,8 @@ const controllers = new WeakMap<object, Controller>();
 // Branch buttons rendered before the panel is mounted, or after it is disposed, wait for the VM's controller here.
 const registrations = new Set<() => void>();
 type PickerWindow = Window & {showDirectoryPicker?: (options: {id: string; mode: 'readwrite'}) => Promise<FileSystemDirectoryHandle>};
-type ObserverWindow = Window & {FileSystemObserver?: new (callback: () => void) => {
-    observe(handle: FileSystemDirectoryHandle, options: {recursive: boolean}): Promise<void>;
-    disconnect(): void;
-}};
-const watchInterval = 2000;
 const noChanges: FileChange[] = [];
 let nextPanelId = 0;
-
-/**
- * Calls `check` every `watchInterval`, when the window regains focus and shortly after a File System Observer reports
- * a change under `root`, one call at a time and never while the page is hidden. Returns the function that stops it.
- */
-function watchRepository(document: Document, root: FileSystemDirectoryHandle, check: (stopped: () => boolean) => Promise<void>) {
-    const view = document.defaultView as ObserverWindow;
-    let stopped = false;
-    let checking = false;
-    const run = async () => {
-        if (stopped || checking || document.visibilityState === 'hidden') return;
-        checking = true;
-        try {
-            await check(() => stopped);
-        } catch {
-            // Entries can disappear while another tool writes. The next check reads them again.
-        } finally {
-            checking = false;
-        }
-    };
-    let soon: number | undefined;
-    const schedule = () => {view.clearTimeout(soon); soon = view.setTimeout(() => void run(), 300);};
-    const interval = view.setInterval(() => void run(), watchInterval);
-    const onFocus = () => void run();
-    view.addEventListener('focus', onFocus);
-    document.addEventListener('visibilitychange', onFocus);
-    let observer: InstanceType<NonNullable<ObserverWindow['FileSystemObserver']>> | null = null;
-    try {
-        if (view.FileSystemObserver) {
-            observer = new view.FileSystemObserver(schedule);
-            observer.observe(root, {recursive: true}).catch(() => {});
-        }
-    } catch {
-        observer = null;
-    }
-    void run();
-    return () => {
-        stopped = true;
-        view.clearInterval(interval);
-        view.clearTimeout(soon);
-        view.removeEventListener('focus', onFocus);
-        document.removeEventListener('visibilitychange', onFocus);
-        observer?.disconnect();
-    };
-}
-const sameRefs = (a: BranchRefs | null, b: BranchRefs) => !!a && a.branch === b.branch && a.head === b.head &&
-    a.branches.join('\n') === b.branches.join('\n') && a.originBranches.join('\n') === b.originBranches.join('\n');
 
 interface PanelViews {
     binding: State;
@@ -630,20 +579,16 @@ function GitPanel({vm, document, host: panelHost, controller, views}: {
             return;
         }
         // A host-triggered read must not dismiss the snackbar for the operation it is refreshing after.
+        const repository = current.current.repository;
+        const wanted = requested.current;
         await run(async () => {
-            const {repository} = current.current;
-            const project = current.current.project ?? await openProjectPath(repository!.root);
-            const name = await repositoryName(repository!.root);
-            // A save or a Git command may still be finishing its writes; read again briefly before reporting a change.
-            for (let attempt = 1; ; attempt++) {
-                try {
-                    const snapshot = await repository!.read(project ?? '');
-                    return {project, repositoryName: name, snapshot, changes: snapshot.changes, selected: null, diff: null, commit: null};
-                } catch (error) {
-                    if (!(error instanceof GitPanelError && error.code === 'changed') || attempt >= 5) throw error;
-                    await new Promise(resolve => setTimeout(resolve, 200 * attempt));
-                }
-            }
+            const ticket = epoch.current;
+            return readRefresh(repository, current.current.project, {
+                openProjectPath, repositoryName,
+                isCurrent: () => alive.current && ticket === epoch.current && wanted === requested.current &&
+                    current.current.repository === repository,
+                changed: error => error instanceof GitPanelError && error.code === 'changed'
+            });
         }, automatic, true);
     };
     useEffect(() => {
@@ -673,6 +618,7 @@ function GitPanel({vm, document, host: panelHost, controller, views}: {
     // The branches the branch buttons show: those of the last snapshot, or newer ones read while the panel is not in view.
     const [refs, setRefs] = useState<BranchRefs | null>(null);
     useEffect(() => {
+        handled.current = null;
         if (!state.repository) setRefs(null);
         else if (state.snapshot) setRefs(refsOf(state.snapshot));
     }, [state.repository, state.snapshot]);
@@ -692,19 +638,15 @@ function GitPanel({vm, document, host: panelHost, controller, views}: {
         if (!repository || !shown && !following) return;
         return watchRepository(document, repository.root, async stopped => {
             const {snapshot} = current.current;
-            if (running.current || current.current.repository !== repository) return;
+            const ticket = epoch.current;
+            const wanted = requested.current;
+            const isCurrent = () => !stopped() && alive.current && !running.current && epoch.current === ticket &&
+                requested.current === wanted && current.current.repository === repository && current.current.snapshot === snapshot;
             // A tab behind another one has no boxes; it reads again when it is shown.
             const inView = shown && !!dialog.current && dialog.current.getClientRects().length > 0;
-            // The probe covers only the current branch, so the buttons need the refs even while the panel is in view.
-            if (following) {
-                const next = await repository.refs();
-                if (stopped() || running.current || current.current.repository !== repository) return;
-                setRefs(previous => sameRefs(previous, next) ? previous : next);
-            }
-            if (!inView || !snapshot) return;
-            const probe = await repository.probe(snapshot.scope);
-            if (stopped() || probe === 'locked' || probe === snapshot.probe || probe === handled.current ||
-                current.current.snapshot !== snapshot) return;
+            const probe = await checkRepository(repository, inView ? snapshot : null, isCurrent,
+                following ? next => setRefs(previous => sameRefs(previous, next) ? previous : next) : undefined);
+            if (!snapshot || probe === undefined || !isCurrent() || handled.current === probe) return;
             handled.current = probe;
             const {selected, commit} = current.current;
             const activeView = panelView.current;
@@ -720,18 +662,24 @@ function GitPanel({vm, document, host: panelHost, controller, views}: {
         dialog.current?.focus();
         return () => {if (previous?.isConnected) previous.focus();};
     }, [visible, slot]);
-    const loadRepository = async (root: FileSystemDirectoryHandle, project: string | null, disconnect = true) => {
+    const loadRepository = async (root: FileSystemDirectoryHandle, project: string | null, disconnect = true,
+        isCurrent = () => true) => {
         const repository = await openRepository(root);
         const snapshot = await repository.read(project ?? '');
         const defaultProject = await repository.defaultProject(await repository.browse());
         const name = await repositoryName(root);
+        if (!isCurrent()) return {};
         if (disconnect) await host.connectionSettings?.disconnect();
+        if (!isCurrent()) return {};
         setElements({});
         return {...initial, repository, repositoryName: name, snapshot, project, defaultProject, changes: snapshot.changes};
     };
     controller.selectRepository = async (root, directory) => {
         const wanted = ++requested.current;
         const read = () => run(async () => {
+            const ticket = epoch.current;
+            const isCurrent = () => wanted === requested.current && epoch.current === ticket;
+            if (!isCurrent()) return {};
             const relative = await resolveFromRoot(root, directory);
             if (!relative) throw new GitPanelError('invalid');
             const previous = current.current.repository;
@@ -739,7 +687,7 @@ function GitPanel({vm, document, host: panelHost, controller, views}: {
             const project = relative.join('/');
             // The host can rebind the same handle after the reload has already refreshed the panel.
             if (!disconnect && current.current.project === project && current.current.openedVersion) return {};
-            return loadRepository(root, project, disconnect);
+            return loadRepository(root, project, disconnect, isCurrent);
         }, false, false, true);
         let loaded = loads.current;
         let result = await read();
