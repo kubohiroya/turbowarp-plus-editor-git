@@ -20,10 +20,8 @@ import {branchHistory, commitBranch} from './history-graph.js';
 import {OriginDialog, originName, originWords} from './origin-settings-view.js';
 import {BranchButton, BranchIcon, Snackbar, useBranchSnackbar} from './branch-button.js';
 import type {BranchDeletionResult, BranchRenameResult, RemoteBranchDeletionResult} from './branch-button.js';
-import {askBranchName} from './branch-rename-dialog.js';
-import type {BranchRename} from './branch-rename.js';
-import type {RemoteBranchDeletion} from './remote-branch.js';
-import type {BranchDeletion} from './branch-deletion.js';
+import {branchPrompts, PanelBranches} from './panel-branch-view.js';
+import {createBranchActions, type BranchOperation} from './panel-branches.js';
 import type {DiscardRefusal} from './discard-changes.js';
 import {confirmDiscard, confirmDiscardUndo, confirmProjectDiscard, discardReason} from './discard-dialog.js';
 import type {DiscardUndo} from './discard-project.js';
@@ -210,7 +208,6 @@ export interface GitPanelRequest {
     subscribeCloseState?(listener: () => void): () => void;
     mount(element: HTMLElement, close: () => void): {requestClose(): void; dispose(): void};
 }
-type BranchOperation = Extract<LocalOperation, {kind: 'createBranch' | 'switchBranch'}>;
 type ExplorerEntry = {path: string; kind: 'file' | 'directory'};
 type ExplorerOperation = 'stage' | 'unstage';
 export type ExplorerGitActions = {
@@ -1106,22 +1103,6 @@ function GitPanel({vm, document, host: panelHost, controller, views}: {
     };
     const [newBranch, setNewBranch] = useState('');
     const [switchAfterCreate, setSwitchAfterCreate] = useState(true);
-    const changeBranch = async (operation: BranchOperation): Promise<HistoryActionResult> => {
-        const repository = current.current.repository;
-        const project = current.current.project;
-        const switching = operation.kind === 'switchBranch' || operation.checkout;
-        if (!repository) return {done: false};
-        // Tell before switching when the open project folder is not on the branch.
-        const at = operation.kind === 'createBranch' ? operation.at : undefined;
-        if (switching && project && !(operation.kind === 'createBranch' && !operation.fromRemote && !at) &&
-            !await (at ? repository.hasFolder(at, project, 'commit') :
-                repository.hasFolder(operation.name, project, operation.kind === 'createBranch' && operation.fromRemote)) &&
-            !await confirmGit(document, locale, {title: labels.projectMissingTitle, message: labels.projectMissing,
-                confirmLabel: labels.projectMissingConfirm})) return {done: false};
-        const result = await localOperation(operation, switching ? labels.switched : labels.branchCreated);
-        if (operation.kind === 'createBranch' && !operation.fromRemote && !at) setNewBranch('');
-        return result;
-    };
     const discarding = (repository: Repository) => {
         const ticket = epoch.current;
         const guard = () => {
@@ -1173,122 +1154,55 @@ function GitPanel({vm, document, host: panelHost, controller, views}: {
         await repository.localOperation({kind: 'discard', plan: {...plan, refused: []}}, guard);
         return afterDiscard(repository, plan.files.some(file => file.project) ? labels.discardedProject : labels.discarded);
     });
-    const deleteBranch = async (name: string): Promise<BranchDeletionResult> => {
-        const repository = current.current.repository;
-        if (!repository || !host.localWrite) return {done: false};
-        const isCurrent = () => current.current.repository === repository;
-        let deletion: BranchDeletion | undefined;
-        const inspected = await run(async () => {deletion = await repository.branchDeletion(name); return {};});
-        if (!inspected.done) return inspected;
-        if (!deletion) return {done: false};
-        const {oid, message, checked, containing, unmerged} = deletion;
-        const words: Record<string, string> = {name, oid: oid.slice(0, 8), message, checked: checked.join(', '), containing: containing.join(', '),
-            others: checked.filter(branch => !containing.includes(branch)).join(', '), count: String(unmerged)};
-        const fill = (text: string) => text.replace(/\{(\w+)\}/g, (match, key) => words[key] ?? match);
-        if (!await confirmGit(document, locale, unmerged ? {title: labels.deleteBranchUnmergedTitle, message: fill(labels.deleteBranchUnmerged),
-            confirmLabel: labels.deleteBranchUnmergedConfirm, destructive: true} :
-            {title: labels.deleteBranchTitle, message: fill(words.others ? labels.deleteBranchMergedElsewhere : labels.deleteBranchMerged), confirmLabel: labels.deleteBranchConfirm,
-                destructive: true})) return {done: false};
-        // The commit confirmed above is the one deleted: a branch that moved meanwhile stays.
-        const result = await localOperation({kind: 'deleteBranch', name, oid, unmerged: unmerged > 0}, undefined, isCurrent);
-        return result.done ? {done: true, name, oid,
-            undo: () => localOperation({kind: 'createBranch', name, at: oid, checkout: false}, undefined, isCurrent)} : result;
-    };
-    const deleteRemoteBranch = async (name: string): Promise<RemoteBranchDeletionResult> => {
-        const repository = current.current.repository;
-        const getSession = host.connectionSettings?.getSession;
-        if (!repository || !host.localWrite || !getSession) return {done: false};
-        /** Signs in first where needed, once more when GitHub no longer takes the sign-in, and reads the branches again after a change. */
-        const connected = async (work: (guard: () => void, signal: AbortSignal) => Promise<unknown>, refresh: boolean): Promise<HistoryActionResult> => {
-            let signedIn = false;
-            for (;;) {
-                if (!isConnected()) {
-                    if (signedIn || !await signIn()) return {done: false};
-                    signedIn = true;
-                }
-                if (current.current.repository !== repository) return {done: false};
-                let sessionEnded = false;
-                const result = await run(async () => {
-                    const ticket = epoch.current;
-                    const request = new AbortController();
-                    remoteRequest.current = request;
-                    try {
-                        await work(() => {
-                            if (epoch.current !== ticket || current.current.repository !== repository) throw new GitPanelError('changed');
-                        }, request.signal);
-                    } catch (error) {
-                        sessionEnded = ticket === epoch.current && error instanceof GitPanelError && error.code === 'session';
-                        throw error;
-                    } finally {
-                        remoteRequest.current = undefined;
-                    }
-                    if (!refresh) return {};
-                    const snapshot = await repository.read(current.current.project ?? '');
-                    return {snapshot, changes: snapshot.changes, selected: null, diff: null, commit: null};
-                }, false, false, true);
-                if (result.done || !sessionEnded || signedIn || isConnected()) return result;
+    /** Signs in first where needed, once more when GitHub no longer takes the sign-in, and reads the branches again after a change. */
+    const connected = async (repository: Repository, work: (guard: () => void, signal: AbortSignal) => Promise<unknown>, refresh: boolean): Promise<HistoryActionResult> => {
+        let signedIn = false;
+        for (;;) {
+            if (current.current.repository !== repository) return {done: false};
+            if (!isConnected()) {
+                if (signedIn || !await signIn()) return {done: false};
+                signedIn = true;
             }
-        };
-        let deletion: RemoteBranchDeletion | undefined;
-        const inspected = await connected(async (guard, signal) => {
-            deletion = await repository.remoteBranchDeletion(name, getSession, guard, signal);
-        }, false);
-        if (!inspected.done) return inspected;
-        if (!deletion) return {done: false};
-        const {oid, gone, pullRequests, checked, containing, unmerged} = deletion;
-        // The local branch has the same name as the one on GitHub.
-        const told = (branch: string) => branch === name ? labels.localBranchNamed.replace('{name}', () => name) : branch;
-        const words: Record<string, string> = {name, repository: deletion.repository, oid: oid.slice(0, 8), message: deletion.message,
-            checked: checked.map(told).join(', '), containing: containing.map(told).join(', '), count: String(unmerged),
-            pulls: (pullRequests ?? []).map(pull => `#${pull.number}`).join(', ')};
-        const fill = (...texts: (string | false)[]) => texts.filter(text => text !== false).join('\n\n')
-            .replace(/\{(\w+)\}/g, (match, key) => words[key] ?? match);
-        if (pullRequests?.length) {
-            const error = fill(labels.remoteBranchUsed);
-            setState(previous => ({...previous, error}));
-            return {done: false, error};
+            if (current.current.repository !== repository) return {done: false};
+            let sessionEnded = false;
+            const result = await run(async () => {
+                if (current.current.repository !== repository) throw new GitPanelError('changed');
+                const ticket = epoch.current;
+                const request = new AbortController();
+                remoteRequest.current = request;
+                try {
+                    await work(() => {
+                        if (epoch.current !== ticket || current.current.repository !== repository) throw new GitPanelError('changed');
+                    }, request.signal);
+                } catch (error) {
+                    sessionEnded = ticket === epoch.current && error instanceof GitPanelError && error.code === 'session';
+                    throw error;
+                } finally {
+                    remoteRequest.current = undefined;
+                }
+                if (!refresh) return {};
+                const snapshot = await repository.read(current.current.project ?? '');
+                return {snapshot, changes: snapshot.changes, selected: null, diff: null, commit: null};
+            }, false, false, true);
+            if (result.done || !sessionEnded || signedIn || isConnected()) return result;
         }
-        const coverage = unmerged ? labels.deleteRemoteBranchUnmerged : containing.length > 0 && labels.deleteRemoteBranchContained;
-        if (!await confirmGit(document, locale, gone ? {title: labels.forgetRemoteBranchTitle, confirmLabel: labels.forgetRemoteBranchConfirm,
-            message: fill(labels.forgetRemoteBranchMessage, coverage), destructive: true} :
-            {title: labels.deleteRemoteBranchTitle, confirmLabel: labels.deleteRemoteBranchConfirm, destructive: true,
-                message: fill(labels.deleteRemoteBranchMessage, coverage, pullRequests === null && labels.deleteRemoteBranchUnchecked,
-                    labels.deleteRemoteBranchOthers)})) return {done: false};
-        const result = await connected((guard, signal) => repository.deleteRemoteBranch({name, oid, gone}, getSession, guard, signal), true);
-        return result.done ? {done: true, name, oid, ...!gone && {undo: () => connected((guard, signal) =>
-            repository.restoreRemoteBranch(name, oid, getSession, guard, signal), true)}} : result;
     };
-    const renameBranch = async (name: string): Promise<BranchRenameResult> => {
-        const repository = current.current.repository;
-        if (!repository || !host.localWrite) return {done: false};
-        const isCurrent = () => current.current.repository === repository;
+    const branches = createBranchActions({
+        selection: () => current.current, writable: !!host.localWrite, getSession: host.connectionSettings?.getSession,
+        localOperation, connected, inspect: read => run(async () => {await read(); return {};}),
+        prompts: branchPrompts(document, locale, labels, error => setState(previous => ({...previous, error}))),
         // A commit waiting in "Save and Commit" looks for its branch by name.
-        const assertNotQueued = async (branch: string) => {
+        async assertNotQueued(repository, branch) {
             const factory = document.defaultView?.indexedDB;
             if (factory && await hasUnfinishedCommit(createIndexedDbSaveCommitJournal(factory), repository.root, branch))
                 throw new GitPanelError('branchQueued');
-        };
-        const change = (from: string, to: string, oid: string) => localOperation(async () => {
-            await assertNotQueued(from);
-            return {kind: 'renameBranch', name: from, to, oid};
-        }, undefined, isCurrent);
-        let rename: BranchRename | undefined;
-        const inspected = await run(async () => {
-            await assertNotQueued(name);
-            rename = await repository.branchRename(name);
-            return {};
-        });
-        if (!inspected.done) return inspected;
-        if (!rename) return {done: false};
-        const to = await askBranchName(document, rename, labels);
-        if (to === null) return {done: false};
-        const result = await change(name, to, rename.oid);
-        return result.done ? {done: true, name, to, undo: async () => {
-            // Commits made since then stay on the branch.
-            let oid: string | undefined;
-            const read = await run(async () => {oid = (await repository.branchRename(to)).oid; return {};});
-            return oid ? change(to, name, oid) : read;
-        }} : result;
+        }
+    });
+    const {deleteBranch, deleteRemoteBranch, renameBranch} = branches;
+    const changeBranch = async (operation: BranchOperation) => {
+        const result = await branches.changeBranch(operation);
+        if (result.done && operation.kind === 'createBranch' && !operation.fromRemote && !operation.at) setNewBranch('');
+        return result;
     };
     const {reportDeletion, reportRemoteDeletion, reportRename, element: deletionSnackbar} = useBranchSnackbar(locale, false,
         {open: () => {}, reload: () => {}}, () => dialog.current?.focus(), true);
@@ -1986,38 +1900,11 @@ function GitPanel({vm, document, host: panelHost, controller, views}: {
                     {history.failed && <p>{labels.historyFailed}</p>}
                     {state.snapshot && !history.loading && !history.failed && !history.commits.length && <p>{labels.unborn}</p>}
                 </>}
-                    {activeView === 'history' && branching && state.snapshot && <section className="twgit-branches" aria-label={labels.branches}>
-                        <h3>{labels.branches}</h3>
-                        <ul>{state.snapshot.branches.map(name => <li key={name}><code>{name}</code>
-                            {name === state.snapshot!.branch ? <small> · {labels.currentBranch}</small> :
-                                <><button type="button" disabled={panelBusy} aria-label={`${labels.switchTo}: ${name}`}
-                                    onClick={() => void changeBranch({kind: 'switchBranch', name})}>{labels.switchTo}</button>
-                                <button type="button" disabled={panelBusy} aria-label={labels.deleteBranchNamed.replace('{name}', () => name)}
-                                    onClick={() => void deleteBranchHere(name)}>{labels.deleteBranchItem}</button></>}
-                            <button type="button" disabled={panelBusy} aria-label={labels.renameBranchNamed.replace('{name}', () => name)}
-                                onClick={() => void renameBranchHere(name)}>{labels.renameBranchItem}</button>
-                        </li>)}</ul>
-                        {state.snapshot.head && <form onSubmit={event => {
-                            event.preventDefault();
-                            if (newBranch.trim()) void changeBranch({kind: 'createBranch', name: newBranch.trim(), checkout: switchAfterCreate});
-                        }}>
-                            <label>{labels.newBranch} <input value={newBranch} disabled={panelBusy}
-                                onChange={event => setNewBranch(event.currentTarget.value)}/></label>
-                            <label><input type="checkbox" checked={switchAfterCreate} disabled={panelBusy}
-                                onChange={event => setSwitchAfterCreate(event.currentTarget.checked)}/> {labels.switchAfterCreate}</label>
-                            <button type="submit" disabled={panelBusy || !newBranch.trim()}>{labels.createBranch}</button>
-                        </form>}
-                        {state.snapshot.originBranches.length > 0 && <>
-                            <h3>{labels.remoteBranches}</h3>
-                            <ul>{state.snapshot.originBranches.map(name => <li key={name}><code>origin/{name}</code>
-                                {state.snapshot!.remoteBranches.includes(name) && <button type="button" disabled={panelBusy} aria-label={`${labels.createFromRemote}: origin/${name}`}
-                                    onClick={() => void changeBranch({kind: 'createBranch', name, fromRemote: true, checkout: true})}>
-                                    {labels.createFromRemote}</button>}
-                                {branchState.originBranches!.includes(name) && <button type="button" disabled={panelBusy}
-                                    aria-label={labels.deleteRemoteBranchNamed.replace('{name}', () => name)}
-                                    onClick={() => void deleteRemoteBranchHere(name)}>{labels.deleteBranchItem}</button>}</li>)}</ul>
-                        </>}
-                    </section>}
+                    {activeView === 'history' && branching && state.snapshot && <PanelBranches
+                        snapshot={state.snapshot} panelBusy={panelBusy} labels={labels} deletable={branchState.originBranches ?? []}
+                        newBranch={newBranch} setNewBranch={setNewBranch} switchAfterCreate={switchAfterCreate} setSwitchAfterCreate={setSwitchAfterCreate}
+                        changeBranch={changeBranch} deleteBranch={deleteBranchHere} renameBranch={renameBranchHere}
+                        deleteRemoteBranch={deleteRemoteBranchHere}/>}
                 </aside>
                 <main className="twgit-diff" data-git-actions={stageActions.length || writable && selection ? '' : undefined}>
                     <div className="twgit-diff-scroll">
