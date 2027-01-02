@@ -28,6 +28,10 @@
       "types": "./dist/repository-rename.d.ts",
       "default": "./dist/repository-rename.js"
     },
+    "./issue-log": {
+      "types": "./dist/issue-log.d.ts",
+      "default": "./dist/issue-log.js"
+    },
     "./smart-http": {
       "types": "./dist/smart-http.d.ts",
       "default": "./dist/smart-http.js"
