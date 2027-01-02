@@ -1,6 +1,6 @@
 {
   "name": "@kubohiroya/turbowarp-plus-editor-git",
-  "version": "0.54.0",
+  "version": "0.54.1",
   "description": "Read-only local Git panel for TurboWarp Plus Editor",
   "type": "module",
   "license": "MPL-2.0",
@@ -96,6 +96,10 @@
       "types": "./dist/project-merge.d.ts",
       "default": "./dist/project-merge.js"
     },
+    "./project-version-player": {
+      "types": "./dist/project-version-player.d.ts",
+      "default": "./dist/project-version-player.js"
+    },
     "./project-version-preview": {
       "types": "./dist/project-version-preview.d.ts",
       "default": "./dist/project-version-preview.js"
@@ -127,7 +131,7 @@
     "test:browser": "npm run build && node --test test/*.browser.js"
   },
   "peerDependencies": {
-    "@kubohiroya/turbowarp-plus-editor-auth": ">=0.3.0 <0.6.0",
+    "@kubohiroya/turbowarp-plus-editor-auth": ">=0.5.8 <0.6.0",
     "@kubohiroya/turbowarp-plus-editor-windows": ">=0.3.0 <0.4.0",
     "react": ">=16.14 <19",
     "react-dom": ">=16.14 <19"
@@ -139,9 +143,9 @@
   },
   "devDependencies": {
     "@kubohiroya/sb3-toolchain": "^0.39.0",
-    "@kubohiroya/turbowarp-plus-editor-auth": "^0.5.4",
+    "@kubohiroya/turbowarp-plus-editor-auth": "^0.5.8",
     "@kubohiroya/turbowarp-plus-editor-block-guides": "^0.2.1",
-    "@kubohiroya/turbowarp-plus-editor-test-runtime": "^0.3.6",
+    "@kubohiroya/turbowarp-plus-editor-test-runtime": "0.3.7",
     "@kubohiroya/turbowarp-plus-editor-windows": "^0.3.3",
     "@playwright/test": "1.65.1",
     "@types/node": "24.19.4",

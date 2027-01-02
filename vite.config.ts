@@ -26,6 +26,7 @@ export default defineConfig({
                 'project-repository-creation': 'src/project-repository-creation.ts',
                 'project-repository-host': 'src/project-repository-host.ts',
                 'remote-repository': 'src/remote-repository-dialog.tsx',
+                'project-version-player': 'src/project-version-player.ts',
                 'project-version-preview': 'src/project-version-preview.ts',
                 'project-files': 'src/project-files.ts',
                 'project-merge': 'src/project-merge.ts',
